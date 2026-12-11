@@ -23,7 +23,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable, Optional
 
-from .config import Config
+from .config import Config, endpoint_problem
 from .redact import redact
 
 
@@ -460,6 +460,8 @@ class OpenAIChatModel:
         self._aborted = threading.Event()
         self._lock = threading.Lock()
         self._opener = urllib.request.build_opener(*_Tracked.handlers(self._track))
+        self.named_tool_choice = True  # False after the endpoint refused a named tool_choice once
+        self.tool_choice_refused = ''
 
     def _track(self, sock) -> None:
         with self._lock:
@@ -497,10 +499,35 @@ class OpenAIChatModel:
             raise KeyboardInterrupt
 
     def complete(self, messages: list[dict], tools: list[dict], *, strip_reasoning: bool = False,
-                 max_tokens: Optional[int] = None, effort: Optional[str] = None) -> Reply:
+                 max_tokens: Optional[int] = None, effort: Optional[str] = None,
+                 tool_choice: Optional[str] = None) -> Reply:
+        """``tool_choice``: the name of one tool the reply must call (named tool_choice, only the notes turn). An
+        endpoint that refuses it (HTTP 400) gets the same request once more with 'auto', and from then on only 'auto'
+        – the way without it."""
         cfg = self.cfg
+        problem = endpoint_problem(cfg)
+        if problem:
+            raise ModelError(problem)
         body = {'messages': wire_messages(messages, cfg.replay_reasoning and not strip_reasoning, cfg.reasoning_field),
                 'tools': tools, **request_params(cfg, effort, max_tokens)}
+        if tool_choice and self.named_tool_choice:
+            body['tool_choice'] = {'type': 'function', 'function': {'name': tool_choice}}
+            try:
+                return self._request(body)
+            except ContextLengthError:
+                raise
+            except ModelError as err:
+                if not str(err).startswith('HTTP 400'):
+                    raise
+                body['tool_choice'] = 'auto'
+                reply = self._request(body)  # fails the same way when the 400 had another cause
+                self.named_tool_choice = False  # this endpoint cannot: the way without it from now on
+                self.tool_choice_refused = str(err)[:300]
+                return reply
+        return self._request(body)
+
+    def _request(self, body: dict) -> Reply:
+        cfg = self.cfg
         if self.stream:
             body['stream'] = True
             body['stream_options'] = {'include_usage': True}  # measured context usage, as without streaming
@@ -582,10 +609,11 @@ class ScriptedModel:
         self.fail_with = fail_with
         self.requests: list[dict] = []
 
-    def complete(self, messages, tools, *, strip_reasoning: bool = False, max_tokens=None, effort=None) -> Reply:
+    def complete(self, messages, tools, *, strip_reasoning: bool = False, max_tokens=None, effort=None,
+                 tool_choice=None) -> Reply:
         sent = wire_messages(messages, not strip_reasoning)
         self.requests.append({'messages': sent, 'strip_reasoning': strip_reasoning, 'max_tokens': max_tokens,
-                              'effort': effort})
+                              'effort': effort, 'tool_choice': tool_choice})
         if self.fail_with:
             error = self.fail_with(sent, strip_reasoning)
             if error:

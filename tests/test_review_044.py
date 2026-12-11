@@ -27,7 +27,7 @@ from kch.sandbox import Shell, Workspace
 from kch.storage import OutputStore
 from kch.tools import RunFacts, ToolContext, ToolError, build_registry, detect_test_command, take_snapshot
 
-from conftest import PYTEST, call, git, step
+from conftest import PYTEST, call, git, step, TEST_MODEL
 
 FIX = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
 ROOT = Path(__file__).resolve().parent.parent
@@ -77,7 +77,7 @@ def test_diagnostics_in_plan_mode_without_sandbox_runs_no_external_checker(repo,
 
 # ---- Blocker 2: the gate sees the patch's real paths; tool and path rules decide together ----------------------
 def _agent_with(repo, tmp_path, **perms):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q',
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q',
                  permissions={k: v for k, v in perms.items()})
     return Agent(cfg, ScriptedModel([]), repo)
 
@@ -117,7 +117,7 @@ def test_output_ids_are_internal_names_never_paths(repo, tmp_path):
 
 # ---- Blocker 3: the undo journal is complete (mode, new and deleted files) and honest ---------------------------
 def _undo_agent(repo, tmp_path, plan):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q')
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q')
     return Agent(cfg, ScriptedModel(plan + [step(call('finish', summary='x', result='geaendert'))] * 2), repo)
 
 
@@ -326,15 +326,15 @@ def test_interrupt_after_a_replace_rolls_that_path_back(repo, tmp_path, monkeypa
 
 # ---- friction: no fixed step counts, no-op edits, no silent number conversion -------------------------------------
 def test_no_fixed_step_limit_but_a_visible_stall_stop(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q', stall_steps=4)
-    assert Config().max_steps == 0 and Config().correction_steps == 0
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q', stall_steps=4)
+    assert Config(model=TEST_MODEL).max_steps == 0 and Config(model=TEST_MODEL).correction_steps == 0
     model = ScriptedModel([step(call('read_file', path='gibt-es-nicht.py'))] * 20)
     result = Agent(cfg, model, repo).run('Lies')
     assert result.status == 'abgebrochen' and 'Stillstand' in result.report and len(model.requests) == 5
 
 
 def test_progress_resets_the_stall_count(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q', stall_steps=3)
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q', stall_steps=3)
     for n in range(8):
         (repo / f'f{n}.txt').write_text(f'{n}\n')
     plan = [step(call('read_file', path=f'f{n}.txt')) for n in range(8)]
@@ -388,14 +388,14 @@ def test_prompt_has_no_rituals_and_names_tool_advice_as_advice(repo):
 
 # ---- before the release: the effective request is the human's choice -------------------------------------------
 def test_reply_budget_never_promises_more_than_the_window(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), context_window=20000)
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), context_window=20000)
     agent = Agent(cfg, ScriptedModel([]), repo)
     assert agent._reply_budget(19500) == 20000 - 19500 - 256 and agent._reply_budget(19900) == 1
     agent.close()
 
 
 def test_a_prompt_too_large_for_any_reply_is_a_visible_resource_stop(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), context_window=20000, instructions_max_chars=60000)
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), context_window=20000, instructions_max_chars=60000)
     (repo / 'AGENTS.md').write_text('Regel ' * 9000)
     model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
     result = Agent(cfg, model, repo).run('x')
@@ -403,13 +403,13 @@ def test_a_prompt_too_large_for_any_reply_is_a_visible_resource_stop(repo, tmp_p
 
 
 def test_extra_body_caps_but_never_replaces_the_dynamic_budget():
-    cfg = Config(extra_body={'max_tokens': 4096})
+    cfg = Config(model=TEST_MODEL, extra_body={'max_tokens': 4096})
     assert request_params(cfg, max_tokens=900)['max_tokens'] == 900
     assert request_params(cfg, max_tokens=9000)['max_tokens'] == 4096
 
 
 def test_the_chosen_level_wins_over_inherited_switches():
-    inherited = Config(extra_body={'chat_template_kwargs': {'enable_thinking': False, 'x': 1}})
+    inherited = Config(model=TEST_MODEL, extra_body={'chat_template_kwargs': {'enable_thinking': False, 'x': 1}})
     sent = request_params(inherited, 'xhigh')['chat_template_kwargs']
     assert sent == {'x': 1, 'reasoning_effort': 'xhigh'}
     other = Config(model='gpt-x', reasoning_effort_via='reasoning_effort', extra_body={'reasoning_effort': 'high'})
@@ -417,7 +417,8 @@ def test_the_chosen_level_wins_over_inherited_switches():
     assert 'kein „off“' in effort_note(other, 'off')
     template = Config(model='llama-4', reasoning_effort_via='chat_template_kwargs')  # not the Qwen template
     assert request_params(template, 'high')['chat_template_kwargs']['reasoning_effort'] == 'high'
-    assert request_params(Config(), 'high')['chat_template_kwargs']['reasoning_effort'] == 'xhigh'
+    # 0.5: no model-name rule either – a Qwen model gets the human's level unchanged
+    assert request_params(Config(model=TEST_MODEL), 'high')['chat_template_kwargs']['reasoning_effort'] == 'high'
 
 
 def test_a_repository_file_cannot_set_the_denkstufe(repo):
@@ -539,7 +540,7 @@ def test_network_off_without_any_namespace_stops_visibly(repo, monkeypatch):
 
 # ---- before the release: compaction names every stored output; notes status precise ------------------------------
 def test_boundary_names_outputs_stored_while_shrinking_the_tail(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), context_window=40000, keep_recent_tokens=60000,
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), context_window=40000, keep_recent_tokens=60000,
                  inline_result_chars=40000)
     (repo / 'gross.txt').write_text('\n'.join('y' * 70 for _ in range(260)))
     agent = Agent(cfg, ScriptedModel([step(call('notes_write', text='Stand'))] * 3), repo)
@@ -578,7 +579,7 @@ def test_close_goes_on_after_a_failing_resource(repo, cfg, monkeypatch):
 # ---- before the release: the browser lives on one thread across tasks --------------------------------------------
 def test_browser_tools_of_two_task_threads_and_shutdown_from_a_third(repo, tmp_path):
     from kch.browser import BrowserSession, browser_available
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'))
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'))
     ok, why = browser_available(cfg)
     if not ok:
         pytest.skip(f'kein Browser: {why}')
@@ -618,7 +619,7 @@ def test_a_plain_answer_after_a_finish_with_blockers_keeps_the_blockers(repo, cf
 
 
 def test_repeated_identical_test_runs_are_no_progress_despite_timings(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q', stall_steps=3)
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q', stall_steps=3)
     agent = Agent(cfg, ScriptedModel([]), repo)
     first, second = (call('run_tests'), call('run_tests'))
     second.arguments = first.arguments

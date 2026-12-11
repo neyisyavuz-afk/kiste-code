@@ -7,6 +7,9 @@
 * ``wait_for`` waits until a log line matches a regex or a TCP port accepts connections, so the
   model does not have to poll with sleep.
 * At the end of the run (or chat session) every process still running is stopped.
+* A shell/run_tests command still running after ``shell_background_s`` is adopted as such a process
+  (``adopt``): it keeps running, its output keeps streaming to its shell log, and the model gets the
+  control back with the id – no fixed kill timeout, and no hang blocks the model.
 """
 from __future__ import annotations
 
@@ -47,6 +50,7 @@ class ProcessManager:
         self.shell = shell
         self.dir = Path(run_dir) / 'procs'
         self.procs: dict[str, Proc] = {}
+        self.on_adopt = None  # the agent's note (trace + terminal) when a command is handed over
         # Ids continue after a resume (old logs stay readable, nothing is overwritten).
         self.offset = len(list(self.dir.glob('P*.log'))) if self.dir.is_dir() else 0
 
@@ -54,7 +58,7 @@ class ProcessManager:
         """Start exactly the checked command (the working directory is bound apart, not prepended to it), with the
         approval the check gave it."""
         self.dir.mkdir(parents=True, exist_ok=True)
-        ident = f'P{self.offset + len(self.procs) + 1}'
+        ident = self._next_ident()
         log = self.dir / f'{ident}.log'
         argv = self.shell.argv_for(command, approved=command in self.shell.approved, cwd=cwd)
         env = child_env(PYTHONUNBUFFERED='1', BROWSER='none', CI='1')
@@ -63,6 +67,27 @@ class ProcessManager:
                                      stdin=subprocess.DEVNULL, env=env, start_new_session=True)
         proc = Proc(ident, command, popen, log, time.time())
         self.procs[ident] = proc
+        return proc
+
+    def _next_ident(self) -> str:
+        return f'P{self.offset + len(self.procs) + 1}'
+
+    def adopt(self, command: str, popen: subprocess.Popen, log: Path, seconds: float) -> Proc:
+        """A shell command still running at the handover time becomes a background process: the same process
+        group (own session), its log is the shell log it already streams to (``procs/P<n>.log`` links to it)."""
+        self.dir.mkdir(parents=True, exist_ok=True)
+        ident = self._next_ident()
+        try:
+            (self.dir / f'{ident}.log').symlink_to(Path(log).resolve())
+        except OSError:
+            pass  # only the id counting after a resume uses the link
+        proc = Proc(ident, command, popen, Path(log), time.time() - seconds)
+        self.procs[ident] = proc
+        if self.on_adopt is not None:
+            try:
+                self.on_adopt(proc, seconds)
+            except Exception:  # a display problem never changes the result
+                pass
         return proc
 
     def get(self, ident: str) -> Proc:
@@ -107,7 +132,10 @@ class ProcessManager:
                 if p.popen.poll() is None or self.group_alive(p)]
 
     def read_log(self, proc: Proc) -> str:
-        return proc.log.read_bytes().decode('utf-8', 'replace') if proc.log.exists() else ''
+        if not proc.log.exists():
+            return ''
+        from .sandbox import _LEFTOVER  # the sandbox wrapper's marker at the end of a handed-over command
+        return proc.log.read_bytes().decode('utf-8', 'replace').replace(_LEFTOVER + '\n', '').replace(_LEFTOVER, '')
 
 
 def _q(text: str) -> str:
@@ -127,11 +155,13 @@ def _port_spec(spec: str) -> Optional[int]:
 
 
 def wait_until(mgr: ProcessManager, proc: Proc, spec: str, timeout_s: float) -> str:
-    """``port:<n>`` or a regex over the log; returns a short status line."""
+    """``port:<n>``, ``exit`` (the process ends) or a regex over the log; returns a short status line."""
     spec = spec.strip()
     port = None
     m = re.fullmatch(r'(?:port:)?(\d{2,5})', spec)
-    if m:
+    if spec.lower() == 'exit':
+        rx = None
+    elif m:
         port = int(m.group(1))
         rx = None
     else:
@@ -148,9 +178,10 @@ def wait_until(mgr: ProcessManager, proc: Proc, spec: str, timeout_s: float) -> 
         if rx is not None and rx.search(mgr.read_log(proc)):
             return f'Log enthält {spec!r}'
         if proc.popen.poll() is not None:
+            time.sleep(0.3)  # the output reader writes the last lines to the log
             return f'Prozess vorher beendet (exit {proc.popen.returncode})'
         time.sleep(0.2)
-    return f'Zeitlimit {timeout_s:.0f}s: {spec!r} nicht erreicht (Prozess {proc.state()})'
+    return f'Wartezeit {timeout_s:.0f}s um: {spec!r} nicht erreicht (Prozess {proc.state()}, nicht beendet)'
 
 
 def _tail(mgr: ProcessManager, proc: Proc, lines: int = 30) -> str:
@@ -160,6 +191,23 @@ def _tail(mgr: ProcessManager, proc: Proc, lines: int = 30) -> str:
     skipped = len(rows) - len(shown)
     return ((f'… {skipped} frühere Zeilen: proc_logs(id={proc.ident!r}, offset=1)\n' if skipped else '')
             + '\n'.join(shown)) if rows else '(noch keine Ausgabe)'
+
+
+def handed_over(ctx: ToolContext, result, tool: str = 'shell') -> str:
+    """The tool result of a command handed over to the background (``ShellResult.background``): it runs on as
+    P<n>; the output so far, the log and the calls that wait for it, read it or end it."""
+    popen, seconds = result.background
+    proc = ctx.procs.adopt(result.command, popen, Path(result.log), seconds)
+    output = result.output.rstrip()
+    rows = output.splitlines()
+    shown = '\n'.join(rows[-30:]) if rows else '(noch keine Ausgabe)'
+    skipped = f'… {len(rows) - 30} frühere Zeilen im Log\n' if len(rows) > 30 else ''
+    return (f'[läuft weiter im Hintergrund als {proc.ident}] {tool}: Der Befehl lief nach {seconds:.0f}s noch und '
+            f'wurde NICHT beendet (pid {popen.pid}): {result.command}\n'
+            f'Log: {result.log}\nBisherige Ausgabe (letzte Zeilen):\n{skipped}{shown}\n'
+            f'Weiter: auf das Ende warten mit proc_logs(id={proc.ident!r}, wait_for="exit", timeout_s=…) bzw. auf eine '
+            f'Logzeile mit wait_for="<Regex>"; Log lesen mit proc_logs(id={proc.ident!r}) (offset=1 seitenweise); '
+            f'hängt er, beenden mit proc_stop(id={proc.ident!r}). Endet spätestens am Laufende.')
 
 
 def t_proc_start(ctx: ToolContext, a: dict) -> str:

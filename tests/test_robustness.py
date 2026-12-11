@@ -9,14 +9,14 @@ from kch.agent import Agent
 from kch.config import Config
 from kch.model import OpenAIChatModel, ScriptedModel
 
-from conftest import PYTEST, call, step
+from conftest import PYTEST, call, step, TEST_MODEL
 from fake_qwen import FakeQwen, Raw, xml_call
 
 FINISH = xml_call('finish', summary='erledigt', result='keine_aenderung_noetig')
 
 
 def make_cfg(tmp_path, url, **kw):
-    base = dict(sandbox='none', state_dir=str(tmp_path / 'state'), base_url=url,
+    base = dict(sandbox='none', state_dir=str(tmp_path / 'state'), base_url=url, model=TEST_MODEL,
                 test_command=PYTEST + ' -q -p no:cacheprovider')
     base.update(kw)
     return Config(**base)
@@ -192,7 +192,7 @@ def test_notes_turn_cut_at_reply_limit_does_not_overwrite_notepad(repo, tmp_path
     from kch.model import Reply
     from kch.prompt import NOTES_TURN
     from conftest import estimate, last_user
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), context_window=12000, inline_result_chars=4000,
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), context_window=12000, inline_result_chars=4000,
                  keep_recent_tool_results=2)
 
     def script(messages, tools, i):

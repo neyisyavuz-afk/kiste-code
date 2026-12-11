@@ -57,6 +57,20 @@ class OutputStore:
     def ids(self) -> list[str]:
         return sorted((p.stem for p in self.root.glob('T*.txt')), key=lambda s: int(s[1:]))
 
+    def index(self, last: int = 20, width: int = 100) -> list[str]:
+        """One short line per stored output (newest ``last``): id, what produced it (tool + arguments), size – so after
+        a boundary the model finds the right T<n> instead of producing it again."""
+        rows = []
+        for ident in self.ids()[-last:]:
+            label = ' '.join(self.label(ident).split())
+            label = label if len(label) <= width else label[:width - 1] + '…'
+            try:
+                size = (self.root / f'{ident}.txt').stat().st_size
+            except OSError:
+                continue
+            rows.append(f'{ident}: {label or "Werkzeugausgabe"} ({size} Zeichen)')
+        return rows
+
     @staticmethod
     def normalize(ident) -> str:
         """An output id is an internal name (``T<n>``), never a path: ' t3 ' is taken as T3, anything else is refused

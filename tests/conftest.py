@@ -33,6 +33,11 @@ def test_mul():
 # system Python without pytest.
 PYTEST = f'{shlex.quote(sys.executable)} -m pytest'
 
+# The endpoint every test uses unless it sets its own (the fake servers answer any model id).
+TEST_BASE_URL = 'http://127.0.0.1:18030/v1'
+TEST_MODEL = 'qwen3.8-27b'
+TEST_GLOBAL_CONFIG = f'[kch]\nbase_url = "{TEST_BASE_URL}"\nmodel = "{TEST_MODEL}"\n'
+
 
 @pytest.fixture(autouse=True)
 def _isolated_user_environment(tmp_path_factory, monkeypatch):
@@ -42,6 +47,12 @@ def _isolated_user_environment(tmp_path_factory, monkeypatch):
     monkeypatch.setenv('XDG_STATE_HOME', str(base / 'state'))
     for name in [n for n in os.environ if n.startswith('KCH_')]:
         monkeypatch.delenv(name)
+    # kch has no built-in endpoint (Config.base_url/model are empty): the suite configures one like a user
+    # would, in the (temporary) global config.toml – the lowest layer, so every test's own file, profile,
+    # KCH_* variable or flag still wins. Tests of the missing-endpoint error delete this file.
+    glob = base / 'config' / 'kch' / 'config.toml'
+    glob.parent.mkdir(parents=True)
+    glob.write_text(TEST_GLOBAL_CONFIG, encoding='utf-8')
 
 
 def git(repo, *args):
@@ -63,7 +74,8 @@ def repo(tmp_path):
 
 @pytest.fixture
 def cfg(tmp_path):
-    return Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q')
+    return Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q',
+                  base_url=TEST_BASE_URL, model=TEST_MODEL)
 
 
 _n = [0]

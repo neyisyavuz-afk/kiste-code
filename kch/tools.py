@@ -1094,8 +1094,35 @@ def _walk(root: Path, base: Path):
             yield path
 
 
+def t_symbol(ctx: ToolContext, a: dict, root: Path) -> str:
+    """search with symbol=NAME: where a name is defined and where it is used (no context blocks)."""
+    from .codetools import symbol_rows
+    name = a['symbol'].strip()
+    if not re.fullmatch(r'[A-Za-z_$][\w$]*', name):
+        raise ToolError(f'search: symbol erhalten {name!r}; erlaubt: ein Bezeichner (z. B. "parse_row", "Invoice"), '
+                        'für Text/Regex pattern=')
+    defs, refs, method = symbol_rows(ctx, root, name, a.get('glob') or '')
+    if not defs and not refs:
+        return f'Symbol {name!r}: 0 Treffer unter {ctx.ws.rel(root)}'
+    rows = ([f'Definition {d}' for d in defs] + [f'Referenz {r}' for r in refs])
+    offset, limit = a.get('offset', 1), a.get('limit', 100)
+    if offset > len(rows):
+        raise ToolError(f'search: offset erhalten {offset}; erlaubt: 1–{len(rows)}')
+    page = rows[offset - 1: offset - 1 + limit]
+    more = len(rows) - (offset - 1 + len(page))
+    nxt = _call('search', a, ('symbol', 'path', 'glob', 'limit'), offset=offset + len(page))
+    return (f'Symbol {name!r}: {len(defs)} Definitionen, {len(refs)} Referenzen ({method}); Einträge '
+            f'{offset}–{offset + len(page) - 1} von {len(rows)}:\n' + '\n'.join(page)
+            + (f'\n… weitere {more}: {nxt}' if more > 0 else ''))
+
+
 def t_search(ctx: ToolContext, a: dict) -> str:
     root = ctx.ws.resolve(a.get('path', '.'), must_exist=True)
+    if a.get('symbol'):
+        return t_symbol(ctx, a, root)
+    if not a.get('pattern'):
+        raise ToolError('search: pattern oder symbol fehlt; pattern = Regex/Text, symbol = Name einer Funktion/Klasse/'
+                        'Variablen (Definitionen und Referenzen)')
     pattern = a['pattern']
     offset, limit = a.get('offset', 1), a.get('limit', SEARCH_LIMIT)
     warning = ''
@@ -1176,7 +1203,10 @@ def t_shell(ctx: ToolContext, a: dict) -> str:
         raise ToolError(refusal)
     before = take_snapshot(ctx.ws) if ctx.baseline is not None else None
     separate = {'separate': True} if a.get('separate_stderr') else {}
-    result = ctx.shell.run(command, a.get('timeout_s'), **separate)
+    result = ctx.shell.run(command, a.get('timeout_s'), handover=ctx.procs is not None, **separate)
+    if result.background is not None:
+        from .procs import handed_over
+        return handed_over(ctx, result)
     merged = result if result.stderr is None else dataclasses.replace(
         result, output=f'{result.output.rstrip()}\n{result.stderr}'.strip('\n'))
     note = record_shell_tests(ctx, command, merged, before)
@@ -1464,7 +1494,10 @@ def t_run_tests(ctx: ToolContext, a: dict) -> str:
         raise ToolError(refusal)
     before = take_snapshot(ctx.ws)
     start = time.monotonic()
-    result = ctx.shell.run(command, a.get('timeout_s'))
+    result = ctx.shell.run(command, a.get('timeout_s'), handover=ctx.procs is not None)
+    if result.background is not None:  # not a test run (yet): no test truth from a running command
+        from .procs import handed_over
+        return handed_over(ctx, result, 'run_tests')
     seconds = time.monotonic() - start
     output = result.output.rstrip()
     partial = bool(select) or is_selection(a, ctx.test_command or detect_test_command(ctx.ws.repo))
@@ -1643,6 +1676,8 @@ def t_read_output(ctx: ToolContext, a: dict) -> str:
     if offset > max(total, 1):
         raise ToolError(f'read_output: offset erhalten {offset}; erlaubt: 1–{total}')
     label = ctx.store.label(ident)
+    if a.get('pattern'):
+        return _output_hits(ident, label, lines, a['pattern'], offset, limit, room)
     if col > 1:  # the rest of one long line
         line = lines[offset - 1] if lines else ''
         if col > len(line) + 1:
@@ -1658,6 +1693,30 @@ def t_read_output(ctx: ToolContext, a: dict) -> str:
     more = total - last
     tail = f"\n… weitere {more} Zeilen: read_output(id='{ident}', offset={last + 1})" if more > 0 else ''
     return f'{ident} ({label}) Zeilen {first}–{last} von {total}:\n{page}{tail}'
+
+
+def _output_hits(ident: str, label: str, lines: list[str], pattern: str, offset: int, limit: int, room: int) -> str:
+    """read_output with pattern: the matching lines (regex) from line ``offset`` on, as zeile:text."""
+    try:
+        rx = re.compile(pattern)
+    except re.error as err:
+        raise ToolError(f'read_output: pattern {pattern!r} ist kein gültiger regulärer Ausdruck ({err})') from None
+    hits = [n for n in range(offset, len(lines) + 1) if rx.search(lines[n - 1])]
+    total = sum(1 for line in lines if rx.search(line))
+    if not hits:
+        return f'{ident} ({label}): keine Treffer für {pattern!r}' + (f' ab Zeile {offset}' if offset > 1 else '')
+    out, used = [], 0
+    for n in hits[:limit]:
+        row = f'{n}:{lines[n - 1][:300]}'
+        if out and used + len(row) + 1 > room:
+            break
+        out.append(row)
+        used += len(row) + 1
+    rest = len(hits) - len(out)
+    nxt = (f"\n… weitere {rest} Treffer: read_output(id='{ident}', pattern={pattern!r}, "
+           f"offset={hits[len(out)]})" if rest > 0 else '')
+    return (f'{ident} ({label}): {total} Trefferzeilen für {pattern!r} (zeile:text; Umgebung mit '
+            f"read_output(id='{ident}', offset=<zeile>)):\n" + '\n'.join(out) + nxt)
 
 
 def t_notes_write(ctx: ToolContext, a: dict) -> str:
@@ -1715,8 +1774,11 @@ def build_registry(cfg: Any = None, browser: bool = False, search: bool = False,
              'auf eine oder mehrere Dateien anwenden. Zeilennummern dürfen ungenau sein, der Kontext muss stimmen. '
              'Neue Datei: "--- /dev/null"; löschen: "+++ /dev/null". Alles oder nichts.',
              _props(['patch'], patch=s), ct.t_apply_patch, mutates=True),
-        Tool('search', 'Regex-Suche im Repository (ripgrep). Ergebnis: datei:zeile:text, seitenweise (50).',
-             _props(['pattern'], pattern=s, path={**s, 'description': 'Verzeichnis/Datei, Standard ".".'},
+        Tool('search', 'Regex-Suche im Repository (ripgrep). Ergebnis: datei:zeile:text, seitenweise (50). Mit symbol '
+             'statt pattern: wo ein Name definiert und verwendet wird (Python per AST, sonst Muster).',
+             _props([], pattern=s, symbol={**s, 'description': 'Name einer Funktion/Klasse/Variablen: Definitionen '
+                                                              'und Referenzen als datei:zeile.'},
+                    path={**s, 'description': 'Verzeichnis/Datei, Standard ".".'},
                     glob={**s, 'description': 'Dateifilter, z. B. "*.py".'},
                     ignore_case={'type': 'boolean'}, fixed={'type': 'boolean', 'description': 'Wörtlich statt Regex.'},
                     **_PAGE), t_search),
@@ -1733,7 +1795,8 @@ def build_registry(cfg: Any = None, browser: bool = False, search: bool = False,
              'Anfang/Ende plus read_output-Verweis gezeigt. Normale Arbeit im Repository läuft ohne Rückfrage; '
              'Löschen außerhalb des Repos, Verwerfen von Änderungen (git reset --hard/clean/checkout --/stash), '
              'commit/push und sudo brauchen eine Freigabe oder Erlaubnis des Menschen. Ohne festes Zeitlimit: ein Befehl '
-             'läuft bis zu seinem Ende (lange Builds/Testläufe sind normal), stdin ist leer, Rückfragen enden sofort.'
+             'läuft bis zu seinem Ende, stdin ist leer, Rückfragen enden sofort; läuft er nach einigen Minuten noch, '
+             'läuft er als Hintergrundprozess (P<n>) weiter und du bekommst die Kontrolle zurück (proc_logs/proc_stop).'
              ' Für Server/Watcher proc_start. Für Dateiinhalte und gezielte Änderungen sind read_file/edit_file meist '
              'besser (Zeilennummern, Seiten, Diff), suchen mit search/glob; die Shell bleibt für alles andere, auch '
              'Bytes, Zeilenlängen und projektübliche Massenoperationen.',
@@ -1760,7 +1823,7 @@ def build_registry(cfg: Any = None, browser: bool = False, search: bool = False,
                     wait_for=s, timeout_s={'type': 'integer', 'minimum': 1, 'description': 'Für wait_for (Standard 60).'}),
              pr.t_proc_start, mutates=True),
         Tool('proc_logs', 'Status und Log eines Hintergrundprozesses (ohne id: Liste). Ohne offset die letzten Zeilen, '
-             'mit offset seitenweise; wait_for wie bei proc_start.',
+             'mit offset seitenweise; wait_for wie bei proc_start, "exit" wartet auf das Ende.',
              _props([], id={**s, 'description': 'z. B. "P1".'}, wait_for=s,
                     timeout_s={'type': 'integer', 'minimum': 1}, **_PAGE), pr.t_proc_logs),
         Tool('proc_stop', 'Hintergrundprozess (genau diese Prozessgruppe) beenden.',
@@ -1779,8 +1842,9 @@ def build_registry(cfg: Any = None, browser: bool = False, search: bool = False,
         Tool('git_blame', 'Wer hat welche Zeilen zuletzt geändert (Commit, Autor, Datum).',
              _props(['path'], path=s, start_line={'type': 'integer', 'minimum': 1},
                     end_line={'type': 'integer', 'minimum': 1}, rev=s, **_PAGE), ct.t_git_blame),
-        Tool('read_output', 'Gespeicherte Ausgabe (id T<n>) seitenweise lesen.',
+        Tool('read_output', 'Gespeicherte Ausgabe (id T<n>) seitenweise lesen; mit pattern nur die passenden Zeilen.',
              _props(['id'], id={**s, 'description': 'z. B. "T3".'}, **_PAGE,
+                    pattern={**s, 'description': 'Regex: nur passende Zeilen mit Zeilennummer (ab offset).'},
                     col={'type': 'integer', 'minimum': 1, 'description': 'Erstes Zeichen in Zeile offset (sehr lange Zeilen).'}),
              t_read_output),
     ]

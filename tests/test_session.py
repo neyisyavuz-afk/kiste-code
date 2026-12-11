@@ -272,7 +272,7 @@ def test_ctrl_c_ends_instruction_cleanly_and_session_stays_valid(repo, cfg):
     agent = Agent(cfg, ScriptedModel(script), repo)
     original = agent.shell.run
 
-    def interrupted(command, timeout_s=None):
+    def interrupted(command, timeout_s=None, **kw):
         raise KeyboardInterrupt
     agent.shell.run = interrupted
     result = agent.ask('x')

@@ -7,14 +7,15 @@ from pathlib import Path
 
 from kch.config import Config, global_config_path
 
-from conftest import PYTEST
+from conftest import PYTEST, TEST_GLOBAL_CONFIG
 
 
 def test_global_config_and_state_are_per_test_temporary(tmp_path):
     home_config = Path.home() / '.config' / 'kch' / 'config.toml'
     assert global_config_path() != home_config
     assert os.environ.get('XDG_CONFIG_HOME') and os.environ.get('XDG_STATE_HOME')
-    assert not global_config_path().exists()
+    # only the suite's test endpoint (conftest), never the user's file
+    assert global_config_path().read_text(encoding='utf-8') == TEST_GLOBAL_CONFIG
     assert str(Config().runs_dir()).startswith(os.environ['XDG_STATE_HOME'])
     assert not [k for k in os.environ if k.startswith('KCH_')]
 

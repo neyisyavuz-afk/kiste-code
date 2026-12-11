@@ -25,7 +25,7 @@ from kch.sandbox import Shell, Workspace
 from kch.storage import OutputStore
 from kch.tools import RunFacts, ToolContext, ToolError, build_registry, changed_files, detect_test_command
 
-from conftest import PYTEST, call, git, last_user, step
+from conftest import PYTEST, call, git, last_user, step, TEST_MODEL
 from fake_qwen import FakeQwen, xml_call
 
 FIX = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
@@ -89,7 +89,7 @@ def test_missing_pytest_everywhere_names_venv_alternatives(repo, tmp_path, monke
     text = str(err.value)
     assert 'python3 -m venv .venv' in text and 'uv venv .venv' in text
     model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
-    Agent(Config(sandbox='none', state_dir=str(tmp_path / 'state')), model, repo).run('Schau')
+    Agent(Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state')), model, repo).run('Schau')
     assert 'ACHTUNG' in model.requests[0]['messages'][1]['content']  # said up front, before any step
 
 
@@ -115,7 +115,7 @@ def test_a_versioned_build_directory_still_counts(repo):
 
 # ---- P2: commits of the task count as its change -------------------------------------------------
 def test_commit_with_grant_is_a_change_for_the_final_check(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q', grants=['commit'])
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q', grants=['commit'])
     plan = [step(call('edit_file', **FIX)), step(call('run_tests')),
             step(call('shell', command='git -c user.name=t -c user.email=t@example.invalid commit -qam "add repariert"')),
             step(call('finish', summary='repariert und committet', result='geaendert', changed_files=['calc.py']))]
@@ -129,7 +129,7 @@ def test_commit_in_a_repo_without_first_commit_counts(tmp_path):
     repo = tmp_path / 'leer'
     repo.mkdir()
     git(repo, 'init', '-q', '-b', 'main')
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command='echo "1 passed in 0.01s"', grants=['commit'])
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command='echo "1 passed in 0.01s"', grants=['commit'])
     plan = [step(call('write_file', path='app.py', content='x = 1\n')), step(call('run_tests')),
             step(call('shell', command='git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm start')),
             step(call('finish', summary='angelegt', result='geaendert', changed_files=['app.py']))]
@@ -207,7 +207,7 @@ def test_no_network_localhost_works_across_commands_processes_and_web_fetch(repo
         assert wait_until(mgr, proc, f'port:{port}', 20) == f'Port {port} erreichbar'
         out = shell.run(f'{sys.executable} -c "import urllib.request as u; print(u.urlopen(\'http://127.0.0.1:{port}/\').status)"')
         assert out.exit_code == 0 and '200' in out.output, out.output
-        ctx = make_ctx(repo, tmp_path, shell=shell, cfg=Config(sandbox_network=False))
+        ctx = make_ctx(repo, tmp_path, shell=shell, cfg=Config(model=TEST_MODEL, sandbox_network=False))
         page = tool(ctx, 'web_fetch', url=f'http://127.0.0.1:{port}/index.html')
         assert 'Hallo lokal' in page
         with pytest.raises(ToolError):
@@ -220,10 +220,10 @@ def test_no_network_localhost_works_across_commands_processes_and_web_fetch(repo
         shell.close()
 
 
-@pytest.mark.skipif(not browser_available(Config())[0], reason='Browser nicht verfügbar')
+@pytest.mark.skipif(not browser_available(Config(model=TEST_MODEL))[0], reason='Browser nicht verfügbar')
 def test_no_network_browser_reaches_the_dev_server(repo, tmp_path):
     shell = _localnet_shell(repo)
-    cfg = Config(sandbox_network=False)
+    cfg = Config(model=TEST_MODEL, sandbox_network=False)
     browser = BrowserSession(cfg, tmp_path / 'run', repo, shell.localnet)
     (tmp_path / 'run').mkdir(exist_ok=True)
     try:
@@ -260,7 +260,7 @@ def test_reasoning_field_follows_the_server(repo, tmp_path):
             xml_call('finish', summary='gelesen', result='keine_aenderung_noetig')]
     server = FakeQwen(lambda body, i: plan[min(i, 1)], reasoning_key='reasoning')
     try:
-        cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), base_url=server.url, test_command='true')
+        cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), base_url=server.url, test_command='true')
         assert cfg.reasoning_field == 'auto'
         Agent(cfg, OpenAIChatModel(cfg, retries=0), repo).run('Lies')
     finally:
@@ -391,7 +391,7 @@ def test_compaction_under_heavy_context_pressure_end_to_end(repo, tmp_path):
 
     server = FakeQwen(script, window=150000, chars_per_token=3.0)
     try:
-        cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), base_url=server.url,
+        cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), base_url=server.url,
                      test_command=f'{sys.executable} -m pytest -q -p no:cacheprovider')
         agent = Agent(cfg, OpenAIChatModel(cfg, retries=0), repo)
         result = agent.run('Setze W1 bis W15 in werte.py auf n*10 (W3 = 30 usw.)')

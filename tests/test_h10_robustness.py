@@ -4,6 +4,7 @@ The reply keeps one shape (as the streaming path already did for a missing name)
 answer the model can correct, never an exception of the loop."""
 import json
 
+from conftest import TEST_MODEL
 from kch.agent import Agent
 from kch.config import Config
 from kch.model import ModelError, OpenAIChatModel, _stream_payload, reply_from_payload
@@ -76,7 +77,7 @@ def test_a_session_survives_a_null_name_from_a_real_endpoint(repo, tmp_path):
 
     server = FakeServer(script)
     try:
-        cfg = Config(base_url=server.url, sandbox='none', state_dir=str(tmp_path / 'state'))
+        cfg = Config(model=TEST_MODEL, base_url=server.url, sandbox='none', state_dir=str(tmp_path / 'state'))
         result = Agent(cfg, OpenAIChatModel(cfg, retries=0), repo).run('Nur prüfen')
     finally:
         server.close()

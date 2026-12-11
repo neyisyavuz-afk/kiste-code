@@ -18,7 +18,7 @@ from typing import Callable, Optional, TextIO
 from . import prompt
 from .browser import BrowserSession, browser_available
 from .checkpoints import Checkpoints
-from .config import Config
+from .config import ESTIMATE_CHARS_PER_TOKEN, Config
 from .context import Meter, estimate_tokens, offload_old_results, select_tail, tools_chars
 from .finalcheck import Finding, info_points, run_checks
 from .instructions import DirectoryHints, project_instructions
@@ -44,6 +44,7 @@ REPEAT_HINT_AFTER = 3  # the same call with the same result this often in a row 
 _DETERMINISTIC = frozenset({'read_file', 'search', 'glob', 'outline', 'git_status', 'git_diff', 'git_log', 'git_show',
                             'git_blame', 'read_output', 'run_tests', 'diagnostics'})
 MIN_REPLY_TOKENS = 1024
+OUTPUT_INDEX_ROWS = 20  # stored outputs listed at the boundary (one short line each, ~2k chars at most)
 BOUNDARY_FACTS_CHARS = 6000  # H4: diff stat + outlines at the boundary (~2k tokens; the rest is named, not cut)
 
 
@@ -205,6 +206,7 @@ class Agent:
         self.shell.log_dir = self.run_dir / 'shell'
         self.shell.progress_every = float(cfg.shell_progress_s or 0)
         self.shell.progress = self._shell_progress
+        self.shell.background_after = float(cfg.shell_background_s or 0)
         self.confirm = confirm or (lambda _text: False)  # confirms grants found in the human's own text
         self.ctx = ToolContext(self.ws, self.shell, self.store, self.notepad, self.facts,
                                cfg.test_command, cfg.inline_result_chars, cfg=cfg,
@@ -212,6 +214,7 @@ class Agent:
                                browser=BrowserSession(cfg, self.run_dir, self.ws.repo, self.shell.localnet)
                                if self.browser_ok else None,
                                progress=self.facts_text, finish_answer=self._finish_answer)
+        self.ctx.procs.on_adopt = self._handed_over
         self.instructions, self.instruction_files = (project_instructions(self.ws.repo, cfg.instructions_chars, self.store)
                                                      if cfg.instructions else ('', []))
         self.hints = DirectoryHints(self.ws.repo, cfg.instructions_chars, enabled=cfg.instructions, store=self.store)
@@ -236,6 +239,7 @@ class Agent:
         self._new_task_check()
         self.window_note = ''
         self.last_budget = cfg.reply_tokens
+        self.tool_choice_noted = False
         # Denkstufe: the human's setting (profile, --effort, /effort). It holds for a whole task; a change
         # (set_effort) takes effect with the next task. kch itself never changes it.
         self.effort = self.next_effort = cfg.reasoning_effort
@@ -289,6 +293,12 @@ class Agent:
         self._say(line + (f' (Log: {log}; Strg-C beendet nur diesen Befehl)' if log else ''))
         self._event('shell_progress', command=command[:300], seconds=round(seconds), last=last, log=log)
 
+    def _handed_over(self, proc, seconds: float) -> None:
+        """A command still running at the handover time now runs as a background process (not ended)."""
+        self._say(f'    nach {seconds:.0f} s im Hintergrund weiter als {proc.ident}: {proc.command[:80]} (Log: {proc.log})')
+        self._event('shell_background', id=proc.ident, command=proc.command[:300], seconds=round(seconds),
+                    log=str(proc.log))
+
     # ---- model ----------------------------------------------------------------------------
     def _room(self, prompt_tokens: int) -> int:
         """Reply tokens the window leaves after the (estimated) prompt and a small margin."""
@@ -300,14 +310,18 @@ class Agent:
         (``_call_recovering``), never promised beyond the window."""
         return max(1, min(self.cfg.reply_tokens, self._room(prompt_tokens)))
 
-    def _call(self, strip_reasoning: bool = False) -> Reply:
+    def _call(self, strip_reasoning: bool = False, tool_choice: Optional[str] = None) -> Reply:
         self.facts.step += 1
         before = self.meter.tokens(self.messages)
+        if strip_reasoning and self.cfg.replay_reasoning:  # the stored reasoning is not sent: its room is free
+            before -= int(sum(len(m.get('reasoning_content') or '') for m in self.messages)
+                          / ESTIMATE_CHARS_PER_TOKEN * self.meter.ratio)
         self.last_budget = self._reply_budget(before)
         self._emit('model_start', step=self.facts.step, tokens=before)
         estimate = estimate_tokens(self.messages, self.meter.tools_chars)  # the raw measure the ratio calibrates
+        extra = {'tool_choice': tool_choice} if tool_choice else {}
         reply = self.model.complete(self.messages, self.schemas, strip_reasoning=strip_reasoning,
-                                    max_tokens=self.last_budget, effort=self.effort)
+                                    max_tokens=self.last_budget, effort=self.effort, **extra)
         self.meter.record(len(self.messages), reply.prompt_tokens, reply.completion_tokens, estimate)
         if self.compaction_estimate is not None and reply.prompt_tokens:
             # P3: the first measured size after a boundary next to the estimate the compaction decided on
@@ -701,8 +715,10 @@ class Agent:
         self._compact(tokens)
 
     def _notes_turn(self) -> str:
-        """The model writes its notes before the boundary. First attempt: full replay. Only a
-        real context-length failure retries the one request without stored reasoning."""
+        """The model writes its notes before the boundary. First attempt: full replay, notes_write asked by name
+        (named tool_choice, where the endpoint can). Only a real context-length failure – the server refuses the
+        length, or the reply is cut because the window left less than the reply budget – retries the one request
+        once without stored reasoning."""
         text = self.facts_text()
         # The handoff's facts as an event of their own (the notes turn message may leave the context).
         self._event('notes_turn', text=text)
@@ -712,15 +728,26 @@ class Agent:
             return '\nHinweis: Kein Platz für den Notes-Turn; Notizblock auf letztem Stand.'
         self.messages.append({'role': 'user', 'content': prompt.NOTES_TURN + text, '_notes_turn': True})
         started = time.time()
+        replayed = self.cfg.replay_reasoning and any(m.get('reasoning_content') for m in self.messages)
         try:
             try:
-                reply = self._call()
+                reply = self._call(tool_choice='notes_write')
             except ContextLengthError as err:
                 self._event('notes_turn_retry', error=str(err)[:300])
-                reply = self._call(strip_reasoning=True)
+                reply = self._call(strip_reasoning=True, tool_choice='notes_write')
+            else:
+                if reply.finish_reason == 'length' and self.last_budget < self.cfg.reply_tokens and replayed:
+                    # cut because the window had no more room (not the configured budget): once without the
+                    # stored reasoning, whose room the reply then gets
+                    self._event('notes_turn_retry', error=f'abgeschnitten bei {self.last_budget} Tokens (Platz)')
+                    reply = self._call(strip_reasoning=True, tool_choice='notes_write')
         except ModelError as err:
             self._event('notes_turn_done', ok=False, saved=False, seconds=round(time.time() - started, 1))
             return f'\nHinweis: Notes-Turn fehlgeschlagen ({str(err)[:200]}); Notizblock auf letztem Stand.'
+        refused = getattr(self.model, 'tool_choice_refused', '')
+        if refused and not self.tool_choice_noted:
+            self.tool_choice_noted = True  # once: the endpoint has no named tool_choice, the notes turn asks with 'auto'
+            self._event('tool_choice_refused', error=refused)
         self._sanitize(reply)
         msg = reply.message()
         msg['_notes_turn'] = True
@@ -910,9 +937,11 @@ class Agent:
             self._store_dropped(tail)  # what leaves the context is in the store, before the boundary names it
             ids = self.store.ids()
             outputs = f'{ids[0]}–{ids[-1]}' if len(ids) > 1 else (ids[0] if ids else 'keine')
+            rows = self.store.index(OUTPUT_INDEX_ROWS)
+            index = (prompt.OUTPUT_INDEX.format(count=len(rows), rows='\n'.join(rows)) if rows else '')
             return {'role': 'user', '_boundary': True, 'content': prompt.BOUNDARY.format(
                 number=self.facts.compactions, outputs=outputs, notepad=notepad, facts=facts, structure=structure,
-                notes_failure=failure) + current}
+                notes_failure=failure, index=index) + current}
         self.hints.reset()  # directory instructions were in the dropped part: show them again on next touch
         head = self.messages[:HEADER_MESSAGES] + [boundary()]
         while tail and budget > 1 and self.meter.estimate(head + tail) >= self.cfg.low_water_tokens:

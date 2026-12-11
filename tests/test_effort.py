@@ -10,27 +10,27 @@ from kch.cli import main
 from kch.config import Config, load_config
 from kch.model import OpenAIChatModel, ScriptedModel, effort_fields
 
-from conftest import PYTEST, call, step
+from conftest import PYTEST, call, step, TEST_MODEL
 from test_model import FakeServer, payload
 
 
 def test_default_is_xhigh_via_chat_template_kwargs_merged_with_extra_body():
-    cfg = Config()
+    cfg = Config(model=TEST_MODEL)
     assert cfg.reasoning_effort == 'xhigh'
     assert effort_fields(cfg, None) == {'chat_template_kwargs': {'reasoning_effort': 'xhigh'}}
-    cfg = Config(extra_body={'chat_template_kwargs': {'enable_thinking': True}, 'seed': 7})
+    cfg = Config(model=TEST_MODEL, extra_body={'chat_template_kwargs': {'enable_thinking': True}, 'seed': 7})
     assert effort_fields(cfg, 'medium') == {'chat_template_kwargs': {'enable_thinking': True, 'reasoning_effort': 'medium'}}
     # off is the template's switch (0.4.2 M1; before, nothing was sent and the template thought at xhigh)
-    assert effort_fields(Config(reasoning_effort='off'), None) == {'chat_template_kwargs': {'enable_thinking': False}}
+    assert effort_fields(Config(model=TEST_MODEL, reasoning_effort='off'), None) == {'chat_template_kwargs': {'enable_thinking': False}}
 
 
 def test_profile_mapping_for_other_providers():
-    cfg = Config(reasoning_effort_via='reasoning_effort', reasoning_effort_map={'xhigh': 'high'})
+    cfg = Config(model=TEST_MODEL, reasoning_effort_via='reasoning_effort', reasoning_effort_map={'xhigh': 'high'})
     assert effort_fields(cfg, 'xhigh') == {'reasoning_effort': 'high'}
     assert effort_fields(cfg, 'low') == {'reasoning_effort': 'low'}
-    cfg = Config(reasoning_effort_via='reasoning')
+    cfg = Config(model=TEST_MODEL, reasoning_effort_via='reasoning')
     assert effort_fields(cfg, 'medium') == {'reasoning': {'effort': 'medium'}}
-    assert effort_fields(Config(reasoning_effort_via='none'), 'high') == {}
+    assert effort_fields(Config(model=TEST_MODEL, reasoning_effort_via='none'), 'high') == {}
 
 
 def test_profile_sets_effort_and_unknown_values_are_refused(tmp_path):
@@ -48,7 +48,7 @@ def test_profile_sets_effort_and_unknown_values_are_refused(tmp_path):
 def test_request_body_carries_the_effort(tmp_path):
     server = FakeServer(lambda body, i: (200, payload({'content': 'ok'})))
     try:
-        cfg = Config(base_url=server.url, extra_body={'chat_template_kwargs': {'enable_thinking': True}})
+        cfg = Config(model=TEST_MODEL, base_url=server.url, extra_body={'chat_template_kwargs': {'enable_thinking': True}})
         OpenAIChatModel(cfg, retries=0).complete([{'role': 'user', 'content': 'x'}], [])
         OpenAIChatModel(cfg, retries=0).complete([{'role': 'user', 'content': 'x'}], [], effort='low')
     finally:

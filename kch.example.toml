@@ -4,7 +4,7 @@
 # sandbox, models, reasoning_effort, extra_body, ...).
 [kch]
 # Model profile for new sessions (profiles below; choose with kch --profile NAME, KCH_PROFILE, kch model use NAME, /model).
-default_model = "qwen38-vllm"
+default_model = "qwen4"
 # Values without a profile (shown as "standard" in the picker); a profile overrides them.
 base_url = "http://127.0.0.1:8000/v1"   # your server's port
 model = "local-model"           # the model id your server reports at /v1/models
@@ -33,6 +33,7 @@ sandbox = "auto"                # auto | bwrap | none
 sandbox_network = true          # false: no outside network; shell, servers, browser and web_fetch share a local network
 # shell_timeout_s = 0           # 0 = no time limit: a command runs until it ends (the model may set timeout_s)
 # shell_progress_s = 60         # "running for N min ..." for long commands; 0 = off
+# shell_background_s = 180      # still running after N s: handed over to a background process (P<n>, not ended), the model goes on; 0 = wait
 # sandbox_hide = ["~/.hermes", "~/.config/kch", "~/.ssh"]   # hidden inside the sandbox (default without ~/.ssh)
 # sandbox_writable: default = toolchain folders (~/.cache, ~/.local, ~/.npm, ~/.cargo, ~/go, ...)
 # grants = ["commit"]           # permissions for every session: sudo, commit, push, force-push, discard, history, outside:/path, all
@@ -73,8 +74,41 @@ redact_secrets = true
 # literally: api_key = "${VAR}" or api_key_env = "VAR". start/stop/switch are hints; kch runs them only after confirmation.
 # Status: kch model (reachable, model id, server context, loaded checkpoint).
 
-# Example 1 – reference setup: a 27B reasoning model (Qwen 3.8 27B, 4-bit) on vLLM with 150k context on one
-# 24 GB GPU, one sequence. vLLM flags: --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder
+# Example 1 – the tested main profile: Qwen 4 35B-A3B (MoE, ~3B active) on one 24 GB GPU, 262k context, one
+# sequence. Tested with the Strata engine (Unsloth UD-IQ4_XS, int8 KV, all experts in VRAM); serving recipe and
+# measurements: README, "Qwen 4 35B-A3B (tested profile)".
+#   Strata:    terminal/.venv/bin/python terminal/serve/server.py --engine strata --config qwen4.json --port 8080
+#              (run config: "model_name": "qwen4-35b-a3b", "undeclared_tool_calls": "call", args see README)
+#   llama.cpp: llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf -ot per_layer_token_embd=CPU --jinja -np 1
+#              -ngl 999 -fa on -c 150000 -ctk q8_0 -ctv q8_0 -ub 512 --alias qwen4-35b-a3b --port 8080
+#              (24 GB: 150k with MTP drafting, 262k only without it)  -> then context_window = 150000
+[models.qwen4]
+label = "Qwen 4 35B-A3B (262k)"
+provider = "openai"
+base_url = "http://127.0.0.1:8080/v1"
+model = "qwen4-35b-a3b"         # the id your server reports at /v1/models (Strata: model_name, llama-server: --alias)
+context_window = 262144         # = --max-context (Strata) / -c (llama-server); every budget derives from it
+# Room for the notes turn before a compaction: Qwen 4 writes up to ~32k tokens (almost all reasoning) when it updates
+# its notepad. The default window // 7 (37 449 here) leaves too little margin; 41000 puts the compaction threshold at
+# 262144 - 26214 - 41000 = 194 930 tokens.
+max_reply_tokens = 41000
+keep_recent_tokens = 20000      # recent tail kept on compaction, at 150k (scaled: ~35k at 262k)
+# inline_result_chars stays at its default 12000 ([kch], not a profile key); the notepad has no size limit
+# Sampling of the model card (generation_config.json): 1.0 / 0.95 / 20
+temperature = 1.0
+top_p = 0.95
+top_k = 20
+# Reasoning effort: the human's choice (high = the template's default, or xhigh). The Qwen 4 template knows
+# xhigh | high | low (and "off" = enable_thinking false), not medium (llama-server answers HTTP 400).
+reasoning_effort = "high"
+reasoning_effort_via = "chat_template_kwargs"
+reasoning_field = "auto"
+# api_key = "${KCH_API_KEY}"    # only if your server wants one
+# start = "cd ~/strata && terminal/.venv/bin/python terminal/serve/server.py --engine strata --config qwen4.json --port 8080"
+# start_timeout_s = 900
+
+# Example 2 – a 27B dense reasoning model (Qwen 3.8 27B, 4-bit) on vLLM with 150k context on one 24 GB GPU.
+# vLLM flags: --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder
 # checkpoint_match: kch reads the loaded checkpoint (/v1/models -> root) and blocks the profile if it does not match;
 # useful when several checkpoints are served under the same model id on the same port.
 [models.qwen38-vllm]
@@ -84,27 +118,14 @@ base_url = "http://127.0.0.1:8000/v1"
 model = "qwen3.8-27b"           # --served-model-name
 context_window = 150000         # --max-model-len
 reasoning_field = "auto"
+# kch sends the level exactly as chosen. The Qwen 3.8 template knows xhigh | medium | low (no "high"), so this
+# profile maps it – a choice made here, not by kch:
+reasoning_effort_map = { high = "xhigh" }
 api_key = "${KCH_API_KEY}"      # empty if your local server needs no key
 checkpoint_match = "*Qwen3.8-27B*"   # glob on the checkpoint name reported by the server (optional)
 # service = "vllm"              # systemd unit; named on errors
 # log = "/path/to/vllm.log"     # named on a 5xx of the server (e.g. CUDA out of memory)
 # checkpoint_file = "/path/to/file-with-the-active-model-path"   # only if the server reports no root
-
-# Example 2 – a small MoE model (few active parameters) on llama.cpp's llama-server with a 64k window.
-# Start e.g.: llama-server -m model.gguf --jinja -c 65536 -np 1 --port 8080   (--jinja enables tool calls)
-[models.moe-llamacpp]
-label = "Small MoE on llama-server (64k)"
-provider = "openai"
-base_url = "http://127.0.0.1:8080/v1"
-model = "local-moe"             # whatever llama-server reports at /v1/models (or its --alias)
-context_window = 65536          # = -c of llama-server with one slot
-# Use the sampling values of the model card, e.g.:
-# temperature = 0.7
-# If the model's chat template knows reasoning_effort, llama-server passes chat_template_kwargs through:
-# reasoning_effort_via = "chat_template_kwargs"
-reasoning_effort_via = "none"
-# start = "cd ~/models && ./start-moe.sh"   # run only after confirmation (TUI dialog / kch model start)
-# start_timeout_s = 900         # how long the TUI waits for the server to become ready
 
 # Example 3 – any OpenAI-compatible endpoint (SGLang, another vLLM, a remote provider).
 [models.openai-compatible]

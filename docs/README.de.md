@@ -168,12 +168,12 @@ ein Profil, dessen `checkpoint_match` nicht zum geladenen Checkpoint passt, ist 
 des Profils, nur nach Bestätigung), und wenn der Server den Checkpoint nicht nennt, steht dort „gleicher Dienst –
 Checkpoint unbekannt“.
 
-## Konfiguration (Standardwerte = Referenzprofil vLLM, 150k)
+## Konfiguration (Budget-Standardwerte bei 150k; Endpunkt ohne Standard)
 
 | Schlüssel | Standard | Bedeutung |
 |---|---|---|
-| `base_url` | `http://127.0.0.1:18030/v1` | OpenAI-kompatibler Endpoint (vLLM, llama.cpp, SGLang …); Port deines Servers eintragen |
-| `model` | `qwen3.8-27b` | Modell-ID des Servers (`--served-model-name` bzw. `/v1/models`) |
+| `base_url` | – (leer) | OpenAI-kompatibler Endpoint (vLLM, llama.cpp, Strata, SGLang …); aus Profil oder `[kch]`, ohne Wert bricht ein Auftrag mit klarer Meldung ab |
+| `model` | – (leer) | Modell-ID des Servers (`--served-model-name` bzw. `/v1/models`); aus Profil oder `[kch]` |
 | `context_window` | `150000` | vom Server bediente Länge (`--max-model-len`, `-c`); alle Budgets werden daraus abgeleitet |
 | `temperature` / `top_p` / `top_k` | `1.0` / `0.95` / `20` | Sampling; die Werte der Modellkarte eintragen |
 | `max_reply_tokens` | `0` → W/7 = 21428 | Antwortbudget inkl. Reasoning |
@@ -181,6 +181,7 @@ Checkpoint unbekannt“.
 | `keep_recent_tool_results` | `6` | so viele jüngste Werkzeugergebnisse bleiben immer vollständig |
 | `inline_result_chars` | `12000` | größere Einzelergebnisse → gespeichert + Vorschau |
 | `shell_timeout_s` | `0` (keins) | optionales Zeitlimit je Shell-Befehl in Sekunden; ohne läuft ein Befehl bis zu seinem Ende (lange Builds, Testläufe, Migrationen, Benchmarks). Das Modell kann je Aufruf `timeout_s` setzen |
+| `shell_background_s` | `180` | läuft ein Befehl (`shell`, `run_tests`) nach so vielen Sekunden noch, wird er **nicht beendet**, sondern als Hintergrundprozess `P<n>` übergeben: das Modell bekommt sofort ID, bisherige Ausgabe und Log und arbeitet weiter (`proc_logs` mit `wait_for="exit"` wartet, `proc_stop` beendet). Ein Zeitlimit (`timeout_s` des Aufrufs oder `shell_timeout_s`) heißt „bewusst warten“: dann keine Übergabe. `0` = wie früher bis zum Ende warten. 180 s wie Hermes’ Vordergrund-Standard (Claude Code 120 s, Codex 10 s mit Nachfragen) |
 | `shell_progress_s` | `60` | Abstand der Meldung „läuft seit N min, letzte Ausgabe …“ eines langen Befehls (Terminal und Trace); `0` aus |
 | `test_command` | automatisch | sonst pytest / npm test / cargo test / go test / make test; pytest mit dem Interpreter des Projekts (`.venv`, `venv`, `env`, `UV_PROJECT_ENVIRONMENT`, Poetry-Umgebung, sonst `python3` bzw. kchs eigenes Python, wenn es pytest hat) |
 | `sandbox` | `auto` | `bwrap` wenn nutzbar, sonst ohne; `bwrap` erzwingt, `none` aus |
@@ -190,7 +191,7 @@ Checkpoint unbekannt“.
 | `grants` | `[]` | Erlaubnisse für jede Sitzung, z. B. `["sudo", "commit"]` (siehe *Freigaben und Erlaubnisse*); CLI `--allow` |
 | `replay_reasoning` | `true` | Reasoning früherer Turns wird unverändert zurückgesendet |
 | `extra_body` | `{}` | zusätzliche Request-Felder (z. B. `chat_template_kwargs`) |
-| `reasoning_effort` | `xhigh` | **Denkstufe** (`off`, `low`, `medium`, `high`, `xhigh`): Einstellung des Menschen je Profil, Sitzung (`--effort`) bzw. Auftrag (`/effort`); automatisch gesendet als `chat_template_kwargs.reasoning_effort` (mit dem `chat_template_kwargs` aus `extra_body` zusammengeführt) nur an vLLM-/Qwen-Endpunkte, andere Anbieter nur mit `reasoning_effort_via`/`reasoning_effort_map` im Profil (sonst zeigt die Statuszeile `nicht übertragen`). Bei `resume` gilt `--effort` bzw. eine seit dem Speichern geänderte Stufe des Profils, sonst die gespeicherte. Über `chat_template_kwargs` ist `off` der Schalter des Templates (`enable_thinking: false`); das Qwen-3.8-Template kennt nur `xhigh`, `medium`, `low`, daher geht `high` bei Qwen-Modellen als `xhigh` (Statuszeile/Bericht: `high (gesendet als xhigh)`; ein `reasoning_effort_map` im Profil gewinnt). Auf anderen Wegen sendet `off` nichts (auch kein `reasoning_effort` aus `extra_body`; Statuszeile: `Anbieter kennt kein „off“`), ein geerbtes `enable_thinking: false` neben einer anderen Stufe entfällt. Die Projektdatei `.kch.toml` darf Denkstufe und `extra_body` nicht setzen. kch ändert sie nie selbst und nie je Schritt |
+| `reasoning_effort` | `xhigh` | **Denkstufe** (`off`, `low`, `medium`, `high`, `xhigh`): Einstellung des Menschen je Profil, Sitzung (`--effort`) bzw. Auftrag (`/effort`); automatisch gesendet als `chat_template_kwargs.reasoning_effort` (mit dem `chat_template_kwargs` aus `extra_body` zusammengeführt) nur an vLLM-/Qwen-Endpunkte, andere Anbieter nur mit `reasoning_effort_via`/`reasoning_effort_map` im Profil (sonst zeigt die Statuszeile `nicht übertragen`). Bei `resume` gilt `--effort` bzw. eine seit dem Speichern geänderte Stufe des Profils, sonst die gespeicherte. Über `chat_template_kwargs` ist `off` der Schalter des Templates (`enable_thinking: false`); kch sendet die Stufe unverändert; kennt ein Template eine Stufe nicht (das Qwen-3.8-Template kennt kein `high`), bildet das Profil sie bewusst ab, z. B. `reasoning_effort_map = { high = "xhigh" }` (Statuszeile/Bericht: `high (gesendet als xhigh)`). Auf anderen Wegen sendet `off` nichts (auch kein `reasoning_effort` aus `extra_body`; Statuszeile: `Anbieter kennt kein „off“`), ein geerbtes `enable_thinking: false` neben einer anderen Stufe entfällt. Die Projektdatei `.kch.toml` darf Denkstufe und `extra_body` nicht setzen. kch ändert sie nie selbst und nie je Schritt |
 | `max_steps` / `correction_steps` | `0` / `0` | Budget des Menschen in Modellschritten je Auftrag bzw. für den Korrekturturn obendrauf; `0` = keins (wie Hermes) |
 | `stall_steps` | `30` | beobachteter Stillstand: so viele Schritte hintereinander ohne neues Ergebnis halten den Auftrag sichtbar an (fortsetzbar, `kch resume`); `0` = aus |
 | `length_stop` / `cut_call_stop` | `3` / `5` | Antworten in Folge am Antwortlimit ohne ausführbaren Aufruf bzw. nur mit abgeschnittenen Aufrufen halten sichtbar an; `0` = aus |
@@ -270,16 +271,20 @@ Die Denkstufe (`reasoning_effort`, `--effort`, `/effort`) ist eine Einstellung d
      und im Verlauf durch einen Verweis ersetzt (`[ausgelagert: T12 – 4312 Zeichen … read_output(...)]`).
      Reasoning und Modellturns bleiben unangetastet. Reicht das unter das Niedrigwasser, ist Schluss.
    - Stufe 2 – Kompaktierung: zuerst ein **Notes-Turn** (das Modell schreibt seinen Notizblock fort;
-     nur `notes_write` wird ausgeführt; die Aufforderung nennt die Systemfakten – Auftrag, in diesem Auftrag und mit
+     nur `notes_write` wird ausgeführt und, wo der Endpunkt es kann, per benanntem `tool_choice` verlangt – lehnt der
+     Server das ab (HTTP 400), gilt `auto` wie früher; der Text sagt: nur Notizen, nicht weiterarbeiten, knapp, aber
+     vollständig; die Aufforderung nennt die Systemfakten – Auftrag, in diesem Auftrag und mit
      Folgeaufträgen seit Sitzungsbeginn geänderte Dateien als Anzahl plus die ersten 30 Pfade, Testfakten; geschrieben
      wird er nur vom Modell; der Text steht zusätzlich als Ereignis `notes_turn` im `trace.jsonl`), dann wird der Kontext
      zu System + Auftrag + Grenzmeldung + **Keep-Recent-Tail** in ganzen Gruppen (Assistant-Turn mit allen
-     Tool-Ergebnissen, Reasoning erhalten). Die Grenzmeldung trägt Notizblock wörtlich, Systemfakten und (Hebel H4)
+     Tool-Ergebnissen, Reasoning erhalten). Die Grenzmeldung trägt Notizblock wörtlich, Systemfakten, einen kurzen
+     **Index der gespeicherten Ausgaben** (die neuesten 20: `T<n>`, Werkzeug mit Argumenten, Größe) und (Hebel H4)
      **Struktur statt Prosa**: `git diff --stat` des Auftrags und die Gliederung jeder geänderten Datei (Symbole mit
      Zeilen), zusammen etwa 2k Tokens; was nicht passt, steht mit dem Aufruf da, der es zeigt (`outline(path=…)`).
    - Replay sauber: Thinking wird nie proaktiv entfernt. Einzige Ausnahme: scheitert der Notes-Turn an
-     einer echten Kontextlängen-Fehlermeldung, geht genau dieser eine Request ohne gespeichertes
-     Reasoning erneut raus.
+     einer echten Kontextlängen-Fehlermeldung oder wird er abgeschnitten, weil das Fenster weniger Platz ließ als
+     das Antwortbudget, geht genau dieser eine Request ohne gespeichertes Reasoning erneut raus (ein Schnitt am vollen
+     Budget wird nicht wiederholt).
    - Keine Kompaktierungsschleife: direkt nach einer Kompaktierung ohne neuen Schritt wird nicht erneut
      kompaktiert, sondern sichtbar protokolliert.
 3. **Kleine, seitenweise Werkzeugantworten** (`kch/tools.py`, `kch/storage.py`;
@@ -351,6 +356,9 @@ Die Denkstufe (`reasoning_effort`, `--effort`, `/effort`) ist eine Einstellung d
    `exit 130` mit Hinweis und arbeitet weiter, ein Strg-C während der Modellantwort bricht den Auftrag ab. Ein
    Zeitlimit gibt es nur, wenn das Modell `timeout_s` setzt oder der Mensch `shell_timeout_s`; dann sagt die
    Antwort ausdrücklich, dass das Zeitlimit den Befehl beendet hat, und schlägt kleinere Eingaben bzw. `timeout` vor.
+   Hängt ein Befehl (z. B. ein Test, dessen Subprozess auf Ausgabe wartet), blockiert er das Modell trotzdem nicht:
+   nach `shell_background_s` (180 s) läuft er als Hintergrundprozess `P<n>` weiter, und das Modell bekommt die
+   Kontrolle mit ID, bisheriger Ausgabe, Log und den passenden `proc_*`-Aufrufen zurück (Trace: `shell_background`).
 8. **Fakten zur richtigen Zeit statt Regeln vorab** (`kch/facts.py`;
    nur allgemeine Hebel, nie eine Ablehnung, keine Bench-Sonderregel; seit 0.4.3 fester Standard, siehe *Hebel*):
    - **H1 eine Testwahrheit:** Ein Testlauf über die Shell (pytest, `npm`/`pnpm`/`yarn test`, `go test`, `cargo test`
@@ -499,14 +507,14 @@ empfohlene Server: [`mcp.md`](mcp.md).
 
 | Bereich | Werkzeuge |
 |---|---|
-| Lesen/Finden | `read_file` (seitenweise, Zeilennummern), `search` (ripgrep, Fallback Python), `glob` (`**`, `{a,b}`, `.gitignore` beachtet, `sort=mtime`), `outline` (Symbole: Python per AST, sonst ctags oder Muster für JS/TS/Go/Rust/Java/C/Shell/Markdown/…) |
+| Lesen/Finden | `read_file` (seitenweise, Zeilennummern), `search` (ripgrep, Fallback Python; `symbol=NAME` liefert Definitionen und Referenzen als `datei:zeile`, Python per AST, sonst Muster), `glob` (`**`, `{a,b}`, `.gitignore` beachtet, `sort=mtime`), `outline` (Symbole: Python per AST, sonst ctags oder Muster für JS/TS/Go/Rust/Java/C/Shell/Markdown/…) |
 | Ändern | `edit_file` (exakt, Toleranz für Einrückung und typografische Zeichen, Diff + Syntaxhinweis), `multi_edit` (mehrere Ersetzungen, alles oder nichts), `apply_patch` (unified diff über mehrere Dateien, ungenaue Zeilennummern ok, neu/löschen, alles oder nichts), `write_file` (neue Datei: Zeilen, Syntax, Gliederung statt Inhalt; überschreibt eine ungelesene Datei mit Hinweis und gespeichertem Altinhalt) |
 | Prüfen | `run_tests` (Befehl erkannt oder konfiguriert, `select` für einzelne Datei/Test – zählt für die Endkontrolle nur als Teilauswahl; Zahlen und fehlgeschlagene Tests oben; Testläufe über `shell` zählen genauso), `diagnostics` (eingebaute Syntaxprüfung + vorhandene ruff/pyright/mypy/eslint/tsc/cargo check/go vet/shellcheck, zuerst aus `.venv`/`node_modules`) |
 | Shell/Prozesse | `shell` (Sandbox, Freigaben), `proc_start` / `proc_logs` / `proc_stop` (Dev-Server, Watcher; `wait_for` Regex oder `port:3000`; Ende des Laufs beendet genau die eigenen Prozessgruppen) |
 | Git | `git_status`, `git_diff` (inkl. neuer Dateien; groß und ohne Pfad zuerst als Übersicht), `git_log`, `git_show` (auch Dateiinhalt einer Version), `git_blame` |
 | Web | `web_fetch` (URL → Markdown/JSON/Text, Lauf-Cache 20 min, lange Seiten gespeichert + `read_output`), `web_search` (nur mit Anbieter) |
 | Browser | `browser_open` (URL, `back`/`forward`/`reload`), `browser_snapshot` (Accessibility-Baum mit refs `e5`), `browser_click`, `browser_type`, `browser_select`, `browser_press`, `browser_wait`, `browser_screenshot` (Datei; mit `vision` auch ans Modell), `browser_console` (Konsolen-/Seitenfehler, fehlgeschlagene Requests, HTTP ≥ 400), `browser_eval` |
-| Arbeitsstand | `read_output`, `notes_write` (Markdown-Arbeitsstand, Antwort mit den Systemfakten), `finish` (Antwort = Endkontrolle) |
+| Arbeitsstand | `read_output` (seitenweise; `pattern=` zeigt nur passende Zeilen mit Nummer), `notes_write` (Markdown-Arbeitsstand, Antwort mit den Systemfakten), `finish` (Antwort = Endkontrolle) |
 
 **Browser.** Eine Seite pro Lauf, headless, beim ersten Aufruf gestartet und am Laufende geschlossen. Nach
 jeder Aktion kommt ein frischer Snapshot mit refs zurück, dazu neue Konsolen- und Netzfehler. Ein großer

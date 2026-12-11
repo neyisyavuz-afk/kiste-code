@@ -9,7 +9,7 @@ from kch.cli import main
 from kch.config import Config
 from kch.model import ContextLengthError, OpenAIChatModel, reply_from_payload, wire_messages
 
-from conftest import PYTEST
+from conftest import PYTEST, TEST_MODEL
 
 
 def payload(message, usage=None, finish='stop'):
@@ -80,7 +80,7 @@ def test_context_length_error_is_recognised():
     server = FakeServer(lambda body, i: (400, {'error': {'message': "This model's maximum context length is 150000 tokens"}}))
     try:
         with pytest.raises(ContextLengthError):
-            OpenAIChatModel(Config(base_url=server.url)).complete([{'role': 'user', 'content': 'x'}], [])
+            OpenAIChatModel(Config(model=TEST_MODEL, base_url=server.url)).complete([{'role': 'user', 'content': 'x'}], [])
     finally:
         server.close()
 

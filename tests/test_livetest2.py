@@ -17,7 +17,7 @@ from kch.prompt import NOTES_TURN
 from kch.sandbox import Shell, Workspace
 from kch.tools import build_registry
 
-from conftest import PYTEST, call, git, step
+from conftest import PYTEST, call, git, step, TEST_MODEL
 
 FIX = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
 CLEAN = [step(call('edit_file', **FIX)), step(call('run_tests'), call('git_diff'))]
@@ -66,7 +66,7 @@ def test_hints_over_http_in_the_qwen3_coder_format(repo, tmp_path):
                      hints=['favicon.ico 404 (kosmetisch)'])]
     server = FakeQwen(lambda body, i: plan[min(i, 2)])
     try:
-        cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), base_url=server.url,
+        cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), base_url=server.url,
                      test_command=f'{sys.executable} -m pytest -q -p no:cacheprovider')
         result = Agent(cfg, OpenAIChatModel(cfg, retries=0), repo).run('Repariere add')
     finally:
@@ -199,7 +199,7 @@ def test_undo_takes_back_the_runs_hunks_next_to_a_human_line(repo, cfg):
 
 def _cli_x1(repo, tmp_path, monkeypatch, human):
     import kch.cli as cli
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command='true')
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command='true')
     alpha, script = _x1(repo, cfg, human)
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel(script))
     main(['run', 'Version und eins()', '--repo', str(repo), '--state-dir', str(tmp_path / 'state'), '--sandbox', 'none',

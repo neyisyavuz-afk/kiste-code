@@ -12,7 +12,7 @@ from kch.cli import main
 from kch.model import ScriptedModel
 from kch.prompt import NOTES_TURN
 
-from conftest import call, git, step
+from conftest import TEST_MODEL, call, git, step
 from fake_qwen import FakeQwen, xml_call
 
 TEST_MODULES = '''import importlib
@@ -89,7 +89,7 @@ def test_k1_message_end_to_end_with_inconsistent_result_and_changed_files(repo, 
     state = tmp_path / 'state'
     try:
         code = main(['run', 'Repariere add', '--repo', str(repo), '--state-dir', str(state), '--sandbox', 'none',
-                     '--base-url', server.url, '--quiet', '--non-interactive', '--browser', 'off',
+                     '--base-url', server.url, '--model', TEST_MODEL, '--quiet', '--non-interactive', '--browser', 'off',
                      '--test-command', f'{sys.executable} -m pytest -q -p no:cacheprovider'])
     finally:
         server.close()

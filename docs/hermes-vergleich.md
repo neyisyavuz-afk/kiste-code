@@ -145,5 +145,6 @@ Hinweis); K11 und die feste Breite 390×844 nur, wenn der Auftrag eine schmale/m
 empfehlen statt verbieten (Shell bleibt für Bytes, Zeilenlängen, Massenoperationen); `edit_file` mit
 `old_string == new_string` ist ein Erfolg ohne Schreiben; Zahlen werden nie still gerundet (2.5 → Fehler mit Hinweis).
 Ein Repository (`.kch.toml`) darf Denkstufe und Request-Körper (`reasoning_effort*`, `extra_body`) nicht setzen; die
-Denkstufe bleibt die des Menschen, ein geerbtes `enable_thinking=false` neben `xhigh` wird nicht gesendet, `high → xhigh`
-gilt nur für Qwen-Templates.
+Denkstufe bleibt die des Menschen, ein geerbtes `enable_thinking=false` neben `xhigh` wird nicht gesendet, und
+die Stufe geht unverändert zum Server (seit 0.5 ohne `high → xhigh` für Qwen-Modelle; eine Abbildung nur über
+`reasoning_effort_map` im Profil).

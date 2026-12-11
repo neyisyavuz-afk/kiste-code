@@ -11,6 +11,7 @@ import ast
 import os
 import re
 import shutil
+import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -424,6 +425,100 @@ def outline_entries(text: str, suffix: str, regex: bool = True) -> tuple[Optiona
         if entries is not None:
             return entries, 'Regex'
     return None, ''
+
+
+# ---- symbol search (search with symbol=NAME) ------------------------------------------------------
+# Definitions in other languages by pattern (no ctags/tree-sitter dependency): keyword + name, a name bound to a
+# function, a Go method, a C-like function head. Every other whole-word occurrence is a reference.
+_DEF_PATTERNS = (r'\b(class|def|function\*?|func|fn|struct|interface|type|enum|trait|module|record|object|const|let|var|'
+                 r'val|macro_rules!|namespace|union|typedef)\s+{name}\b',
+                 r'\b{name}\s*[:=]\s*(async\s*)?(function\b|\([^)]*\)\s*(:[^=]+)?=>|\w+\s*=>)',
+                 r'^\s*func\s*\([^)]*\)\s*{name}\s*\(',
+                 r'^\s*(?!return\b|else\b|new\b)[\w:<>\[\],\*&\s]+[\s\*&]{name}\s*\([^;]*$')
+_COMMENT = re.compile(r'^\s*(//|#|\*|/\*|--)')
+
+
+def _py_symbol(text: str, name: str) -> Optional[tuple[list, list]]:
+    """(definitions, references) of ``name`` in Python source by AST; None on a syntax error."""
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError):
+        return None
+    defs: dict[int, str] = {}
+    refs: set[int] = set()
+
+    def visit(node, scope_is_function: bool) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and child.name == name:
+                defs[child.lineno] = 'class' if isinstance(child, ast.ClassDef) else 'def'
+            elif (not scope_is_function and isinstance(child, (ast.Assign, ast.AnnAssign))
+                  and any(isinstance(t, ast.Name) and t.id == name
+                          for t in (child.targets if isinstance(child, ast.Assign) else [child.target]))):
+                defs[child.lineno] = 'Zuweisung'
+            elif isinstance(child, ast.Name) and child.id == name:
+                refs.add(child.lineno)
+            elif isinstance(child, ast.Attribute) and child.attr == name:
+                refs.add(child.end_lineno or child.lineno)
+            elif isinstance(child, ast.alias) and name in (child.name.split('.')[-1], child.asname):
+                refs.add(child.lineno)
+            elif isinstance(child, ast.keyword) and child.arg == name:
+                refs.add(child.value.lineno)
+            inner = scope_is_function or isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda))
+            visit(child, inner)
+    visit(tree, False)
+    return sorted(defs.items()), sorted(refs - set(defs))
+
+
+def _regex_symbol(text: str, name: str) -> tuple[list, list]:
+    word = re.compile(rf'(?<![\w$]){re.escape(name)}(?![\w$])')
+    def_rx = [re.compile(p.format(name=re.escape(name))) for p in _DEF_PATTERNS]
+    defs, refs = [], []
+    for number, line in enumerate(text.splitlines(), 1):
+        if not word.search(line) or _COMMENT.match(line):
+            continue
+        if any(r.search(line) for r in def_rx):
+            defs.append((number, 'Definition'))
+        else:
+            refs.append(number)
+    return defs, refs
+
+
+def symbol_rows(ctx: ToolContext, root: Path, name: str, glob: str = '') -> tuple[list[str], list[str], str]:
+    """Definitions (datei:zeile: text) and references (datei:zeile) of ``name`` below ``root``: Python by AST,
+    other files by pattern. Only files containing the name as a word are read (ripgrep -l, else a walk)."""
+    from .tools import _walk
+    files: list[Path] = []
+    if shutil.which('rg'):
+        cmd = ['rg', '-l', '-w', '-F', '--hidden', '--glob', '!.git', '--color=never']
+        if glob:
+            cmd += ['--glob', glob]
+        proc = subprocess.run(cmd + ['-e', name, str(root)], capture_output=True, text=True, errors='replace',
+                              cwd=ctx.ws.repo)
+        files = [Path(line) for line in proc.stdout.splitlines() if line]
+    else:
+        word = re.compile(rf'\b{re.escape(name)}\b')
+        for path in _walk(root if root.is_dir() else root.parent, ctx.ws.repo):
+            if (root.is_file() and path != root) or (glob and not path.match(glob)):
+                continue
+            try:
+                if word.search(path.read_text(encoding='utf-8')):
+                    files.append(path)
+            except (UnicodeDecodeError, OSError):
+                continue
+    defs, refs, methods = [], [], set()
+    for path in sorted(files, key=lambda p: ctx.ws.rel(p)):
+        try:
+            text = path.read_text(encoding='utf-8')
+        except (UnicodeDecodeError, OSError):
+            continue
+        rel = ctx.ws.rel(path)
+        found = _py_symbol(text, name) if path.suffix in ('.py', '.pyi') else None
+        methods.add('Python-AST' if found is not None else 'Muster')
+        found_defs, found_refs = found if found is not None else _regex_symbol(text, name)
+        lines = text.splitlines()
+        defs += [f'{rel}:{n}: {lines[n - 1].strip()[:160]}' for n, _ in found_defs]
+        refs += [f'{rel}:{n}' for n in found_refs]
+    return defs, refs, ' + '.join(sorted(methods)) or 'Muster'
 
 
 def t_outline(ctx: ToolContext, a: dict) -> str:

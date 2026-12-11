@@ -18,7 +18,8 @@ Regeln:
 NOTES_TURN = ("[Kontextgrenze] Der Kontext wird gleich kompaktiert: danach bleiben nur dein Notizblock und die "
               "jüngsten Schritte. Schreibe JETZT mit notes_write deinen Arbeitsstand fort (Ziel, Plan, erledigt/offen, "
               "nächster Schritt, Annahmen, geänderte Dateien, wichtige Fundstellen als datei:zeile). "
-              "In diesem Schritt wird nur notes_write ausgeführt.\n\n")
+              "Jetzt nur die Notizen schreiben, nicht weiterarbeiten: knapp, aber vollständig (auch ungelöste Fehler "
+              "und getroffene Entscheidungen). In diesem Schritt wird nur notes_write ausgeführt.\n\n")
 NOTES_ONLY = 'In diesem Schritt wird nur notes_write ausgeführt; der Aufruf wurde nicht ausgeführt. Nach der Kompaktierung erneut aufrufen.'
 
 # The system facts next to the model's notes: in the answer of notes_write, in the notes turn and at the boundary.
@@ -28,12 +29,15 @@ FACTS = """Systemfakten:
 - Tests: {tests}"""
 FACTS_SESSION = '\n- Seit Sitzungsbeginn geändert (alle Aufträge): {session}'
 
-BOUNDARY = """[Kontext kompaktiert #{number}] Ältere Schritte sind nicht mehr im Kontext. Ihre Werkzeugausgaben liegen gespeichert ({outputs}); lesen mit read_output. Arbeite anhand deines Notizblocks weiter; alle Werkzeuge stehen weiter zur Verfügung – rufe direkt das nächste auf.
+BOUNDARY = """[Kontext kompaktiert #{number}] Ältere Schritte sind nicht mehr im Kontext. Ihre Werkzeugausgaben liegen gespeichert ({outputs}); lesen mit read_output (pattern= sucht darin). Arbeite anhand deines Notizblocks weiter; alle Werkzeuge stehen weiter zur Verfügung – rufe direkt das nächste auf.{index}
 
 # Dein Notizblock (von dir geschrieben)
 {notepad}
 
 # {facts}{structure}{notes_failure}"""
+
+# The newest stored outputs at the boundary: id, tool and arguments, size (OutputStore.index).
+OUTPUT_INDEX = '\nGespeicherte Ausgaben (neueste {count}):\n{rows}'
 
 # H4: the structure of the work so far at the boundary (facts, not prose); kept within BOUNDARY_FACTS_CHARS.
 STRUCTURE = """

@@ -28,6 +28,7 @@ parallele Requests; eine Sequenz bzw. ein Slot genügt, der ganze KV-Cache kann 
 |---|---|
 | vLLM | `--enable-auto-tool-choice --tool-call-parser <parser des Modells> --reasoning-parser <parser> --max-model-len <fenster> --max-num-seqs 1` (für Qwen: `qwen3_coder` bzw. `qwen3`) |
 | llama.cpp | `llama-server -m modell.gguf --jinja -c <fenster> -np 1` (`--jinja` schaltet Werkzeugaufrufe über das Chat-Template ein) |
+| Strata | `terminal/serve/server.py --engine strata --config <lauf.json> --port <port>` (geprüft mit Qwen 4 35B-A3B, siehe README) |
 | SGLang | `--tool-call-parser <parser> --reasoning-parser <parser> --context-length <fenster>` |
 
 Liefert ein Server Werkzeugaufrufe trotzdem als Text (`<tool_call>`-JSON, XML) oder Reasoning in `<think>`-Tags,
@@ -105,13 +106,14 @@ In `~/.config/kch/config.toml` mindestens prüfen bzw. anpassen:
 | `context_window` | vom Server bediente Länge (`--max-model-len`, `-c`) |
 
 Mehrere Modelle stehen als Profile `[models.<name>]` in derselben Datei; `kch.example.toml` enthält drei
-Beispielprofile: `qwen38-vllm` (Reasoning-Modell auf vLLM, 150k), `moe-llamacpp` (kleines MoE auf llama-server, 64k)
-und `openai-compatible`. Ports, Modell-IDs und Fenster an den Rechner anpassen, nicht benötigte Profile löschen, dann:
+Beispielprofile: `qwen4` (Qwen 4 35B-A3B, 262k, das geprüfte Hauptprofil; Serving-Rezept in der README),
+`qwen38-vllm` (Reasoning-Modell auf vLLM, 150k) und `openai-compatible`. kch hat keinen eingebauten Endpunkt:
+Ohne Profil und ohne `base_url`/`model` bricht ein Auftrag mit einer klaren Meldung ab. Ports, Modell-IDs und Fenster an den Rechner anpassen, nicht benötigte Profile löschen, dann:
 
 ```bash
 kch model                          # Profile mit Status: erreichbar, Modell-ID, Server-Kontext, geladener Checkpoint
-kch model check moe-llamacpp       # Einzelheiten und Startvorschlag
-kch model use moe-llamacpp --repo ~/projekte/x   # Profil für dieses Repo merken
+kch model check qwen4             # Einzelheiten und Startvorschlag
+kch model use qwen4 --repo ~/projekte/x   # Profil für dieses Repo merken
 ```
 
 Bestehende Konfigurationen ohne Profile funktionieren unverändert (im Picker als „standard“).
@@ -150,7 +152,7 @@ Projektumgebung (z. B. `.venv/bin/python -m pip install pytest`). Am einfachsten
 
 ```bash
 kch                                                                # TUI im aktuellen Git-Repo (Terminal nötig)
-kch --profile moe-llamacpp                                         # TUI mit diesem Profil (auch KCH_PROFILE)
+kch --profile qwen4                                                # TUI mit diesem Profil (auch KCH_PROFILE)
 kch --cli                                                          # klassische REPL (= kch chat)
 kch run "Behebe … und ergänze einen Test" --repo ~/projekte/x     # ein Auftrag, Bericht am Ende
 kch run @auftrag.md --repo .                                       # Auftrag aus Datei

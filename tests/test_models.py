@@ -12,7 +12,7 @@ import pytest
 from kch import models as mp
 from kch.agent import Agent
 from kch.cli import main
-from kch.config import load_config
+from kch.config import Config, load_config
 from kch.model import OpenAIChatModel, ScriptedModel
 
 from conftest import call, step
@@ -303,16 +303,20 @@ def test_abort_ends_the_request_in_flight(cfg):
 
 
 def test_example_config_ships_the_example_profiles(monkeypatch):
-    """kch.example.toml: a reasoning model on vLLM (150k), a small MoE on llama-server (64k), a generic endpoint;
-    every profile loads and derives its budgets from its own window."""
+    """kch.example.toml: the tested Qwen 4 profile (262k, room for the notes turn), a reasoning model on vLLM (150k)
+    and a generic endpoint; every profile loads and derives its budgets from its own window."""
     monkeypatch.delenv('KCH_PROFILE', raising=False)
     path = Path(__file__).resolve().parent.parent / 'kch.example.toml'
     cfg = load_config(str(path))
-    assert list(cfg.models) == ['qwen38-vllm', 'moe-llamacpp', 'openai-compatible']
-    assert cfg.profile == 'qwen38-vllm' and cfg.context_window == 150000
-    moe = load_config(str(path), {'profile': 'moe-llamacpp'})
-    assert (moe.base_url, moe.model, moe.context_window) == ('http://127.0.0.1:8080/v1', 'local-moe', 65536)
-    assert moe.trigger_tokens < cfg.trigger_tokens
+    assert list(cfg.models) == ['qwen4', 'qwen38-vllm', 'openai-compatible']
+    assert cfg.profile == 'qwen4' and (cfg.base_url, cfg.model) == ('http://127.0.0.1:8080/v1', 'qwen4-35b-a3b')
+    assert (cfg.context_window, cfg.reply_tokens, cfg.trigger_tokens) == (262144, 41000, 194930)
+    assert cfg.keep_recent_tokens == 20000 and cfg.inline_result_chars == 12000
+    from kch.config import effort_value
+    assert cfg.reasoning_effort == 'high' and effort_value(cfg, 'high') == 'high' and not cfg.reasoning_effort_map
+    vllm = load_config(str(path), {'profile': 'qwen38-vllm'})
+    assert effort_value(vllm, 'high') == 'xhigh'  # that template knows no "high": the profile maps it
+    assert vllm.context_window == 150000 and vllm.trigger_tokens < cfg.trigger_tokens
     assert load_config(str(path), {'profile': 'openai-compatible'}).context_window == 128000
 
 
@@ -380,3 +384,36 @@ def test_abort_while_connecting_cuts_the_new_socket(cfg):
     finally:
         a.close()
         b.close()
+
+
+# ---- no built-in endpoint: base_url and model come from a profile or the configuration ------------------
+def test_without_endpoint_the_defaults_are_empty_and_named():
+    from kch.config import endpoint_problem
+    cfg = Config()
+    assert cfg.base_url == '' and cfg.model == ''
+    problem = endpoint_problem(cfg)
+    assert 'base_url und model nicht gesetzt' in problem and 'kch.example.toml' in problem
+    assert endpoint_problem(Config(base_url='http://127.0.0.1:8000/v1', model='m')) == ''
+
+
+def test_a_request_without_endpoint_fails_clearly_and_sends_nothing():
+    from kch.model import ModelError, OpenAIChatModel
+    with pytest.raises(ModelError, match='Kein Modellendpunkt: model nicht gesetzt'):
+        OpenAIChatModel(Config(base_url='http://127.0.0.1:9/v1'), retries=0).complete(
+            [{'role': 'user', 'content': 'x'}], [])
+
+
+def test_kch_run_without_endpoint_stops_before_the_agent(repo, tmp_path, capsys):
+    from kch.config import global_config_path
+    global_config_path().unlink()  # no [kch] base_url/model anywhere
+    code = main(['run', 'x', '--repo', str(repo), '--state-dir', str(tmp_path / 'state'), '--sandbox', 'none',
+                 '--non-interactive'])
+    assert code == 2
+    assert 'Kein Modellendpunkt: base_url und model nicht gesetzt' in capsys.readouterr().err
+    assert not (tmp_path / 'state').exists() or not any((tmp_path / 'state').iterdir())
+
+
+def test_health_of_a_profile_without_endpoint_says_so():
+    prof = mp.Profile(name=mp.STANDARD, label='x', provider='openai', base_url='', model='', context_window=65536)
+    health = mp.check_health(prof)
+    assert not health.reachable and 'kein Endpunkt gesetzt' in health.summary

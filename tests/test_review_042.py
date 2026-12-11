@@ -5,7 +5,7 @@ from pathlib import Path
 from kch.agent import Agent
 from kch.model import ScriptedModel, reply_from_payload
 
-from conftest import call, step
+from conftest import call, step, TEST_MODEL
 
 def _trace(agent):
     return [json.loads(line) for line in (agent.run_dir / 'trace.jsonl').read_text().splitlines()]
@@ -93,17 +93,17 @@ def _done(files=('calc.py',), **extra):
 def test_m1_effort_for_the_qwen_template():
     from kch.config import Config, effort_note, effort_sent
     from kch.model import effort_fields
-    qwen = Config()  # chat_template_kwargs (Qwen without a named provider)
+    qwen = Config(model=TEST_MODEL)  # chat_template_kwargs (Qwen without a named provider)
     assert effort_fields(qwen, 'off') == {'chat_template_kwargs': {'enable_thinking': False}}
-    assert effort_fields(qwen, 'high') == {'chat_template_kwargs': {'reasoning_effort': 'xhigh'}}
-    for level in ('xhigh', 'medium', 'low'):  # the template's own levels pass unchanged
+    for level in ('xhigh', 'high', 'medium', 'low'):  # every level arrives as the human chose it (0.5: no high->xhigh)
         assert effort_fields(qwen, level) == {'chat_template_kwargs': {'reasoning_effort': level}}
-    assert effort_note(qwen, 'high') == ' (gesendet als xhigh)' and effort_note(qwen, 'xhigh') == ''
+        assert effort_note(qwen, level) == ''
     assert effort_sent(qwen, 'off') and effort_note(qwen, 'off') == ''
-    extra = Config(extra_body={'chat_template_kwargs': {'reasoning_effort': 'low', 'x': 1}})
+    extra = Config(model=TEST_MODEL, extra_body={'chat_template_kwargs': {'reasoning_effort': 'low', 'x': 1}})
     assert effort_fields(extra, 'off') == {'chat_template_kwargs': {'x': 1, 'enable_thinking': False}}
-    mapped = Config(reasoning_effort_map={'high': 'medium'})  # the profile's map wins over the template default
-    assert effort_fields(mapped, 'high') == {'chat_template_kwargs': {'reasoning_effort': 'medium'}}
+    mapped = Config(model=TEST_MODEL, reasoning_effort_map={'high': 'xhigh'})  # the profile's map: the human's own choice
+    assert effort_fields(mapped, 'high') == {'chat_template_kwargs': {'reasoning_effort': 'xhigh'}}
+    assert effort_note(mapped, 'high') == ' (gesendet als xhigh)'
     other = Config(model='gpt-x', reasoning_effort_via='reasoning_effort')  # other routes: high stays high
     assert effort_fields(other, 'high') == {'reasoning_effort': 'high'} and effort_fields(other, 'off') == {}
 
@@ -112,7 +112,7 @@ def test_m1_status_line_and_report_name_the_sent_level(repo, cfg):
     cfg.reasoning_effort = 'high'
     agent = Agent(cfg, ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))]), repo)
     result = agent.run('Schau')
-    assert 'Denkstufe high (gesendet als xhigh)' in result.report
+    assert 'Denkstufe high' in result.report and 'gesendet als' not in result.report  # sent unchanged
     assert agent.effort == 'high'  # the human's level stays; kch never changes it
 
 
@@ -130,7 +130,9 @@ def test_m1_template_accepts_what_kch_sends():
     env.globals['raise_exception'] = lambda msg: (_ for _ in ()).throw(ValueError(msg))
     tpl = env.from_string(template.read_text())
     for level in EFFORTS:
-        kwargs = effort_fields(Config(), level).get('chat_template_kwargs', {})
+        # the Qwen 3.8 template knows no "high": its profile maps it (reasoning_effort_map, the human's choice)
+        kwargs = effort_fields(Config(model=TEST_MODEL, reasoning_effort_map={'high': 'xhigh'}), level).get(
+            'chat_template_kwargs', {})
         text = tpl.render(messages=[{'role': 'user', 'content': 'x'}], add_generation_prompt=True, **kwargs)
         assert '<|im_start|>assistant' in text, level
         if level == 'off':
@@ -254,7 +256,7 @@ def test_l4_reflog_reading_is_not_risky():
 
 def test_l5_session_json_keeps_image_paths_not_base64(repo, tmp_path):
     from kch.config import Config
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), vision=True)
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), vision=True)
     png = repo / 'bild.png'
     png.write_bytes(b'\x89PNG\r\n\x1a\n' + b'x' * 3000)
     model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
@@ -312,7 +314,7 @@ def test_ui_facts_in_a_real_browser(repo, tmp_path):
     import pytest
     from kch.browser import BrowserSession, browser_available
     from kch.config import Config
-    if not browser_available(Config())[0]:
+    if not browser_available(Config(model=TEST_MODEL))[0]:
         pytest.skip('Browser nicht verfügbar')
     from kch.notepad import Notepad
     from kch.sandbox import Shell, Workspace
@@ -325,7 +327,7 @@ def test_ui_facts_in_a_real_browser(repo, tmp_path):
         '<button id="a" style="position:absolute;top:100px;left:0;width:80px">Kaufen</button>'
         '<button id="b" style="position:absolute;top:105px;left:40px;width:80px">Preis</button>'
         '<script>console.error("kaputt")</script></body></html>')
-    cfg = Config(sandbox='none', browser_timeout_s=15, vision=True)
+    cfg = Config(model=TEST_MODEL, sandbox='none', browser_timeout_s=15, vision=True)
     ws = Workspace(repo)
     ctx = ToolContext(ws, Shell(ws, 'none'), OutputStore(tmp_path / 'run'), Notepad(), RunFacts(), cfg=cfg,
                       browser=BrowserSession(cfg, tmp_path / 'run', repo))

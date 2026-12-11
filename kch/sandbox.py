@@ -781,6 +781,9 @@ class ShellResult:
     interrupted: bool = False  # ended by the human with Ctrl-C (only this command)
     log: str = ''              # run log file with the whole output ('' = none)
     stderr: Optional[str] = None  # shell_facts separate_stderr: stderr apart from ``output`` (None = merged)
+    # Still running after the handover time: (popen, seconds so far). The command was NOT ended; the caller adopts
+    # it as a background process (ProcessManager.adopt), its output keeps streaming to ``log``.
+    background: Optional[tuple] = None
 
 
 class GitGuard:
@@ -1025,6 +1028,8 @@ class Shell:
         # Long commands report progress (seconds between notes) to ``progress(command, seconds, last_line, log)``.
         self.progress_every = 60.0
         self.progress: Optional[Callable[[str, float, str, str], None]] = None
+        # Seconds after which a command asked with ``handover=True`` returns while it keeps running (0 = never).
+        self.background_after = 0.0
         self.log_dir: Optional[Path] = None  # set by the agent: each command's output streams to a file there
         self.commands = 0
         self.approver = approver
@@ -1295,12 +1300,19 @@ class Shell:
         """sudo (approved/granted) needs the user's terminal and no sandbox (no_new_privs)."""
         return command in self.approved and ESCALATION.search(command) is not None
 
-    def run(self, command: str, timeout_s: Optional[float] = None, separate: bool = False) -> ShellResult:
+    def run(self, command: str, timeout_s: Optional[float] = None, separate: bool = False,
+            handover: bool = False) -> ShellResult:
         """Run to the end of the command itself – without a time limit unless ``timeout_s`` (the
         call) or the config sets one. A child it left running (``server &``, a daemon holding the
         output pipe) is ended with the command's process group right after the command exits, and
-        the output says so. Ctrl-C ends only this command; the task goes on."""
+        the output says so. Ctrl-C ends only this command; the task goes on.
+
+        ``handover`` (the model's shell/run_tests without its own timeout_s): still running after
+        ``background_after`` seconds, the command is not ended but returned with ``background`` set – the caller
+        turns it into a background process, so a hanging command never blocks the model."""
         timeout = timeout_s if timeout_s and timeout_s > 0 else self.timeout_s
+        # a time limit (the call's or the human's shell_timeout_s) means waiting was chosen: no handover then
+        after = self.background_after if handover and not timeout and not separate else 0
         guard = git_guard(self.ws.repo)
         guard.check()  # a write delayed by a background process
         err_file = tempfile.NamedTemporaryFile(prefix='kch-stderr-', delete=False) if separate else None
@@ -1308,7 +1320,7 @@ class Shell:
             if self._foreground(command):
                 result = self._run_foreground(command, timeout, err_file)
             else:
-                result = self._run(command, timeout, err_file)
+                result = self._run(command, timeout, err_file, after)
         finally:
             if err_file is not None:
                 err_file.close()
@@ -1342,21 +1354,25 @@ class Shell:
                 return path
 
     def _wait(self, proc: subprocess.Popen, reader: _Capture, command: str, timeout: Optional[float],
-              sink: Optional[Path]) -> bool:
-        """Wait for the command; True when ``timeout`` ended it. Notes progress while it runs."""
+              sink: Optional[Path], after: float = 0) -> str:
+        """Wait for the command: '' when it ended, 'timeout' when ``timeout`` is reached (the caller ends it),
+        'handover' when it still runs after ``after`` seconds (the caller hands it over, nothing is ended).
+        Notes progress while it runs."""
         start = time.monotonic()
         notes = 0
         while True:
             now = time.monotonic()
             left = None if timeout is None else start + timeout - now
             if left is not None and left <= 0:
-                return True
-            step = 0.5 if self.progress is not None else None  # None = wait for the end itself
+                return 'timeout'
+            if after > 0 and now - start >= after:
+                return 'handover'
+            step = 0.5 if self.progress is not None or after > 0 else None  # None = wait for the end itself
             if left is not None:
                 step = left if step is None else min(step, left)
             try:
                 proc.wait(timeout=step)
-                return False
+                return ''
             except subprocess.TimeoutExpired:
                 pass
             elapsed = time.monotonic() - start
@@ -1391,7 +1407,7 @@ class Shell:
         interrupted = timed_out = False
         try:
             try:
-                timed_out = self._wait(proc, reader, command, timeout, sink)
+                timed_out = self._wait(proc, reader, command, timeout, sink) == 'timeout'
             except KeyboardInterrupt:
                 interrupted = True
             if timed_out or interrupted:
@@ -1416,9 +1432,12 @@ class Shell:
                                log=str(sink or ''))
         return ShellResult(command, proc.returncode, output, log=str(sink or ''))
 
-    def _run(self, command: str, timeout: Optional[float], err_file=None) -> ShellResult:
+    def _run(self, command: str, timeout: Optional[float], err_file=None, after: float = 0) -> ShellResult:
         argv = self.argv_for(command, command in self.approved, wrap=True)
         sink = self._sink()
+        if sink is None:
+            after = 0  # a handed-over command needs its log file
+        started = time.monotonic()
         proc = subprocess.Popen(argv, cwd=self.ws.repo, stdout=subprocess.PIPE, stderr=err_file or subprocess.STDOUT,
                                 stdin=subprocess.DEVNULL, env=child_env(PYTHONDONTWRITEBYTECODE='1'),
                                 start_new_session=True)  # no controlling terminal: /dev/tty prompts fail at once
@@ -1427,7 +1446,11 @@ class Shell:
         timed_out = group_left = pipe_held = interrupted = False
         try:
             try:
-                timed_out = self._wait(proc, reader, command, timeout, sink)
+                state = self._wait(proc, reader, command, timeout, sink, after)
+                timed_out = state == 'timeout'
+                if state == 'handover':  # still running: nothing is ended, the reader keeps streaming to the log
+                    return ShellResult(command, -1, reader.text(), sandboxed=self.use_bwrap, log=str(sink),
+                                       background=(proc, time.monotonic() - started))
             except KeyboardInterrupt:
                 # Own session: Ctrl-C does not reach the command; kch ends exactly its group, the task goes on.
                 interrupted = True

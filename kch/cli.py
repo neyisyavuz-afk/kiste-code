@@ -13,7 +13,7 @@ from . import __version__, prompt
 from .agent import Agent, RunResult
 from .browser import browser_available
 from .checkpoints import Checkpoints
-from .config import config_sources, global_config_path, load_config
+from .config import config_sources, endpoint_problem, global_config_path, load_config
 from .instructions import project_instructions
 from .mcp import NAME, MCPHub, check_servers, specs_from_config, thv_available, thv_entry, thv_list
 from .model import OpenAIChatModel
@@ -821,7 +821,7 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, OSError) as err:
         print(f'Konfigurationsfehler: {err}', file=sys.stderr)
         return 2
-    problem = _checkpoint_problem(cfg)
+    problem = endpoint_problem(cfg) or _checkpoint_problem(cfg)
     if problem:
         print(f'Fehler: {problem}', file=sys.stderr)
         return 2

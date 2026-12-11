@@ -58,21 +58,11 @@ def effort_via(cfg) -> str:
     return 'none'
 
 
-# A chat template knows its own levels: the Qwen 3.8 template knows xhigh (its default), medium and low and stops with
-# an error on any other; "off" is its switch enable_thinking=false. kch's "high" goes there as the nearest level the
-# template knows (a profile's reasoning_effort_map wins); status line, /effort and report name what is sent.
-TEMPLATE_EFFORT = {'high': 'xhigh'}
-
-
 def effort_value(cfg, level: str) -> str:
-    """The value sent for ``level`` (the profile's map, else for chat_template_kwargs the template's level)."""
+    """The value sent for ``level``: the profile's reasoning_effort_map (a conscious choice of the human), else the
+    level exactly as the human chose it – kch never maps or raises it on its own."""
     mapped = (cfg.reasoning_effort_map or {}).get(level)
-    if mapped is not None:
-        return str(mapped)
-    # the Qwen template's own levels: only for a Qwen model (another chat template has its own names; its profile
-    # maps them with reasoning_effort_map)
-    qwen = 'qwen' in (cfg.model or '').lower()
-    return TEMPLATE_EFFORT.get(level, level) if qwen and effort_via(cfg) == 'chat_template_kwargs' else level
+    return str(mapped) if mapped is not None else level
 
 
 def effort_sent(cfg, level: str) -> bool:
@@ -107,11 +97,22 @@ BUDGET_CHARS_PER_TOKEN = 2
 ESTIMATE_CHARS_PER_TOKEN = 3
 
 
+def endpoint_problem(cfg) -> str:
+    """'' when base_url and model are set, else the message that says how to set them (no silent default server)."""
+    missing = [key for key in ('base_url', 'model') if not str(getattr(cfg, key, '') or '').strip()]
+    if not missing:
+        return ''
+    return (f'Kein Modellendpunkt: {" und ".join(missing)} nicht gesetzt. Ein Profil wählen (kch model list, '
+            '--profile NAME) oder in ~/.config/kch/config.toml unter [kch] base_url und model eintragen '
+            '(auch KCH_BASE_URL/KCH_MODEL oder --base-url/--model); Vorlage: kch.example.toml')
+
+
 @dataclass
 class Config:
-    # Model endpoint (OpenAI-compatible: vLLM, llama.cpp, SGLang ...). Defaults of the reference profile (vLLM, 150k).
-    base_url: str = 'http://127.0.0.1:18030/v1'
-    model: str = 'qwen3.8-27b'
+    # Model endpoint (OpenAI-compatible: vLLM, llama.cpp, SGLang ...). No built-in server: both come from a model
+    # profile ([models.<name>]) or from [kch] / KCH_BASE_URL / KCH_MODEL / --base-url / --model (see endpoint_problem).
+    base_url: str = ''
+    model: str = ''
     api_key: str = ''  # most local vLLM setups need none; read from KCH_API_KEY if set ("${VAR}" is expanded)
     # Extra HTTP headers of every model request (values may be "${VAR}"; masked in every display).
     headers: dict = field(default_factory=dict)
@@ -152,6 +153,12 @@ class Config:
     shell_timeout_s: float = 0.0
     # Seconds between the "läuft seit …" notes of a long command (terminal and trace); 0 = none.
     shell_progress_s: float = 60.0
+    # A shell/run_tests command still running after this many seconds is handed over to a background process (it is
+    # NOT ended): the model gets its id (P<n>), the output so far and the log, and goes on with proc_logs/proc_stop.
+    # 0 = wait for the end as before. A time limit (timeout_s of the call, shell_timeout_s) means waiting was
+    # chosen: no handover then.
+    # 180 s = Hermes' foreground default (Claude Code 120 s, Codex returns after 10 s and polls).
+    shell_background_s: float = 180.0
     test_command: str = ''  # empty = auto-detect
     sandbox: str = 'auto'  # auto | bwrap | none
     sandbox_network: bool = True
@@ -488,6 +495,8 @@ def load_config(path: str | None = None, overrides: dict[str, Any] | None = None
         cfg.search_url = os.environ.get('SEARXNG_URL', '')
     if cfg.search_provider in ('brave', 'tavily') and not cfg.search_api_key:
         cfg.search_api_key = os.environ.get({'brave': 'BRAVE_SEARCH_API_KEY', 'tavily': 'TAVILY_API_KEY'}[cfg.search_provider], '')
+    if cfg.shell_background_s < 0:
+        raise ValueError(f'shell_background_s: erhalten {cfg.shell_background_s}; erlaubt: 0 (aus) oder Sekunden > 0')
     if cfg.sandbox not in ('auto', 'bwrap', 'none'):
         raise ValueError(f'sandbox: erhalten {cfg.sandbox!r}; erlaubt: auto, bwrap, none')
     cfg.grants = parse_grants(cfg.grants)

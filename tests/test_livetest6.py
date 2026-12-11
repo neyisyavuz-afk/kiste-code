@@ -9,6 +9,7 @@ import time
 
 import pytest
 
+from conftest import TEST_MODEL
 from kch import models as mp
 from kch.config import Config
 from kch.model import ModelError, OpenAIChatModel
@@ -30,7 +31,7 @@ def _model(cfg, retries=2):
 def _fail_500(cfg_kwargs, tmp_path, retries=2):
     server = FakeServer(lambda body, i: (500, OOM))
     try:
-        cfg = Config(base_url=server.url, state_dir=str(tmp_path / 'state'), **cfg_kwargs)
+        cfg = Config(base_url=server.url, model=TEST_MODEL, state_dir=str(tmp_path / 'state'), **cfg_kwargs)
         model, waits = _model(cfg, retries)
         with pytest.raises(ModelError) as err:
             model.complete([{'role': 'user', 'content': 'x'}], [])
@@ -74,7 +75,7 @@ def test_log_key_is_a_valid_profile_key():
     with pytest.raises(ValueError):
         mp.check_profiles({'q': {'base_url': 'http://x/v1', 'model': 'q', 'start_timeout_s': 'lang'}}, 'test')
     prof = mp.profiles({'q': {'base_url': 'http://x/v1', 'model': 'q', 'log': '/l', 'start_timeout_s': 300}},
-                       Config())[0]
+                       Config(model=TEST_MODEL))[0]
     assert prof.log == '/l' and prof.start_timeout_s == 300
 
 
@@ -149,7 +150,7 @@ def test_http_500_of_a_remote_provider_does_not_blame_vllm():
 
 
 def test_service_journal_wins_over_a_kch_start_log(tmp_path):
-    cfg = Config(state_dir=str(tmp_path / 'state'), profile='q',
+    cfg = Config(model=TEST_MODEL, state_dir=str(tmp_path / 'state'), profile='q',
                  models={'q': {'base_url': 'http://x/v1', 'model': 'q', 'service': 'vllm-serving', 'switch': './sw.sh'}})
     (tmp_path / 'dienste').mkdir()
     (tmp_path / 'dienste' / 'dienst-1.log').write_text('systemctl restart\n')
@@ -168,7 +169,7 @@ def test_result_dialog_keeps_the_error_line_of_a_long_log_tail():
 def test_http_500_of_a_dying_server_keeps_the_hint_after_refused_retries(tmp_path):
     # live retest: the real OOM answered 500 once, then the port was gone
     server = FakeServer(lambda body, i: (500, OOM))
-    cfg = Config(base_url=server.url, state_dir=str(tmp_path / 'state'),
+    cfg = Config(model=TEST_MODEL, base_url=server.url, state_dir=str(tmp_path / 'state'),
                  models={'qwen': {'base_url': server.url, 'model': 'qwen', 'log': '/var/log/vllm.log'}}, profile='qwen')
     model, _ = _model(cfg, retries=2)
     def die(_delay):  # the server goes away after its 500: the port refuses from now on

@@ -12,7 +12,7 @@ from kch.config import Config, effort_sent, load_config
 from kch.model import ScriptedModel, effort_fields
 from kch.tools import build_registry
 
-from conftest import PYTEST, call, step
+from conftest import PYTEST, call, step, TEST_MODEL
 
 FIX = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
 NOOP = dict(path='calc.py', old_string='    return a * b', new_string='    return b * a')
@@ -107,7 +107,7 @@ def _profile_cfg(tmp_path, body):
 
 
 def test_default_xhigh_is_sent_to_vllm_and_qwen_only(tmp_path):
-    assert effort_fields(Config(), None) == {'chat_template_kwargs': {'reasoning_effort': 'xhigh'}}  # [kch] Qwen
+    assert effort_fields(Config(model=TEST_MODEL), None) == {'chat_template_kwargs': {'reasoning_effort': 'xhigh'}}  # [kch] Qwen
     vllm = _profile_cfg(tmp_path, 'model = "llama"\nprovider = "vllm"\n')
     assert vllm.reasoning_effort == 'xhigh' and effort_fields(vllm, None)['chat_template_kwargs']['reasoning_effort'] == 'xhigh'
     other = _profile_cfg(tmp_path, 'model = "gpt-x"\nprovider = "openai"\n')
@@ -130,13 +130,13 @@ def test_status_line_and_report_say_when_the_level_is_not_sent(repo, tmp_path):
     tui = KchTUI.__new__(KchTUI)
     tui.agent, tui.cfg, tui.effort_choice = agent, cfg, None
     assert '(nicht übertragen)' in tui._effort_fragments()[0][1]
-    tui.agent, tui.cfg = None, Config()
+    tui.agent, tui.cfg = None, Config(model=TEST_MODEL)
     assert '(nicht übertragen)' not in tui._effort_fragments()[0][1]
 
 
 # ---- L1: notes_write of 0.3 ----------------------------------------------------------------------------------
 def test_old_notes_write_with_add_and_retire_works():
-    registry = build_registry(Config())
+    registry = build_registry(Config(model=TEST_MODEL))
     _tool, args = registry.parse('notes_write', json.dumps({'state': '## Ziel\nadd fixen', 'add': ['- [ ] Tests'],
                                                              'retire': ['alt']}))
     assert args == {'text': '## Ziel\nadd fixen\n- [ ] Tests'}
@@ -146,7 +146,7 @@ def test_old_notes_write_with_add_and_retire_works():
 
 # ---- L2: the correction has its own budget ------------------------------------------------------------------
 def test_correction_gets_its_own_steps_on_top_of_the_budget(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q',
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q',
                  max_steps=3, correction_steps=3)
     plan = [step(call('git_status')), step(call('edit_file', **FIX)),
             step(call('finish', summary='fertig', result='geaendert', changed_files=['calc.py'])),  # step 3: findings
@@ -159,13 +159,13 @@ def test_correction_gets_its_own_steps_on_top_of_the_budget(repo, tmp_path):
 
 # ---- L3: cd before the runner is a part of the tests -----------------------------------------------------
 def test_cd_before_the_runner_is_a_selection_unless_configured(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q')
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q')
     plan = [step(call('shell', command=f'cd tests && {PYTEST} -q')), _finish()]
     agent = Agent(cfg, ScriptedModel(plan), repo)
     agent.run('Schau')
     assert [t.partial for t in agent.facts.tests] == [True]
     own = f'cd tests && {PYTEST} -q'
-    cfg2 = Config(sandbox='none', state_dir=str(tmp_path / 'state2'), test_command=own)
+    cfg2 = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state2'), test_command=own)
     agent = Agent(cfg2, ScriptedModel([step(call('shell', command=own)), _finish()]), repo)
     agent.run('Schau')
     assert [t.partial for t in agent.facts.tests] == [False]
@@ -173,7 +173,7 @@ def test_cd_before_the_runner_is_a_selection_unless_configured(repo, tmp_path):
 
 # ---- L4: an unreadable start count is tried once ------------------------------------------------------------
 def test_unreadable_start_count_is_not_repeated_on_resume(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command='pytest-gibt-es-nicht -q')
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command='pytest-gibt-es-nicht -q')
     agent = Agent(cfg, ScriptedModel([_finish()]), repo)
     first = agent.count_tests_at_start()
     assert 'nicht lesbar' in first and agent.facts.tests_count_tried
@@ -241,7 +241,7 @@ def test_plain_answer_without_changes_is_asked_once_for_finish(repo, cfg):
 # ==== second review of 0.4 ====================================================================================
 # 1. collect-only at the start: plain command, kch's own time limit, bound to the permissions
 def test_start_count_only_for_a_plain_test_command(repo, tmp_path):
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=f'cd . && {PYTEST} -q')
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=f'cd . && {PYTEST} -q')
     model = ScriptedModel([_finish()])
     agent = Agent(cfg, model, repo)
     agent.run('Schau')
@@ -252,7 +252,7 @@ def test_start_count_has_a_time_limit(repo, tmp_path, monkeypatch):
     import kch.agent as agent_module
     monkeypatch.setattr(agent_module, 'COLLECT_TIMEOUT_S', 1)
     slow = f'{sys.executable} -c "__import__(\'time\').sleep(30)" pytest'
-    cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=slow)
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=slow)
     agent = Agent(cfg, ScriptedModel([]), repo)
     assert agent.count_tests_at_start() == 'Testbestand beim Start: nicht gezählt (Zeitgrenze)'
     assert agent.count_tests_at_start() == ''  # tried once

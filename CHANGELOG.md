@@ -3,6 +3,35 @@
 Notable changes to kch, condensed. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Every fix listed here comes with a regression test (`tests/test_review_04*.py`, `tests/test_livetest*.py`, …).
 
+## 0.5.0 – 2026-12-11
+
+- **A hanging command no longer blocks the model.** A `shell` or `run_tests` command still running after
+  `shell_background_s` (default 180 s, like Hermes' foreground default) is handed over to a background process
+  `P<n>` – it is *not* ended. The model gets the id, the output so far and the log path at once and goes on with
+  `proc_logs` (`wait_for="exit"` waits for the end), `proc_stop` or other work; the trace records `shell_background`.
+  There is still no kill timeout; a time limit (the call's `timeout_s` or `shell_timeout_s`) means waiting as before, `0` switches the handover off.
+- **The reasoning effort arrives unchanged.** The old rule that sent `high` as `xhigh` to models with "qwen" in their
+  id (written for the Qwen 3.8 template) is gone; a mapping is only what the profile's `reasoning_effort_map` says.
+  A Qwen 3.8 profile needs `reasoning_effort_map = { high = "xhigh" }` (that template knows no `high`), as in
+  `kch.example.toml`; the Qwen 4 profile needs no map.
+- **Notes turn:** `notes_write` is asked for by name (named `tool_choice`) where the endpoint can; an endpoint that
+  answers HTTP 400 gets `auto` again (once, then for the rest of the run). A notes turn cut because the window left
+  less room than the reply budget is retried exactly once without the stored reasoning (as after a context-length
+  error); a cut at the full budget is not retried. The notes-turn text adds: only notes, do not work on, brief but
+  complete.
+- **Stored outputs:** `read_output(id, pattern=…)` lists the matching lines with their numbers; the compaction
+  boundary lists the newest 20 stored outputs (id, tool and arguments, size).
+- **Symbol search:** `search(symbol=NAME)` lists definitions and references as `file:line` – Python by AST
+  (comments and strings are not references), other languages by pattern. No new dependency.
+- **Qwen 4 35B-A3B is the tested main profile** (`qwen4` in `kch.example.toml`): 262k window,
+  `max_reply_tokens = 41000` (room for the notes turn before a compaction). The README documents the serving recipe,
+  the known model quirks with the code that handles them, and measured bench results (hardware, version, sample
+  size). Measured with 0.5.0 (one run per task): 13 of 18 scorable bench tasks solved, 5 partly, 352/366 hidden
+  tests; T05, which a hanging test blocked for over an hour with 0.4.5, took 8 minutes.
+- **No built-in endpoint:** `base_url` and `model` default to empty and come from a profile or the configuration.
+  Without them `kch run/chat` stops before the agent starts, a model request fails with a clear message, and
+  `kch model` shows "kein Endpunkt gesetzt" instead of probing a fixed local port.
+
 ## 0.4.5 – 2026-12-07
 
 - Release tag for the CI-green state of 0.4.4, including the TUI snapshot fix and the last review findings.

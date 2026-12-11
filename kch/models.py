@@ -250,6 +250,9 @@ def start_hint(profile: Profile) -> str:
 def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 3.0) -> Health:
     """GET /v1/models of the profile; never raises."""
     health = Health(checked_at=time.time())
+    if not profile.base_url.strip() or not profile.model.strip():
+        health.summary = 'kein Endpunkt gesetzt (base_url/model fehlen; Profil wählen oder [kch] base_url/model)'
+        return health
     headers = {'Accept': 'application/json', **profile.headers}
     if profile.api_key:
         headers['Authorization'] = f'Bearer {profile.api_key}'
