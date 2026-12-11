@@ -147,7 +147,7 @@ def notes_script(cut=None, think=250):
     """Reads output each step; the notes turn writes notes (``cut(i, messages)`` -> True: that reply is cut)."""
     def script(messages, tools, i):
         tokens = estimate(messages)
-        if last_user(messages).startswith('[Kontextgrenze]'):
+        if last_user(messages).startswith('[Context boundary]'):
             reply = step(call('notes_write', text=f'## Ziel\nLog\n- Stand {i}'), prompt_tokens=tokens)
             if cut is not None and cut(i, messages):
                 reply.finish_reason = 'length'
@@ -170,7 +170,7 @@ def test_notes_turn_asks_for_notes_write_by_name(repo, tmp_path):
     notes = _notes_requests(model)
     assert notes and all(r['tool_choice'] == 'notes_write' for r in notes)
     assert all(r['tool_choice'] is None for r in model.requests if r not in notes)  # normal steps: 'auto'
-    assert 'nicht weiterarbeiten' in NOTES_TURN and 'knapp, aber vollständig' in NOTES_TURN
+    assert 'do not continue working' in NOTES_TURN and 'brief but complete' in NOTES_TURN
 
 
 def test_notes_turn_cut_for_lack_of_room_retries_once_without_reasoning(repo, tmp_path):
@@ -279,12 +279,12 @@ def test_read_output_pattern_lists_matching_lines_with_numbers(ctx):
     text = '\n'.join(f'Zeile {i}' + (' FEHLER: kaputt' if i % 40 == 0 else '') for i in range(1, 201))
     ident = ctx.store.put(text, 'shell(pytest -q)')
     out = run(ctx, 'read_output', id=ident, pattern='FEHLER')
-    assert '5 Trefferzeilen' in out and '40:Zeile 40 FEHLER: kaputt' in out and '200:Zeile 200' in out
+    assert '5 matching lines' in out and '40:Zeile 40 FEHLER: kaputt' in out and '200:Zeile 200' in out
     assert 'Zeile 41' not in out
     page = run(ctx, 'read_output', id=ident, pattern='FEHLER', limit=2)
     assert '80:' in page and '120:' not in page and f"read_output(id='{ident}', pattern='FEHLER', offset=120)" in page
-    assert 'keine Treffer' in run(ctx, 'read_output', id=ident, pattern='gibtsnicht')
-    with pytest.raises(Exception, match='kein gültiger regulärer Ausdruck'):
+    assert 'no hits' in run(ctx, 'read_output', id=ident, pattern='gibtsnicht')
+    with pytest.raises(Exception, match='not a valid regular expression'):
         run(ctx, 'read_output', id=ident, pattern='(')
 
 
@@ -293,8 +293,8 @@ def test_boundary_lists_the_stored_outputs(repo, tmp_path):
     agent = Agent(small_cfg(tmp_path), model, repo)
     agent.run('Werte Logs aus')
     boundary = next(m['content'] for r in model.requests for m in r['messages']
-                    if m['role'] == 'user' and m['content'].startswith('[Kontext kompaktiert'))
-    assert 'Gespeicherte Ausgaben (neueste' in boundary and 'pattern=' in boundary
+                    if m['role'] == 'user' and m['content'].startswith('[Context compacted'))
+    assert 'Stored outputs (newest' in boundary and 'pattern=' in boundary
     row = next(line for line in boundary.splitlines() if line.startswith('T1: '))
     assert 'shell(' in row and 'zeile' in row and row.endswith('Zeichen)')
 
@@ -316,15 +316,15 @@ def test_search_symbol_finds_definitions_and_references(ctx, repo):
                                          's = "parse_row im Text"\nvalue = parse_row(1)\n')
     (repo / 'web.ts').write_text('export function parseRow(r: string) {\n  return r\n}\nconst y = parseRow("a")\n')
     out = run(ctx, 'search', symbol='parse_row')
-    assert '1 Definitionen, 2 Referenzen' in out and 'Python-AST' in out
-    assert 'Definition pkg/rows.py:5: def parse_row(row):' in out
-    assert 'Referenz pkg/use.py:1' in out and 'Referenz pkg/use.py:4' in out
+    assert '1 definitions, 2 references' in out and 'Python-AST' in out
+    assert 'definition pkg/rows.py:5: def parse_row(row):' in out
+    assert 'reference pkg/use.py:1' in out and 'reference pkg/use.py:4' in out
     assert 'pkg/use.py:2' not in out and 'pkg/use.py:3' not in out  # comment and string are no references
     ts = run(ctx, 'search', symbol='parseRow')
-    assert 'Definition web.ts:1:' in ts and 'Referenz web.ts:4' in ts and 'Muster' in ts
-    assert "0 Treffer" in run(ctx, 'search', symbol='gibtsnicht')
-    with pytest.raises(Exception, match='ein Bezeichner'):
+    assert 'definition web.ts:1:' in ts and 'reference web.ts:4' in ts and 'patterns' in ts
+    assert "0 hits" in run(ctx, 'search', symbol='gibtsnicht')
+    with pytest.raises(Exception, match='an identifier'):
         run(ctx, 'search', symbol='a b')
-    with pytest.raises(Exception, match='pattern oder symbol fehlt'):
+    with pytest.raises(Exception, match='pattern or symbol missing'):
         run(ctx, 'search')
     assert 'calc.py:2' in run(ctx, 'search', pattern='return a - b')  # the regex search is unchanged

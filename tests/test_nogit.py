@@ -25,7 +25,7 @@ def folder(tmp_path):
 
 def fixing_script(messages, tools, i):
     texts = [str(m.get('content')) for m in messages if m['role'] == 'tool']
-    if not any(t.startswith('calc.py geändert') for t in texts):
+    if not any(t.startswith('calc.py changed') for t in texts):
         return step(call('edit_file', **FIX))
     if not any('exit 0' in t for t in texts[-3:]):
         return step(call('run_tests'), call('git_diff'))
@@ -43,7 +43,7 @@ def test_folder_without_git_runs_checks_reports_and_undoes(folder, cfg):
                 if m['role'] == 'tool' and '+    return a + b' in str(m['content']))
     assert '-    return a - b' in diff
     system = model.requests[0]['messages'][0]['content']
-    assert 'ohne Git' in system
+    assert 'without Git' in system
     assert not (folder / '.git').exists()  # kch never creates a repository in the human's folder
     label, done = agent.undo()
     assert 'return a - b' in (folder / 'calc.py').read_text() and done
@@ -95,7 +95,7 @@ def test_git_repo_unchanged(repo, cfg):
     result = agent.ask('Repariere add')
     assert result.status == 'abgeschlossen'
     assert 'Schattenkopie' not in model.requests[0]['messages'][0]['content']
-    assert 'Git-Repository' in model.requests[0]['messages'][0]['content']
+    assert 'Git repository' in model.requests[0]['messages'][0]['content']
     assert subprocess.run(['git', 'status', '--porcelain'], cwd=repo, capture_output=True, text=True).stdout.strip() \
         == 'M calc.py'
     agent.close()
@@ -106,5 +106,5 @@ def test_git_status_names_the_shadow_copy(folder, cfg):
     agent = Agent(cfg, ScriptedModel([]), folder)
     (folder / 'neu.txt').write_text('x\n')
     text = t_git_status(agent.ctx, {})
-    assert 'Ordner ohne Git' in text and '?? neu.txt' in text and 'master' not in text
+    assert 'Folder without Git' in text and '?? neu.txt' in text and 'master' not in text
     agent.close()

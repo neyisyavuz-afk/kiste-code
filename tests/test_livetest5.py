@@ -70,9 +70,9 @@ def test_notes_facts_name_the_current_task_and_the_sessions_changes(repo, cfg, m
     agent.close()
     notes = [e for e in _events(agent.run_dir) if e['kind'] == 'notes_turn']
     text = notes[0]['text']
-    assert 'Laufender Auftrag: Nr. 2: Erkläre mul …' in text
+    assert 'Running task: Nr. 2: Erkläre mul …' in text
     # the edit of task 1, committed by the human since: still a change of the session
-    assert 'In diesem Auftrag geändert: nichts' in text and '(alle Aufträge): 1 Datei: calc.py' in text
+    assert 'Changed in this task: none' in text and '(all tasks): 1 file: calc.py' in text
     assert agent.messages[0]['content'] == system  # system prompt byte-stable
 
 
@@ -95,11 +95,11 @@ def test_k1_message_end_to_end_with_inconsistent_result_and_changed_files(repo, 
         server.close()
     assert not server.errors, server.errors
     turn = [m['content'] for m in server.requests[-1]['messages']
-            if m['role'] == 'tool' and m['content'].startswith('Noch nicht abgeschlossen')]
+            if m['role'] == 'tool' and m['content'].startswith('Not done yet')]
     assert len(turn) == 1 and '[K1]' in turn[0]
-    assert 'Tatsächlich geändert in diesem Auftrag laut git (seit seinem Beginn): 1 Datei: calc.py' in turn[0]
-    assert "Erwartet: result='geaendert', changed_files=[\"calc.py\"]" in turn[0]
-    assert 'in changed_files genannt, aber in diesem Auftrag nicht geändert: tests/x.py' in turn[0]
+    assert 'Actually changed in this task according to git (since its start): 1 file: calc.py' in turn[0]
+    assert "Expected: result='geaendert', changed_files=[\"calc.py\"]" in turn[0]
+    assert 'named in changed_files but not changed in this task: tests/x.py' in turn[0]
     run_dir = sorted(state.glob('*'))[-1]
     events = _events(run_dir)
     assert [e for e in events if e['kind'] == 'correction_turn'][0]['findings'][0].startswith('[K1]')

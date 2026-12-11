@@ -38,7 +38,7 @@ def test_glob_respects_gitignore_and_double_star(ctx, repo):
     assert 'tests/test_calc.py' in run(ctx, 'glob', pattern='**/test_*.py')
     assert 'build/out.py' in run(ctx, 'glob', pattern='*.py', include_ignored=True)
     assert run(ctx, 'glob', pattern='*.{py,md}', path='src').endswith('src/pkg/mod.py')
-    assert 'Keine Dateien' in run(ctx, 'glob', pattern='*.rs')
+    assert 'No files' in run(ctx, 'glob', pattern='*.rs')
 
 
 def test_multi_edit_is_all_or_nothing(ctx, repo):
@@ -46,11 +46,11 @@ def test_multi_edit_is_all_or_nothing(ctx, repo):
     with pytest.raises(ToolError) as err:
         run(ctx, 'multi_edit', path='calc.py', edits=[{'old_string': 'a - b', 'new_string': 'a + b'},
                                                       {'old_string': 'gibt es nicht', 'new_string': 'x'}])
-    assert 'Eintrag 2' in str(err.value) and 'keine der 2 Änderungen' in str(err.value)
+    assert 'entry 2' in str(err.value) and 'none of the 2 edits' in str(err.value)
     assert 'a - b' in (repo / 'calc.py').read_text()
     out = run(ctx, 'multi_edit', path='calc.py', edits=[{'old_string': 'a - b', 'new_string': 'a + b'},
                                                         {'old_string': 'a * b', 'new_string': 'b * a'}])
-    assert '2 Änderungen' in out and '+    return b * a' in out
+    assert '2 edits' in out and '+    return b * a' in out
     assert 'a + b' in (repo / 'calc.py').read_text()
 
 
@@ -68,7 +68,7 @@ def test_apply_patch_multi_file_with_wrong_line_numbers(ctx, repo):
 +Zeile
 '''
     out = run(ctx, 'apply_patch', patch=patch)
-    assert 'Patch angewendet auf 2 Datei(en)' in out
+    assert 'Patch applied to 2 file(s)' in out
     assert 'return a + b' in (repo / 'calc.py').read_text()
     assert (repo / 'notes' / 'neu.md').read_text() == '# Neu\nZeile\n'
 
@@ -88,7 +88,7 @@ def test_apply_patch_failure_writes_nothing(ctx, repo):
 '''
     with pytest.raises(ToolError) as err:
         run(ctx, 'apply_patch', patch=patch)
-    assert 'Hunk 1 in tests/test_calc.py passt nicht' in str(err.value)
+    assert 'hunk 1 in tests/test_calc.py does not match' in str(err.value)
     assert 'a - b' in (repo / 'calc.py').read_text()
     with pytest.raises(ToolError) as err:
         run(ctx, 'apply_patch', patch='nur Text')
@@ -110,7 +110,7 @@ def test_apply_patch_delete_and_whitespace_tolerance(ctx, repo):
 -sys.path.insert(0, os.path.dirname(__file__))
 '''
     out = run(ctx, 'apply_patch', patch=patch)
-    assert 'conftest.py gelöscht' in out and not (repo / 'conftest.py').exists()
+    assert 'conftest.py deleted' in out and not (repo / 'conftest.py').exists()
     assert 'return b * a' in (repo / 'calc.py').read_text()
 
 
@@ -133,13 +133,13 @@ def test_diagnostics_builtin_and_detected_checkers(ctx, repo):
     (repo / 'bad.py').write_text('def f(:\n')
     (repo / 'ok.json').write_text('{"a": 1}')
     out = run(ctx, 'diagnostics')
-    assert 'bad.py' in out and 'Syntax (eingebaut): 1 Befunde' in out
+    assert 'bad.py' in out and 'Syntax (built-in): 1 findings' in out
     out = run(ctx, 'diagnostics', paths=['ok.json'])
-    assert 'ohne Befund' in out
+    assert 'no findings' in out
     if shutil.which('ruff'):
         assert '## ruff' in run(ctx, 'diagnostics', paths=['bad.py'])
     else:
-        assert 'Nicht verfügbar' in run(ctx, 'diagnostics', paths=['calc.py'])
+        assert 'Not available' in run(ctx, 'diagnostics', paths=['calc.py'])
 
 
 def test_diagnostics_uses_repo_local_checker(ctx, repo):
@@ -149,7 +149,7 @@ def test_diagnostics_uses_repo_local_checker(ctx, repo):
     fake.write_text('#!/bin/sh\necho "calc.py:2:5: F999 fake befund"\nexit 1\n')
     fake.chmod(0o755)
     out = run(ctx, 'diagnostics', paths=['calc.py'], checkers=['ruff'])
-    assert '## ruff: Befunde (exit 1)' in out and 'F999 fake befund' in out
+    assert '## ruff: findings (exit 1)' in out and 'F999 fake befund' in out
 
 
 def test_git_history_tools(ctx, repo):
@@ -166,16 +166,16 @@ def test_git_history_tools(ctx, repo):
     assert 'Erika' in blame and 'return a + b' in blame
     with pytest.raises(ToolError) as err:
         run(ctx, 'git_show', rev='--output=/tmp/x')
-    assert 'ohne führendes "-"' in str(err.value)
+    assert 'no leading "-"' in str(err.value)
 
 
 def test_run_tests_select_counts_as_partial(ctx, repo):
     ctx.test_command = PYTEST + ' -q -p no:cacheprovider'
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('a - b', 'a + b'))
     out = run(ctx, 'run_tests', select='tests/test_calc.py::test_add')
-    assert 'grün' in out and '1 passed' in out and 'Teilauswahl' in out
+    assert 'green' in out and '1 passed' in out and 'selection' in out
     findings = run_checks(ctx.ws, ctx.facts, {'result': 'geaendert'}, ctx.test_command)
-    assert any(f.code == 'K5' and 'Teilauswahl' in f.text for f in findings)
+    assert any(f.code == 'K5' and 'selection' in f.text for f in findings)
     run(ctx, 'run_tests')
     findings = run_checks(ctx.ws, ctx.facts, {'result': 'geaendert'}, ctx.test_command)
     assert not any(f.code == 'K5' for f in findings)
@@ -192,28 +192,28 @@ def test_with_selection_per_runner():
 def test_write_guard_warns_and_keeps_previous_content(ctx, repo):
     """No refusal (it only costs a step): the overwrite happens, the unknown content is stored."""
     out = run(ctx, 'write_file', path='calc.py', content='x = 1\n')
-    assert 'nicht gelesen' in out and (repo / 'calc.py').read_text() == 'x = 1\n'
-    ident = out.split('liegt als ')[1].split()[0]
+    assert 'not read' in out and (repo / 'calc.py').read_text() == 'x = 1\n'
+    ident = out.split('stored as ')[1].split()[0]
     assert 'def add' in ctx.store.get(ident)
     run(ctx, 'read_file', path='calc.py')
     (repo / 'calc.py').write_text('# extern geändert\n')
     out = run(ctx, 'write_file', path='calc.py', content='x = 2\n')
-    assert 'seit deinem Lesen geändert' in out
+    assert 'changed since you read it' in out
     run(ctx, 'read_file', path='calc.py')
-    assert 'Hinweis' not in run(ctx, 'write_file', path='calc.py', content='x = 3\n')
-    assert 'neu angelegt' in run(ctx, 'write_file', path='frisch.py', content='y = 2\n')
+    assert 'Note:' not in run(ctx, 'write_file', path='calc.py', content='x = 3\n')
+    assert 'created' in run(ctx, 'write_file', path='frisch.py', content='y = 2\n')
     ctx.cfg.write_guard = False
     (repo / 'calc.py').write_text('z = 3\n')
-    assert 'Hinweis' not in run(ctx, 'write_file', path='calc.py', content='x = 1\n')
+    assert 'Note:' not in run(ctx, 'write_file', path='calc.py', content='x = 1\n')
 
 
 def test_edit_unicode_drift_and_preexisting_syntax_error(ctx, repo):
     (repo / 'q.py').write_text('msg = "Grüße – alle"\n')
     out = run(ctx, 'edit_file', path='q.py', old_string='msg = “Grüße - alle”', new_string='msg = "Hallo"')
-    assert 'typografischer' in out and (repo / 'q.py').read_text() == 'msg = "Hallo"\n'
+    assert 'typographic' in out and (repo / 'q.py').read_text() == 'msg = "Hallo"\n'
     (repo / 'broken.py').write_text('def f(:\n    pass\nx = 1\n')
     out = run(ctx, 'edit_file', path='broken.py', old_string='x = 1', new_string='x = 2')
-    assert 'bestand schon vor dieser Änderung' in out and 'ACHTUNG' not in out
+    assert 'existed before this change' in out and 'WARNING' not in out
     assert take_snapshot(ctx.ws)  # changed files tracked as before
 
 
@@ -235,7 +235,7 @@ def test_apply_patch_keeps_file_context_crlf_and_repeated_sections(ctx, repo):
 def test_run_tests_own_command_or_selector_args_are_partial(ctx, repo):
     ctx.test_command = PYTEST + ' -q -p no:cacheprovider'
     out = run(ctx, 'run_tests', args='-k test_mul')
-    assert 'Teilauswahl' in out and ctx.facts.tests[-1].partial
+    assert 'selection' in out and ctx.facts.tests[-1].partial
     out = run(ctx, 'run_tests', command=PYTEST + ' -q -p no:cacheprovider tests/test_calc.py')
     assert ctx.facts.tests[-1].partial
     run(ctx, 'run_tests', args='-x')

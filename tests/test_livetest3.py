@@ -27,8 +27,8 @@ def test_report_test_line_is_the_last_full_run_and_selections_are_listed_apart(r
     assert result.status == 'abgeschlossen', result.report
     tests = _section(result.report, 'Tests').strip()
     first = tests.splitlines()[0]
-    assert first.startswith('grün (exit 0)') and 'test_gibt_es_nicht' not in first, tests
-    assert 'Teilauswahl' in tests and 'rot' in tests and 'test_gibt_es_nicht' in tests, tests
+    assert first.startswith('green (exit 0)') and 'test_gibt_es_nicht' not in first, tests
+    assert 'Teilauswahl' in tests and 'red' in tests and 'test_gibt_es_nicht' in tests, tests
 
 
 def test_report_with_only_selections_says_no_full_run(repo, cfg):
@@ -39,7 +39,7 @@ def test_report_with_only_selections_says_no_full_run(repo, cfg):
     tests = _section(result.report, 'Tests')
     assert 'kein ganzer Testlauf' in tests and 'Teilauswahl' in tests, tests
     # 0.4.4: a green selection for the current state is a targeted proof; the missing full run is a hint (asked once)
-    assert result.status == 'abgeschlossen' and '[K5, Hinweis] Nur eine Teilauswahl' in result.report
+    assert result.status == 'abgeschlossen' and '[K5, hint] Only a selection' in result.report
 
 
 # ---- 3. the notes turn's progress facts are a trace event of their own ------------------------------
@@ -64,7 +64,7 @@ def test_notes_turn_progress_is_its_own_trace_event_and_the_system_prompt_stays(
     events = [json.loads(line) for line in (agent.run_dir / 'trace.jsonl').read_text().splitlines()]
     notes = [e for e in events if e['kind'] == 'notes_turn']
     assert len(notes) == 1, [e['kind'] for e in events]
-    assert 'Systemfakten' in notes[0]['text'] and 'In diesem Auftrag geändert: 1 Datei: werte.py' in notes[0]['text']
+    assert 'System facts' in notes[0]['text'] and 'Changed in this task: 1 file: werte.py' in notes[0]['text']
     assert 'Tests: noch keiner' in notes[0]['text']
     kinds = [e['kind'] for e in events]
     assert kinds.index('notes_turn') < kinds.index('compaction')

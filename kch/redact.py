@@ -33,7 +33,7 @@ def _mask(value: str) -> str:
 def redact(text: str) -> str:
     if not text:
         return text
-    text = _PRIVATE_KEY_RE.sub('[privater Schlüssel redacted]', text)
+    text = _PRIVATE_KEY_RE.sub('[private key redacted]', text)
     text = _PREFIX_RE.sub(lambda m: _mask(m.group(1)), text)
     text = _AUTH_HEADER_RE.sub(lambda m: m.group(1) + (m.group(2) or '') + _mask(m.group(3)), text)
     text = _BEARER_RE.sub(lambda m: m.group(1) + _mask(m.group(2)), text)

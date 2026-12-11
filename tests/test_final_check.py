@@ -32,7 +32,7 @@ def test_findings_are_the_answer_to_finish_then_clean(repo, cfg):
     assert [f.code for f in result.findings_before] == ['K5']
     assert result.findings_after == []
     assert result.status == 'abgeschlossen'
-    assert 'grün' in result.report and 'add reparieren' in result.report
+    assert 'green' in result.report and 'add reparieren' in result.report
     sent = model.requests[-1]['messages']
     assert not any(m['role'] == 'user' and 'Endkontrolle' in m['content'] for m in sent)  # no correction message
     assert sent[-1]['role'] == 'tool' or sent[-2]['role'] == 'tool'
@@ -51,7 +51,7 @@ def test_never_more_than_one_correction(repo, cfg):
     assert any(f.code == 'K5' for f in result.findings_after)
     assert 'Endkontrolle: [K5]' in result.report  # visible open point
     assert len(model.requests) == 3  # edit, finish, finish – no loop
-    assert agent.messages[-1]['content'].startswith('Abschluss angenommen; laut Endkontrolle offen')
+    assert agent.messages[-1]['content'].startswith('Completion accepted; open according to the final check')
 
 
 def test_clean_run_has_no_correction(repo, cfg):

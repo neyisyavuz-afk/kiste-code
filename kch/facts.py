@@ -201,17 +201,17 @@ def run_status(exit_code: int, counts: dict, interrupted: bool = False, timed_ou
     return 'gruen' if ran > 0 else 'unbekannt'
 
 
-STATUS_TEXT = {'gruen': 'grün', 'rot': 'rot', 'abgebrochen': 'abgebrochen (Strg-C)', 'zeitlimit': 'Zeitlimit',
-               'unbekannt': 'Ergebnis unbelegt (keine lesbare Zusammenfassung oder kein Test gelaufen)'}
+STATUS_TEXT = {'gruen': 'green', 'rot': 'red', 'abgebrochen': 'interrupted (Ctrl-C)', 'zeitlimit': 'time limit',
+               'unbekannt': 'result unverified (no readable summary or no test ran)'}
 
 
 def counts_text(counts: dict) -> str:
-    """'45 passed, 1 failed, 2 skipped' (go without -v: '3 Pakete ok, 1 Paket FAIL')."""
+    """'45 passed, 1 failed, 2 skipped' (go without -v: '3 packages ok, 1 package FAIL')."""
     if 'pakete_ok' in counts:
         fail = counts.get('pakete_fail', 0)
-        return f'{counts["pakete_ok"]} Pakete ok' + (f', {fail} Paket{"e" if fail != 1 else ""} FAIL' if fail else '')
+        return f'{counts["pakete_ok"]} packages ok' + (f', {fail} package{"s" if fail != 1 else ""} FAIL' if fail else '')
     order = ('passed', 'failed', 'errors', 'skipped', 'xfailed', 'xpassed', 'deselected')
-    return ', '.join(f'{counts[k]} {k}' for k in order if counts.get(k)) or '0 Tests'
+    return ', '.join(f'{counts[k]} {k}' for k in order if counts.get(k)) or '0 tests'
 
 
 _PYTEST_FAILED = re.compile(r'^(FAILED|ERROR) (\S+)(?: - (.*))?$', re.M)
@@ -246,14 +246,14 @@ def parse_failures(output: str) -> list[tuple[str, str]]:
 
 
 def failures_text(failures: list[tuple[str, str]], where: Optional[dict] = None) -> str:
-    """The failed tests, each with its first cause and (failure_facts) where it failed: ``where`` = id -> datei:zeile."""
+    """The failed tests, each with its first cause and (failure_facts) where it failed: ``where`` = id -> file:line."""
     shown = failures[:FAILED_SHOWN]
     where = where or {}
     lines = [f'- {ident}' + (f' @ {where[ident]}' if ident in where else '') + (f' – {cause[:240]}' if cause else '')
              for ident, cause in shown]
     more = len(failures) - len(shown)
-    return (f'Fehlgeschlagen ({len(failures)}):\n' + '\n'.join(lines)
-            + (f'\n… {more} weitere (Rohausgabe unten)' if more > 0 else ''))
+    return (f'Failed ({len(failures)}):\n' + '\n'.join(lines)
+            + (f'\n… {more} more (raw output below)' if more > 0 else ''))
 
 
 # ---- where a test failed / a program raised (failure_facts, shell_facts) ------------------------------------
@@ -282,7 +282,7 @@ def repo_path(path: str, repo: Optional[Path]) -> Optional[str]:
 
 
 def _innermost(text: str, repo: Optional[Path]) -> str:
-    """The last repository location in a failure section or traceback: 'datei:zeile'."""
+    """The last repository location in a failure section or traceback: 'file:line'."""
     found = ''
     for m in _PYTEST_LOC.finditer(text):
         rel = repo_path(m.group(1), repo)
@@ -296,7 +296,7 @@ def _innermost(text: str, repo: Optional[Path]) -> str:
 
 
 def failure_locations(output: str, failures: list, repo: Optional[Path] = None) -> dict[str, str]:
-    """Test id -> 'datei:zeile' of the assertion or the innermost repository frame (pytest sections, unittest)."""
+    """Test id -> 'file:line' of the assertion or the innermost repository frame (pytest sections, unittest)."""
     tail = output[-400000:]
     sections: dict[str, str] = {}
     marks = list(_SECTION.finditer(tail))
@@ -328,7 +328,7 @@ _TRACEBACK = 'Traceback (most recent call last):'
 
 
 def traceback_fact(output: str, repo: Optional[Path] = None) -> str:
-    """The last Python traceback of an output, condensed: 'Ausnahme ValueError: x · innerster Frame im Repo: calc.py:7
+    """The last Python traceback of an output, condensed: 'Exception ValueError: x · innermost repo frame: calc.py:7
     (in foo)' ('' = none). The raw output follows it in the answer."""
     start = output.rfind(_TRACEBACK)
     if start < 0:
@@ -347,9 +347,9 @@ def traceback_fact(output: str, repo: Optional[Path] = None) -> str:
     if not exc:
         return ''
     inner = next(((repo_path(m.group(1), repo), m) for m in reversed(frames) if repo_path(m.group(1), repo)), None)
-    where = f' · innerster Frame im Repo: {inner[0]}:{inner[1].group(2)}' + (f' (in {inner[1].group(3)})'
+    where = f' · innermost repo frame: {inner[0]}:{inner[1].group(2)}' + (f' (in {inner[1].group(3)})'
                                                                             if inner[1].group(3) else '') if inner else ''
-    return f'Ausnahme {exc[:300]}{where}'
+    return f'Exception {exc[:300]}{where}'
 
 
 _PER_FILE = re.compile(r'^\S+\.py: (\d+)$', re.M)
@@ -399,9 +399,9 @@ def added_tests(ws, paths: list[str]) -> dict[str, int]:
 def added_text(added: dict[str, int]) -> str:
     total = sum(added.values())
     if not added:
-        return 'neue Testfunktionen ±0'
+        return 'new test functions ±0'
     detail = ', '.join(f'{p} {d:+d}' for p, d in list(added.items())[:10]) + (' …' if len(added) > 10 else '')
-    return f'neue Testfunktionen {total:+d} ({detail})'
+    return f'new test functions {total:+d} ({detail})'
 
 
 # ---- edit facts (H5) ----------------------------------------------------------------------------
@@ -455,8 +455,8 @@ def edit_facts(rel: str, before: str, after: Optional[str], cwd: Path) -> str:
     if after is None or not rel.endswith(('.py', '.pyi')):
         return ''
     old = {name for name, _ in duplicate_defs(before)}
-    lines = [f'Fakt (AST): {name} ist jetzt {len(where)}× im selben Gültigkeitsbereich definiert (Zeilen '
-             f'{", ".join(map(str, where))}) – nur die letzte Definition gilt, die früheren laufen nie.'
+    lines = [f'Fact (AST): {name} is now defined {len(where)}× in the same scope (lines '
+             f'{", ".join(map(str, where))}) – only the last definition counts, the earlier ones never run.'
              for name, where in duplicate_defs(after) if name not in old]
     now = _ruff(after, rel, cwd)
     if now:
@@ -464,5 +464,5 @@ def edit_facts(rel: str, before: str, after: Optional[str], cwd: Path) -> str:
         for item in sorted(now, key=lambda i: int(i.rsplit('@', 1)[1])):
             message, line = item.rsplit('@', 1)
             if message not in was:  # compared without line numbers: only what the edit introduced
-                lines.append(f'Fakt (ruff, Zeile {line}): {message}')
+                lines.append(f'Fact (ruff, line {line}): {message}')
     return ''.join(f'\n{line}' for line in lines)

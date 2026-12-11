@@ -33,9 +33,9 @@ def test_shell_test_run_through_a_pipe_with_red_summary_is_red(repo, cfg, suffix
     run = agent.facts.tests[-1]
     assert run.counts.get('failed') == 1 and run.exit_code != 0, (run.exit_code, run.counts)
     answer = next(m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool'
-                  and 'als Testlauf erfasst' in m['content'])
-    assert answer.startswith('exit 0') and 'Summenzeile rot, als rot erfasst' in answer
-    assert any(f.code == 'K5' and 'rot' in f.text for f in result.findings_before)
+                  and 'recorded as test run' in m['content'])
+    assert answer.startswith('exit 0') and 'summary line red, recorded as red' in answer
+    assert any(f.code == 'K5' and 'red' in f.text for f in result.findings_before)
 
 
 # ---- M1: the start count follows the permission check, never asks ------------------------------------------
@@ -212,8 +212,8 @@ def test_plain_answer_with_findings_gets_one_factual_answer(repo, cfg):
     agent = Agent(cfg, model, repo)
     agent.run('Repariere add')
     told = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'user'
-            and m['content'].startswith('[Antwort ohne finish]')]
-    assert len(told) == 1 and '[K5]' in told[0] and '[K0, Hinweis]' in told[0]
+            and m['content'].startswith('[Answer without finish]')]
+    assert len(told) == 1 and '[K5]' in told[0] and '[K0, hint]' in told[0]
     assert len(model.requests) == 3  # one answer, then the task ends as before
 
 
@@ -303,7 +303,7 @@ def test_finish_finish_does_not_skip_the_correction(repo, cfg):
     model = ScriptedModel(plan)
     result = Agent(cfg, model, repo).run('Repariere add')
     tools = [m['content'] for m in model.requests[2]['messages'] if m['role'] == 'tool']
-    assert tools[-2].startswith('Noch nicht abgeschlossen') and tools[-1] == 'nicht ausgeführt: nach finish'
+    assert tools[-2].startswith('Not done yet') and tools[-1] == 'not run: after finish'
     assert result.correction_turns == 1 and result.status == 'abgeschlossen', result.report
 
 
@@ -313,7 +313,7 @@ def test_calls_after_an_accepted_finish_are_not_run(repo, cfg):
     agent = Agent(cfg, model, repo)
     agent.run('Schau')
     assert not (repo / 'neu.txt').exists()
-    assert agent.messages[-1]['content'] == 'nicht ausgeführt: nach finish'
+    assert agent.messages[-1]['content'] == 'not run: after finish'
 
 
 # 5. K2 was deleted in 0.4.2 (the test run covers it): an unread change is no finding
@@ -353,7 +353,7 @@ def test_old_state_call_replaces_only_its_section(repo, cfg):
     tool, args = agent.registry.parse('notes_write', json.dumps({'state': {'ziel': 'weiter', 'plan': '1. testen'},
                                                                  'add': ['neu'], 'retire': ['N1']}))
     tool.handler(agent.ctx, args)
-    assert agent.notepad.text == '## Ziel\nweiter\n\n## Notizen\n- calc.py:2\n- neu\n\n## Plan\n1. testen'
+    assert agent.notepad.text == '## Goal\nweiter\n\n## Notizen\n- calc.py:2\n- neu\n\n## Plan\n1. testen'
     agent.close()
 
 
@@ -387,7 +387,7 @@ def test_git_diff_limit_without_offset_pages(repo, cfg):
     agent = Agent(cfg, ScriptedModel([]), repo)
     tool, args = agent.registry.parse('git_diff', json.dumps({'limit': 5}))
     text = tool.handler(agent.ctx, args)
-    assert text.startswith('Diff Zeilen 1–5 von'), text[:200]
+    assert text.startswith('Diff lines 1–5 of'), text[:200]
     agent.close()
 
 

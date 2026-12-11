@@ -45,7 +45,7 @@ def test_deleted_rule_texts_are_gone():
     from kch.sandbox import Shell
     assert 'timeout 60' not in Shell._limit_note(30) and 'Zeitlimit 30s' in Shell._limit_note(30)
     for text in (prompt.TRUNCATED_CALL, prompt.LENGTH_CONTINUE):
-        assert 'knapper' not in text and '{tokens} Tokens' in text and 'aufteilen' in text
+        assert 'shorter' not in text and '{tokens} tokens' in text and 'split' in text
 
 
 def test_non_utf8_edit_names_the_fact_and_the_alternatives(repo, cfg):
@@ -55,14 +55,14 @@ def test_non_utf8_edit_names_the_fact_and_the_alternatives(repo, cfg):
     model = ScriptedModel(plan)
     Agent(cfg, model, repo).run('Ändere')
     answer = next(m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')
-    assert 'nur UTF-8' in answer and 'write_file' in answer and 'shell' in answer and 'Rückfrage' not in answer
+    assert 'only UTF-8' in answer and 'write_file' in answer and 'shell' in answer and 'ask' not in answer
 
 
 def test_commit_push_rule_is_said_once_in_the_shell_description(cfg):
     from kch import prompt
     from kch.tools import build_registry
     text = prompt.system_prompt('/r')
-    assert 'Commit oder Push' not in text and '5. Abschluss mit finish' in text
+    assert 'commit or push' not in text and '5. Close with finish' in text
     shell = next(t for t in build_registry(cfg).schemas() if t['function']['name'] == 'shell')
     assert 'commit/push' in shell['function']['description']
 
@@ -157,12 +157,12 @@ def test_m3_docs_after_green_tests_are_a_report_fact_code_is_a_finding_with_name
             _done(['calc.py', 'README.md']), _done(['calc.py', 'README.md'])]
     result = Agent(cfg, ScriptedModel(plan), repo).run('x')
     assert result.findings_before == [] and result.status == 'abgeschlossen', result.report
-    assert 'Nach dem letzten Testlauf nur Dokumentation geändert: 1 Datei: README.md' in result.report
+    assert 'After the last test run only documentation changed: 1 file: README.md' in result.report
     plan = [step(call('edit_file', path='calc.py', old_string='a * b', new_string='b * a')), step(call('run_tests')),
             step(call('edit_file', path='calc.py', old_string='b * a', new_string='a * b * 1')), _done(), _done()]
     result = Agent(cfg, ScriptedModel(plan), repo).run('y')
     k5 = next(f for f in result.findings_before if f.code == 'K5')
-    assert 'Seit dem letzten Testlauf geändert: 1 Datei: calc.py' in k5.text
+    assert 'Changed since the last test run: 1 file: calc.py' in k5.text
 
 
 def test_m4_commit_asked_in_the_humans_text_is_a_grant_candidate():
@@ -225,16 +225,16 @@ def test_l2_red_before_the_first_change_is_a_fact_not_open(repo, cfg):
     model = ScriptedModel(plan)
     result = Agent(cfg, model, repo).run('Repariere add')
     answers = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool' and m['content'].startswith('Tests')]
-    assert 'davon schon vor der ersten Änderung dieses Auftrags rot (1 von 1): tests/test_sub.py::test_sub' in answers[1]
+    assert 'of these red before this task\'s first change already (1 of 1): tests/test_sub.py::test_sub' in answers[1]
     assert result.findings_before == [] and result.status == 'abgeschlossen', result.report
-    assert 'nur durch Tests, die schon vor der ersten Änderung dieses Auftrags rot waren: tests/test_sub.py::test_sub' \
+    assert 'only by tests that were red before the task\'s first change: tests/test_sub.py::test_sub' \
         in result.report
     # a new red test next to the old one stays a finding and names the old one
     plan = [step(call('edit_file', path='calc.py', old_string='a * b', new_string='a * b + 1')),
             step(call('run_tests')), _done(), _done()]
     result = Agent(cfg, ScriptedModel(plan), repo).run('Ändere mul')
     k5 = next(f for f in result.findings_before if f.code == 'K5')
-    assert 'davon schon vor der ersten Änderung rot' not in k5.text  # no run before this task's first change
+    assert 'red before the first change already' not in k5.text  # no run before this task's first change
 
 
 def test_l3_call_decorated_handlers_are_no_duplicates_but_tests_are():
@@ -361,7 +361,7 @@ def test_shell_facts_traceback_condensed_and_streams_apart(repo, cfg):
     first, second = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool']
     head = first.split('\n')
     assert head[0] == 'exit 1'
-    assert head[1].startswith('Fakt: Ausnahme TypeError: unsupported operand') and 'calc.py:2 (in add)' in head[1]
+    assert head[1].startswith('Fact: Exception TypeError: unsupported operand') and 'calc.py:2 (in add)' in head[1]
     assert 'Traceback (most recent call last)' in first  # the raw output follows
     assert second == 'exit 3\nstdout:\nraus\n\nstderr:\nfehler'
 
@@ -370,7 +370,7 @@ def test_traceback_fact_skips_frames_outside_the_repo(tmp_path):
     out = ('Traceback (most recent call last):\n  File "/r/app.py", line 9, in main\n    lib.go()\n'
            '  File "/r/.venv/lib/python3.12/site-packages/lib.py", line 3, in go\n    raise KeyError("k")\n'
            "KeyError: 'k'\n")
-    assert traceback_fact(out, Path('/r')) == "Ausnahme KeyError: 'k' · innerster Frame im Repo: app.py:9 (in main)"
+    assert traceback_fact(out, Path('/r')) == "Exception KeyError: 'k' · innermost repo frame: app.py:9 (in main)"
     assert traceback_fact('alles gut\n', Path('/r')) == ''
 
 
@@ -394,10 +394,10 @@ def test_read_reuse_points_up_until_the_content_changes_or_leaves_the_context(re
     agent = Agent(cfg, model, repo)
     agent.ask('Lies')
     answers = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool']
-    assert answers[0].startswith('calc.py Zeilen 1–6 von 6\n')
-    assert answers[1] == 'calc.py Zeilen 1–6 von 6: unverändert seit Schritt 1, die Antwort von damals steht oben im Verlauf.'
+    assert answers[0].startswith('calc.py lines 1–6 of 6\n')
+    assert answers[1] == 'calc.py lines 1–6 of 6: unchanged since step 1, that answer is above in the history.'
     assert 'return a + b' in answers[3]  # changed content: in full
-    assert answers[4].startswith('calc.py Zeilen 2–6 von 6\n')  # another page: in full
+    assert answers[4].startswith('calc.py lines 2–6 of 6\n')  # another page: in full
     agent.compact_now()  # beyond a boundary the content comes in full again
     assert agent.ctx.reads == {}
     agent.close()

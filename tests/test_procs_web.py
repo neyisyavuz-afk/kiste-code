@@ -100,7 +100,7 @@ def test_web_fetch_html_to_markdown(ctx, site):
 def test_web_fetch_json_long_and_errors(ctx, site):
     assert '"items": [\n    1,' in run(ctx, 'web_fetch', url=site.url + '/api')
     out = run(ctx, 'web_fetch', url=site.url + '/long')
-    assert 'gespeichert' in out and "read_output(id='T1', offset=" in out and len(out) <= ctx.inline_chars
+    assert 'stored' in out and "read_output(id='T1', offset=" in out and len(out) <= ctx.inline_chars
     assert ctx.store.get('T1').count('\n') == 399
     assert 'HTTP 404' in run(ctx, 'web_fetch', url=site.url + '/fehlt')
     with pytest.raises(ToolError) as err:

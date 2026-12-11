@@ -99,7 +99,7 @@ def estimate(messages):
                + sum(len(c['function']['arguments']) for c in m.get('tool_calls') or []) for m in messages) // 3
 
 
-FINDINGS = 'Noch nicht abgeschlossen'  # the answer to a first finish with findings (prompt.FINISH_FINDINGS)
+FINDINGS = 'Not done yet'  # the answer to a first finish with findings (prompt.FINISH_FINDINGS)
 
 
 def finish_findings(messages):

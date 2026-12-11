@@ -83,4 +83,4 @@ def test_a_session_survives_a_null_name_from_a_real_endpoint(repo, tmp_path):
         server.close()
     assert result.status == 'abgeschlossen', result.report
     tool_answer = next(m for m in server.requests[1]['messages'] if m['role'] == 'tool')
-    assert 'Unbekanntes Werkzeug' in tool_answer['content']
+    assert 'Unknown tool' in tool_answer['content']
