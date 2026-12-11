@@ -1,0 +1,14 @@
+# gitleaks configuration: the default rules plus one allowlist for the deliberate fake secrets that the
+# redaction tests feed in (tests/ only). Real secrets anywhere else, including other test files, still count.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "redaction test fixtures (fake keys, fake JWT, fake PEM block)"
+condition = "AND"
+paths = ['''^tests/test_(procs_web|hardening|tui|models)\.py$''']
+regexTarget = "line"
+regexes = [
+  '''(?:sk-(?:test|tui)-|lokal-|local-)?(?:geheim|secret)-\d{3,}''',
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.abc123def4''',
+]
