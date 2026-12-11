@@ -49,7 +49,7 @@ def test_never_more_than_one_correction(repo, cfg):
     assert result.correction_turns == 1
     assert result.status == 'abgeschlossen_mit_offenen_punkten'
     assert any(f.code == 'K5' for f in result.findings_after)
-    assert 'Endkontrolle: [K5]' in result.report  # visible open point
+    assert 'final check: [K5]' in result.report  # visible open point
     assert len(model.requests) == 3  # edit, finish, finish – no loop
     assert agent.messages[-1]['content'].startswith('Abschluss angenommen; laut Endkontrolle offen')
 
@@ -86,4 +86,4 @@ def test_plain_answer_ends_the_task_without_a_correction(repo, cfg):
     result = Agent(cfg, ScriptedModel(script), repo).run('Repariere add')
     # 0.4.4 (kch run): a plain answer gets the same decision as finish – one correction, then the facts stay open
     assert result.correction_turns == 1 and result.status == 'abgeschlossen_mit_offenen_punkten'
-    assert 'ohne finish-Aufruf beendet' in result.report and 'Endkontrolle: [K5]' in result.report
+    assert 'ended without a finish call' in result.report and 'final check: [K5]' in result.report

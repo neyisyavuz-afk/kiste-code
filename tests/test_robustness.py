@@ -165,7 +165,7 @@ def test_internal_error_still_writes_a_report(repo, cfg):
         def complete(self, *a, **k):
             raise ValueError('kaputt')
     result = Agent(cfg, Broken(), repo).run('x')
-    assert result.status == 'abgebrochen' and 'Interner Fehler: ValueError: kaputt' in result.report
+    assert result.status == 'abgebrochen' and 'internal error: ValueError: kaputt' in result.report
     assert result.report_path.is_file()
 
 

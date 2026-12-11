@@ -34,11 +34,11 @@ def test_boundary_has_diff_stat_outlines_and_test_facts(repo, cfg):
     agent.close()
     text = _boundary(agent)
     assert '# Geänderte Dateien (git diff --stat gegen den Auftragsbeginn)' in text
-    assert 'calc.py | 2 +-' in text and 'neu: konto.py (7 Zeilen)' in text
-    assert '## konto.py (7 Zeilen)' in text and 'class Konto' in text and 'def buche(self, betrag)' in text
+    assert 'calc.py | 2 +-' in text and 'new: konto.py (7 lines)' in text
+    assert '## konto.py (7 lines)' in text and 'class Konto' in text and 'def buche(self, betrag)' in text
     assert '    6-7     def summe(werte)' in text
-    assert '## calc.py (6 Zeilen)' in text and '1-2     def add(a, b)' in text
-    assert 'Testbestand beim Start: 2 Tests' in text  # the H1 facts are part of the boundary's system facts
+    assert '## calc.py (6 lines)' in text and '1-2     def add(a, b)' in text
+    assert 'test inventory at start: 2 tests' in text  # the H1 facts are part of the boundary's system facts
     assert len(text) < 9000
 
 
@@ -53,5 +53,5 @@ def test_large_outlines_stay_within_the_budget_and_name_the_rest(repo, cfg):
     text = _boundary(agent)
     structure = text.split('# Geänderte Dateien (git diff --stat', 1)[1]
     assert len(structure) < 7000
-    assert "… weitere Symbole: outline(path='mod_00.py')" in structure or 'outline(path=…) zeigt sie' in structure
-    assert 'weitere Datei(en) ohne Gliederung' in structure
+    assert "… more symbols: outline(path='mod_00.py')" in structure or 'outline(path=…) shows them' in structure
+    assert 'more file(s) without outline' in structure

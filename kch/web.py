@@ -55,11 +55,11 @@ def is_local_host(host: str) -> bool:
 def check_url(url: str, network: bool, tool: str) -> urllib.parse.ParseResult:
     parsed = urllib.parse.urlparse(url.strip())
     if parsed.scheme not in ('http', 'https') or not parsed.netloc:
-        raise ToolError(f'{tool}: url erhalten {url!r}; erlaubt: http:// oder https:// mit Host '
-                        '(lokale Dateien mit read_file lesen)')
+        raise ToolError(f'{tool}: got url {url!r}; allowed: http:// or https:// with a host '
+                        '(read local files with read_file)')
     if not network and not is_local_host(parsed.hostname or ''):
-        raise ToolError(f'{tool}: url erhalten {url!r}: Netzwerk ist abgeschaltet (sandbox_network=false); '
-                        'erlaubt: nur localhost/127.0.0.1')
+        raise ToolError(f'{tool}: got url {url!r}: the network is off (sandbox_network=false); '
+                        'allowed: localhost/127.0.0.1 only')
     return parsed
 
 
@@ -156,7 +156,7 @@ class _Markdown(HTMLParser):
         elif tag in ('em', 'i'):
             self._emit('*')
         elif tag == 'img' and attr.get('alt'):
-            self._emit(f'[Bild: {attr["alt"]}]')
+            self._emit(f'[Image: {attr["alt"]}]')
         elif tag == 'table':
             self.table = []
         elif tag == 'tr':
@@ -243,7 +243,7 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
         self.network = network
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        check_url(newurl, self.network, 'web_fetch (Weiterleitung)')
+        check_url(newurl, self.network, 'web_fetch (redirect)')
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -257,7 +257,7 @@ def fetch(url: str, timeout_s: float, headers: Optional[dict] = None, data: Opti
     if localnet is not None and data is None:
         status, got, body, final = localnet.fetch(url, timeout_s, MAX_DOWNLOAD_BYTES + 1, all_headers)
         got = {k.lower(): v for k, v in got.items()}
-        check_url(final, network, 'web_fetch (Weiterleitung)')
+        check_url(final, network, 'web_fetch (redirect)')
         return status, got.get('content-type') or '', _decode(body, (got.get('content-encoding') or '').lower()), final
     req = urllib.request.Request(url, data=data, headers=all_headers)
     opener = urllib.request.build_opener(_Redirects(network))
@@ -306,8 +306,8 @@ def page_to_text(ctype: str, body: bytes, url: str) -> tuple[str, str]:
         return 'HTML→Markdown', (f'# {title}\n\n' if title and not md.startswith('# ') else '') + md
     if low.startswith(('text/', 'application/xml', 'application/javascript')) or not low:
         return 'Text', text
-    raise ToolError(f'web_fetch: Inhaltstyp {ctype!r} ({len(body)} Bytes) ist kein Text; erlaubt: HTML, JSON, Text. '
-                    'Für Seiten mit JavaScript browser_open nutzen.')
+    raise ToolError(f'web_fetch: content type {ctype!r} ({len(body)} bytes) is not text; allowed: HTML, JSON, text. '
+                    'For pages with JavaScript use browser_open.')
 
 
 def t_web_fetch(ctx: ToolContext, a: dict) -> str:
@@ -315,16 +315,16 @@ def t_web_fetch(ctx: ToolContext, a: dict) -> str:
     check_url(url, ctx.network, 'web_fetch')
     cached = ctx.web_cache.get(url)
     if cached and not a.get('refresh') and time.time() - cached[0] < WEB_CACHE_S:
-        return f'(aus dem Lauf-Cache, {time.time() - cached[0]:.0f}s alt; refresh=true lädt neu)\n' + cached[1]
+        return f'(from the run cache, {time.time() - cached[0]:.0f}s old; refresh=true reloads)\n' + cached[1]
     try:
         localnet = getattr(ctx.shell, 'localnet', None) if not ctx.network else None
         status, ctype, body, final = fetch(url, ctx.web_timeout_s, network=ctx.network, localnet=localnet)
     except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError, OSError) as err:
-        raise ToolError(f'web_fetch: {url} nicht erreichbar: {getattr(err, "reason", err)}') from None
+        raise ToolError(f'web_fetch: {url} not reachable: {getattr(err, "reason", err)}') from None
     capped = len(body) > MAX_DOWNLOAD_BYTES
     kind, text = page_to_text(ctype, body[:MAX_DOWNLOAD_BYTES], final)
-    head = (f'{final} – HTTP {status}, {kind}, {len(text)} Zeichen'
-            + (f' (Download bei {MAX_DOWNLOAD_BYTES // 1048576} MB abgeschnitten)' if capped else ''))
+    head = (f'{final} – HTTP {status}, {kind}, {len(text)} characters'
+            + (f' (download truncated at {MAX_DOWNLOAD_BYTES // 1048576} MB)' if capped else ''))
     result = stored_head(ctx, head + '\n', redact(text) if ctx.cfg.redact_secrets else text, f'web_fetch({final})')
     if 200 <= status < 300:
         ctx.web_cache[url] = (time.time(), result)
@@ -338,13 +338,13 @@ SEARCH_PROVIDERS = ('searxng', 'brave', 'tavily')
 def search_available(cfg) -> tuple[bool, str]:
     provider = (cfg.search_provider or '').strip().lower()
     if not provider:
-        return False, 'search_provider nicht gesetzt'
+        return False, 'search_provider not set'
     if provider not in SEARCH_PROVIDERS:
-        return False, f'search_provider {provider!r} unbekannt (erlaubt: {", ".join(SEARCH_PROVIDERS)})'
+        return False, f'search_provider {provider!r} unknown (allowed: {", ".join(SEARCH_PROVIDERS)})'
     if provider == 'searxng' and not cfg.search_url:
-        return False, 'searxng braucht search_url'
+        return False, 'searxng needs search_url'
     if provider in ('brave', 'tavily') and not cfg.search_api_key:
-        return False, f'{provider} braucht search_api_key (KCH_SEARCH_API_KEY)'
+        return False, f'{provider} needs search_api_key (KCH_SEARCH_API_KEY)'
     return True, provider
 
 
@@ -375,14 +375,14 @@ def _one_line(text: str) -> str:
 def t_web_search(ctx: ToolContext, a: dict) -> str:
     cfg = ctx.cfg
     if not ctx.network and not is_local_host(urllib.parse.urlparse(cfg.search_url or 'https://x').hostname or ''):
-        raise ToolError('web_search: Netzwerk ist abgeschaltet (sandbox_network=false)')
+        raise ToolError('web_search: the network is off (sandbox_network=false)')
     count = a.get('count', 8)
     try:
         rows = _search(cfg, a['query'], count, ctx.web_timeout_s)
     except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as err:
         raise ToolError(f'web_search ({cfg.search_provider}): {getattr(err, "reason", err)}') from None
     if not rows:
-        return f'Keine Treffer für {a["query"]!r}'
+        return f'No results for {a["query"]!r}'
     lines = [f'{n}. {r["title"].strip()}\n   {r["url"]}\n   {_one_line(r["snippet"])[:300]}'
              for n, r in enumerate(rows, 1)]
-    return f'Treffer für {a["query"]!r} ({cfg.search_provider}):\n' + '\n'.join(lines) + '\nSeiten lesen mit web_fetch(url=...).'
+    return f'Results for {a["query"]!r} ({cfg.search_provider}):\n' + '\n'.join(lines) + '\nRead pages with web_fetch(url=...).'

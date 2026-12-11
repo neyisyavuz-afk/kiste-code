@@ -106,7 +106,7 @@ def test_cli_run_end_to_end(repo, tmp_path, capsys):
         server.close()
     out = capsys.readouterr().out
     assert code == 0, out
-    assert '# Bericht – abgeschlossen' in out and 'add reparieren' in out
+    assert '# Report – completed' in out and 'add reparieren' in out
     first = server.requests[0]
     assert (first['temperature'], first['top_p'], first['top_k'], first['model']) == (1.0, 0.95, 20, 'qwen3.8-27b')
     assert first['max_tokens'] == 21428

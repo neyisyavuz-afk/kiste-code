@@ -225,7 +225,7 @@ def test_approval_is_a_dialog_and_the_tui_stays_live(repo, setup):
         await p.until(lambda: p.tui.last_result is not None)
         await p.idle()
         results = [b.result for b in p.tui.transcript.blocks if b.kind == 'tool' and b.name == 'shell']
-        assert 'NICHT zugestimmt' in results[0] and 'NICHT zugestimmt' not in results[1]
+        assert 'did NOT agree' in results[0] and 'did NOT agree' not in results[1]
     drive(args, scenario, scripted(script))
 
 
@@ -244,7 +244,7 @@ def test_ctrl_c_ends_only_the_running_command(repo, setup):
         assert time.time() - start < 8
         await p.idle()
         shell = next(b for b in p.tui.transcript.blocks if b.kind == 'tool' and b.name == 'shell')
-        assert 'nur dieser Befehl, der Auftrag läuft weiter' in shell.result
+        assert 'only this command, the task continues' in shell.result
         assert p.tui.last_result.status != 'abgebrochen'  # the task finished after the interrupted command
     drive(args, scenario, scripted(script))
 
@@ -266,7 +266,7 @@ def test_streaming_reasoning_and_ctrl_c_on_a_model_step(repo, setup):
             await p.keys(CTRL_C)
             await p.until(lambda: p.tui.last_result is not None, timeout=8, what='Abbruch')
             await p.idle()
-            assert p.tui.last_result.status == 'abgebrochen' and 'Strg-C' in p.tui.last_result.report
+            assert p.tui.last_result.status == 'abgebrochen' and 'Ctrl-C' in p.tui.last_result.report
             await p.type('Weiter')  # interrupt-and-redirect: the follow-up continues the session
             await p.until(lambda: p.tui.last_result.status != 'abgebrochen', what='Folgeauftrag')
             await p.idle()
@@ -534,7 +534,7 @@ def test_effort_command_and_status_line(repo, setup):
         await p.type('/effort medium')
         assert 'Denken medium' in screen(p.tui).splitlines()[-1]
         await p.type('/effort turbo')
-        assert 'unbekannt' in screen(p.tui)
+        assert 'unknown' in screen(p.tui)
         await p.type('Nur prüfen')
         await p.until(lambda: p.tui.last_result is not None, what='Bericht')
         await p.idle()

@@ -59,27 +59,27 @@ def test_a_hanging_command_returns_control_and_keeps_running(ctx):
     start = time.monotonic()
     text = run(ctx, 'shell', command=HANG)
     assert time.monotonic() - start < 10
-    assert '[läuft weiter im Hintergrund als P1]' in text and 'NICHT beendet' in text
+    assert '[still running in the background as P1]' in text and 'NOT stopped' in text
     assert 'gestartet' in text and 'proc_logs(id=' in text and 'proc_stop(id=' in text and 'wait_for="exit"' in text
     proc = ctx.procs.get('P1')
     assert proc.popen.poll() is None and _alive(proc.popen.pid)  # it lives on
     assert 'gestartet' in run(ctx, 'proc_logs', id='P1')
     waited = run(ctx, 'proc_logs', id='P1', wait_for='exit', timeout_s=1)
-    assert 'nicht erreicht' in waited and 'nicht beendet' in waited and proc.popen.poll() is None
+    assert 'not reached' in waited and 'not stopped' in waited and proc.popen.poll() is None
     stopped = run(ctx, 'proc_stop', id='P1')  # the model can end it
-    assert 'beendet' in stopped and proc.popen.poll() is not None
+    assert 'exited' in stopped and proc.popen.poll() is not None
 
 
 def test_a_handed_over_command_that_ends_reports_its_exit(ctx):
     text = run(ctx, 'shell', command='echo eins; sleep 1.5; echo zwei')
     assert 'P1' in text
     done = run(ctx, 'proc_logs', id='P1', wait_for='exit', timeout_s=20)
-    assert 'Prozess vorher beendet (exit 0)' in done and 'zwei' in done
+    assert 'process exited earlier (exit 0)' in done and 'zwei' in done
 
 
 def test_run_tests_is_handed_over_too_without_a_test_record(ctx):
     text = run(ctx, 'run_tests', command=HANG)
-    assert '[läuft weiter im Hintergrund als P1] run_tests' in text and not ctx.facts.tests
+    assert '[still running in the background as P1] run_tests' in text and not ctx.facts.tests
     ctx.procs.stop_all()
 
 
@@ -112,7 +112,7 @@ def test_handover_in_the_agent_loop_is_traced_and_stopped_at_the_end(repo, tmp_p
     start = time.monotonic()
     result = Agent(cfg, ScriptedModel(script), repo).run('Teste')
     assert time.monotonic() - start < 60
-    assert 'als P1' in seen['result']
+    assert 'as P1' in seen['result']
     events = _events(result.run_dir)
     moved = [e for e in events if e['kind'] == 'shell_background']
     assert len(moved) == 1 and moved[0]['id'] == 'P1' and moved[0]['seconds'] >= 0
@@ -296,7 +296,7 @@ def test_boundary_lists_the_stored_outputs(repo, tmp_path):
                     if m['role'] == 'user' and m['content'].startswith('[Kontext kompaktiert'))
     assert 'Gespeicherte Ausgaben (neueste' in boundary and 'pattern=' in boundary
     row = next(line for line in boundary.splitlines() if line.startswith('T1: '))
-    assert 'shell(' in row and 'zeile' in row and row.endswith('Zeichen)')
+    assert 'shell(' in row and 'zeile' in row and row.endswith('characters)')
 
 
 def test_output_index_is_short_and_newest_first_limited(tmp_path):
@@ -305,7 +305,7 @@ def test_output_index_is_short_and_newest_first_limited(tmp_path):
         store.put('x' * (i + 1), f'shell({{"command": "echo {i}"}})' + ' lang' * 50)
     rows = store.index(20)
     assert len(rows) == 20 and rows[0].startswith('T11: ') and rows[-1].startswith('T30: ')
-    assert all(len(r) < 140 for r in rows) and rows[-1].endswith('(30 Zeichen)')
+    assert all(len(r) < 140 for r in rows) and rows[-1].endswith('(30 characters)')
 
 
 # ---- 5. search for symbols --------------------------------------------------------------------------------------

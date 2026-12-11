@@ -45,15 +45,15 @@ def test_readonly_commands(command, ok):
 def test_auto_mode_is_the_old_behaviour(repo):
     sh = shell(repo)
     assert sh.check('pytest -q') is None and sh.check('rm -rf build') is None
-    assert 'Freigabe' in sh.check('git push origin main')
+    assert 'human approval' in sh.check('git push origin main')
 
 
 def test_all_mode_frees_risky_but_not_escalation_or_the_hard_list(repo):
     sh = shell(repo, 'all')
     assert sh.check('git push --force origin main') is None and sh.check('git reset --hard') is None
-    assert 'Freigabe' in sh.check('sudo apt install x')       # sudo needs the human in every mode
-    assert 'harte Sperrliste' in shell(repo, 'all', approve_all).check('rm -rf /')
-    assert 'harte Sperrliste' in shell(repo, 'all', approve_all).check(':(){ :|:& };:')
+    assert 'human approval' in sh.check('sudo apt install x')       # sudo needs the human in every mode
+    assert 'hard blocklist' in shell(repo, 'all', approve_all).check('rm -rf /')
+    assert 'hard blocklist' in shell(repo, 'all', approve_all).check(':(){ :|:& };:')
     sh = shell(repo, 'all', deny=['shell:npm publish*'])
     assert 'deny' in sh.check('npm publish --access public')
 
@@ -63,23 +63,23 @@ def test_ask_mode_asks_for_everything_not_readonly(repo):
     sh = shell(repo, 'ask', human)
     assert sh.check('ls') is None and sh.check('git status') is None and not human.asked
     assert sh.check('pytest -q') is None and len(human.asked) == 1
-    assert 'Fragen' in human.asked[0][1]
-    assert 'Freigabe' in shell(repo, 'ask').check('pytest -q')  # nobody to ask: refused with the reason
+    assert 'Ask' in human.asked[0][1]
+    assert 'human approval' in shell(repo, 'ask').check('pytest -q')  # nobody to ask: refused with the reason
 
 
 def test_plan_mode_without_sandbox_runs_only_readonly(repo):
     sh = shell(repo, 'plan', approve_all)
     assert sh.check('git diff') is None
-    assert 'Plan-Modus' in sh.check('echo x > neu.txt')
+    assert 'plan mode' in sh.check('echo x > neu.txt')
 
 
 def test_rules_precedence_deny_over_ask_over_allow(repo):
     human = Answer('n')
     sh = shell(repo, 'all', human, allow=['shell:make *'], ask=['shell:make deploy*'], deny=['shell:make nuke'])
     assert sh.check('make test') is None
-    assert 'NICHT zugestimmt' in sh.check('make deploy prod') and 'Regel' in human.asked[0][1]
+    assert 'did NOT agree' in sh.check('make deploy prod') and 'rule' in human.asked[0][1]
     assert 'deny' in sh.check('make nuke')
-    with pytest.raises(ValueError, match='erlaubt'):
+    with pytest.raises(ValueError, match='allowed'):
         pm.Permissions(allow=['bash(make)'])
 
 
@@ -90,7 +90,7 @@ def test_ask_mode_gates_file_edits_and_project_answer_is_stored(repo, cfg):
     agent = Agent(cfg, model, repo, approver=deny_all)
     agent.run('Repariere add')
     tool = next(m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')
-    assert 'Fragen' in tool and 'return a - b' in (repo / 'calc.py').read_text()
+    assert 'Ask' in tool and 'return a - b' in (repo / 'calc.py').read_text()
     # "p" = always in this project: stored outside the repository, the next session does not ask
     human = Answer('p')
     script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='keine_aenderung_noetig'))]
@@ -116,7 +116,7 @@ def test_plan_mode_refuses_edits_and_tells_the_model(repo, cfg):
     assert 'Plan-Modus' in model.requests[0]['messages'][1]['content']
     tools = [m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool']
     assert tools[0].startswith('Notizblock') or 'notes' in tools[0].lower() or 'plan' in tools[0].lower()
-    assert 'Plan-Modus' in tools[1] and 'return a - b' in (repo / 'calc.py').read_text()
+    assert 'plan mode' in tools[1] and 'return a - b' in (repo / 'calc.py').read_text()
 
 
 def test_mode_switch_during_a_task_reaches_the_model(repo, cfg):
@@ -128,7 +128,7 @@ def test_mode_switch_during_a_task_reaches_the_model(repo, cfg):
             holder['agent'].permissions.set_mode('auto')  # the human presses Shift-Tab while the model works
             return step(call('read_file', path='calc.py'))
         if i == 1:
-            assert 'Auto-Bearbeiten' in last_user(messages)
+            assert 'Auto-edit' in last_user(messages)
             return step(call('edit_file', **FIX))
         return step(call('run_tests'), call('finish', summary='ok', result='geaendert', changed_files=['calc.py']))
     agent = Agent(cfg, ScriptedModel(script), repo)
@@ -200,7 +200,7 @@ def test_tui_shift_tab_cycles_the_mode(repo, tmp_path, monkeypatch):
 
 def test_a_broad_allow_rule_never_frees_sudo(repo):
     sh = shell(repo, 'all', allow=['shell:*'])
-    assert 'Freigabe' in sh.check('sudo systemctl restart nginx')
+    assert 'human approval' in sh.check('sudo systemctl restart nginx')
     assert sh.check('make test') is None
     exact = shell(repo, 'auto', allow=['shell=sudo -v'])  # an exact rule is the human's own answer ("p")
     assert exact.check('sudo -v') is None

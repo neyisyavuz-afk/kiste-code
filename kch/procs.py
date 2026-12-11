@@ -39,10 +39,10 @@ class Proc:
     def state(self) -> str:
         code = self.popen.poll()
         if code is None:
-            return 'läuft'
+            return 'running'
         if ProcessManager.group_alive(self):
-            return f'Startprozess beendet (exit {code}), Kindprozesse laufen noch'
-        return f'beendet (exit {code})'
+            return f'start process exited (exit {code}), child processes still running'
+        return f'exited (exit {code})'
 
 
 class ProcessManager:
@@ -93,8 +93,8 @@ class ProcessManager:
     def get(self, ident: str) -> Proc:
         proc = self.procs.get(ident.strip().upper())
         if proc is None:
-            known = ', '.join(f'{p.ident} ({p.state()}: {p.command[:40]})' for p in self.procs.values()) or 'keine'
-            raise ToolError(f'Prozess {ident!r} unbekannt; vorhanden: {known}')
+            known = ', '.join(f'{p.ident} ({p.state()}: {p.command[:40]})' for p in self.procs.values()) or 'none'
+            raise ToolError(f'process {ident!r} unknown; known: {known}')
         return proc
 
     @staticmethod
@@ -168,20 +168,20 @@ def wait_until(mgr: ProcessManager, proc: Proc, spec: str, timeout_s: float) -> 
         try:
             rx = re.compile(spec)
         except re.error as err:
-            raise ToolError(f'wait_for erhalten {spec!r}: kein gültiger Regex ({err}); erlaubt: Regex oder "port:3000"')
+            raise ToolError(f'wait_for got {spec!r}: not a valid regex ({err}); allowed: a regex or "port:3000"')
     deadline = time.monotonic() + timeout_s
     localnet = getattr(mgr.shell, 'localnet', None)
     probe = localnet.port_open if localnet is not None else _port_open
     while time.monotonic() < deadline:
         if port is not None and probe(port):
-            return f'Port {port} erreichbar'
+            return f'Port {port} reachable'
         if rx is not None and rx.search(mgr.read_log(proc)):
-            return f'Log enthält {spec!r}'
+            return f'log contains {spec!r}'
         if proc.popen.poll() is not None:
             time.sleep(0.3)  # the output reader writes the last lines to the log
-            return f'Prozess vorher beendet (exit {proc.popen.returncode})'
+            return f'process exited earlier (exit {proc.popen.returncode})'
         time.sleep(0.2)
-    return f'Wartezeit {timeout_s:.0f}s um: {spec!r} nicht erreicht (Prozess {proc.state()}, nicht beendet)'
+    return f'timeout {timeout_s:.0f}s: {spec!r} not reached (process {proc.state()}, not stopped)'
 
 
 def _tail(mgr: ProcessManager, proc: Proc, lines: int = 30) -> str:
@@ -189,8 +189,8 @@ def _tail(mgr: ProcessManager, proc: Proc, lines: int = 30) -> str:
     rows = text.splitlines()
     shown = rows[-lines:]
     skipped = len(rows) - len(shown)
-    return ((f'… {skipped} frühere Zeilen: proc_logs(id={proc.ident!r}, offset=1)\n' if skipped else '')
-            + '\n'.join(shown)) if rows else '(noch keine Ausgabe)'
+    return ((f'… {skipped} earlier lines: proc_logs(id={proc.ident!r}, offset=1)\n' if skipped else '')
+            + '\n'.join(shown)) if rows else '(no output yet)'
 
 
 def handed_over(ctx: ToolContext, result, tool: str = 'shell') -> str:
@@ -200,22 +200,22 @@ def handed_over(ctx: ToolContext, result, tool: str = 'shell') -> str:
     proc = ctx.procs.adopt(result.command, popen, Path(result.log), seconds)
     output = result.output.rstrip()
     rows = output.splitlines()
-    shown = '\n'.join(rows[-30:]) if rows else '(noch keine Ausgabe)'
-    skipped = f'… {len(rows) - 30} frühere Zeilen im Log\n' if len(rows) > 30 else ''
-    return (f'[läuft weiter im Hintergrund als {proc.ident}] {tool}: Der Befehl lief nach {seconds:.0f}s noch und '
-            f'wurde NICHT beendet (pid {popen.pid}): {result.command}\n'
-            f'Log: {result.log}\nBisherige Ausgabe (letzte Zeilen):\n{skipped}{shown}\n'
-            f'Weiter: auf das Ende warten mit proc_logs(id={proc.ident!r}, wait_for="exit", timeout_s=…) bzw. auf eine '
-            f'Logzeile mit wait_for="<Regex>"; Log lesen mit proc_logs(id={proc.ident!r}) (offset=1 seitenweise); '
-            f'hängt er, beenden mit proc_stop(id={proc.ident!r}). Endet spätestens am Laufende.')
+    shown = '\n'.join(rows[-30:]) if rows else '(no output yet)'
+    skipped = f'… {len(rows) - 30} earlier lines in the log\n' if len(rows) > 30 else ''
+    return (f'[still running in the background as {proc.ident}] {tool}: the command was still running after {seconds:.0f}s and '
+            f'was NOT stopped (pid {popen.pid}): {result.command}\n'
+            f'Log: {result.log}\nOutput so far (last lines):\n{skipped}{shown}\n'
+            f'Next: wait for the end with proc_logs(id={proc.ident!r}, wait_for="exit", timeout_s=…) or for a '
+            f'log line with wait_for="<regex>"; read the log with proc_logs(id={proc.ident!r}) (offset=1, paged); '
+            f'if it hangs, stop it with proc_stop(id={proc.ident!r}). Ends at the latest at the end of the run.')
 
 
 def t_proc_start(ctx: ToolContext, a: dict) -> str:
     command = a['command']
     from .sandbox import ESCALATION
     if ESCALATION.search(command):  # said before any question: an approval could not be used in the background
-        raise ToolError(f'proc_start: {command!r} braucht erhöhte Rechte (sudo & Co.) – die laufen nur im Vordergrund mit '
-                        'dem Terminal des Menschen (shell), nicht als Hintergrundprozess. Erlaubt: shell für diesen Schritt.')
+        raise ToolError(f'proc_start: {command!r} needs elevated rights (sudo and the like) – those run only in the foreground with '
+                        'the human\'s terminal (shell), not as a background process. Allowed: shell for this step.')
     cwd = None
     if a.get('cwd'):
         cwd = ctx.ws.rel(ctx.ws.resolve(a['cwd'], must_exist=True))
@@ -229,37 +229,37 @@ def t_proc_start(ctx: ToolContext, a: dict) -> str:
     proc = ctx.procs.start(command, cwd)
     status = ''
     if busy:
-        status = (f'\nWarten: Port {port} war schon vor dem Start belegt (anderer Prozess) – kein Beleg für {proc.ident}; '
-                  'Log prüfen oder anderen Port wählen.')
+        status = (f'\nWait: port {port} was already taken before the start (another process) – no evidence for {proc.ident}; '
+                  'check the log or choose another port.')
     elif a.get('wait_for'):
-        status = '\nWarten: ' + wait_until(ctx.procs, proc, a['wait_for'], a.get('timeout_s') or 60)
+        status = '\nWaiting: ' + wait_until(ctx.procs, proc, a['wait_for'], a.get('timeout_s') or 60)
     else:
         time.sleep(0.5)
-    return (f'{proc.ident} gestartet (pid {proc.popen.pid}, {proc.state()}): {command}{status}\n'
-            f'Log ({proc.log.name}), letzte Zeilen:\n{_tail(ctx.procs, proc)}\n'
-            f'Weiter mit proc_logs(id={proc.ident!r}) / proc_stop(id={proc.ident!r}); endet spätestens am Laufende.')
+    return (f'{proc.ident} started (pid {proc.popen.pid}, {proc.state()}): {command}{status}\n'
+            f'Log ({proc.log.name}), last lines:\n{_tail(ctx.procs, proc)}\n'
+            f'Continue with proc_logs(id={proc.ident!r}) / proc_stop(id={proc.ident!r}); ends at the latest at the end of the run.')
 
 
 def t_proc_logs(ctx: ToolContext, a: dict) -> str:
     if not a.get('id'):
-        rows = [f'{p.ident}: {p.state()}, seit {time.time() - p.started:.0f}s – {p.command}' for p in ctx.procs.procs.values()]
-        return 'Prozesse:\n' + '\n'.join(rows) if rows else 'Keine Hintergrundprozesse gestartet.'
+        rows = [f'{p.ident}: {p.state()}, since {time.time() - p.started:.0f}s – {p.command}' for p in ctx.procs.procs.values()]
+        return 'Processes:\n' + '\n'.join(rows) if rows else 'No background processes started.'
     proc = ctx.procs.get(a['id'])
     status = ''
     if a.get('wait_for'):
-        status = 'Warten: ' + wait_until(ctx.procs, proc, a['wait_for'], a.get('timeout_s') or 60) + '\n'
+        status = 'Waiting: ' + wait_until(ctx.procs, proc, a['wait_for'], a.get('timeout_s') or 60) + '\n'
     text = ctx.procs.read_log(proc)
     if not a.get('offset'):
         return f'{proc.ident} {proc.state()}: {proc.command}\n{status}{_tail(ctx.procs, proc, a.get("limit", 60))}'
     page, first, last, total = page_lines(text, a['offset'], a.get('limit', 200), ctx.inline_chars - 300)
     if total and a['offset'] > total:
-        raise ToolError(f'proc_logs: offset erhalten {a["offset"]}; erlaubt: 1–{total}')
+        raise ToolError(f'proc_logs: got offset {a["offset"]}; allowed: 1–{total}')
     more = total - last
-    tail = f'\n… weitere {more} Zeilen: proc_logs(id={proc.ident!r}, offset={last + 1})' if more > 0 else ''
-    return f'{proc.ident} {proc.state()} – Log Zeilen {first}–{last} von {total}:\n{status}{page}{tail}'
+    tail = f'\n… {more} more lines: proc_logs(id={proc.ident!r}, offset={last + 1})' if more > 0 else ''
+    return f'{proc.ident} {proc.state()} – log lines {first}–{last} of {total}:\n{status}{page}{tail}'
 
 
 def t_proc_stop(ctx: ToolContext, a: dict) -> str:
     proc = ctx.procs.get(a['id'])
     state = ctx.procs.stop(proc)
-    return f'{proc.ident} {state}. Letzte Zeilen:\n{_tail(ctx.procs, proc, 15)}'
+    return f'{proc.ident} {state}. Last lines:\n{_tail(ctx.procs, proc, 15)}'

@@ -82,7 +82,7 @@ def test_open_snapshot_type_select_click(ctx, site):
     out = run(ctx, 'browser_type', ref=name, text='Ada')
     size = _ref(out, 'combobox', 'Größe')
     out = run(ctx, 'browser_select', ref=size, values=['Groß'])
-    assert 'Ausgewählt' in out and ': l.' in out
+    assert 'Selected' in out and ': l.' in out
     out = run(ctx, 'browser_click', ref=_ref(out, 'button', 'Absenden'))
     assert 'Danke Ada (l)' in out
     assert '"Danke Ada (l)"' in run(ctx, 'browser_eval', expression="document.getElementById('out').textContent")
@@ -99,10 +99,10 @@ def test_console_errors_wait_and_stale_ref(ctx, site):
     out = run(ctx, 'browser_click', ref=_ref(out, 'button', 'Später'), snapshot=False)
     assert 'Snapshot' not in out
     out = run(ctx, 'browser_wait', text='spät da')
-    assert 'Text \'spät da\' sichtbar' in out
+    assert 'text \'spät da\' visible' in out
     with pytest.raises(ToolError) as err:
         run(ctx, 'browser_click', ref='e999')
-    assert 'browser_snapshot neu lesen' in str(err.value)
+    assert 'read browser_snapshot again' in str(err.value)
     with pytest.raises(ToolError):
         run(ctx, 'browser_wait')
 
@@ -110,7 +110,7 @@ def test_console_errors_wait_and_stale_ref(ctx, site):
 def test_screenshot_file_and_vision_flag(ctx, site):
     run(ctx, 'browser_open', url=site + '/index.html', snapshot=False)
     out = run(ctx, 'browser_screenshot')
-    path = out.split('gespeichert: ')[1].split(' (')[0]
+    path = out.split('saved: ')[1].split(' (')[0]
     assert path.endswith('S1.png') and open(path, 'rb').read(4) == b'\x89PNG'
     assert 'vision=false' in out and ctx.images == []
     ctx.cfg.vision = True
@@ -121,13 +121,13 @@ def test_screenshot_file_and_vision_flag(ctx, site):
 def test_url_policy(ctx, site, repo):
     with pytest.raises(ToolError) as err:
         run(ctx, 'browser_open', url='file:///etc/passwd')
-    assert 'nur unter' in str(err.value)
+    assert 'only below' in str(err.value)
     (repo / 'page.html').write_text('<h1>Lokal</h1>')
     assert 'heading "Lokal"' in run(ctx, 'browser_open', url=f'file://{repo}/page.html')
     ctx.cfg.sandbox_network = False
     with pytest.raises(ToolError) as err:
         run(ctx, 'browser_open', url='https://example.com/')
-    assert 'Netzwerk ist abgeschaltet' in str(err.value)
+    assert 'network is off' in str(err.value)
     assert 'Bestellung' in run(ctx, 'browser_open', url=site + '/index.html')
     assert 'Bestellung' in run(ctx, 'browser_open', url='reload')
     assert 'Bestellung' in run(ctx, 'browser_open', url=site.removeprefix('http://') + '/index.html')  # as typed

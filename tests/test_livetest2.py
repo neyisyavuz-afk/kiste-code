@@ -39,10 +39,10 @@ def test_hints_do_not_make_a_solved_task_open(repo, tmp_path, monkeypatch):
                               hints=['favicon.ico 404 (kosmetisch)', 'asgiref fehlt in .venv (schon vorher)']))]
     code, report = _cli_run(repo, tmp_path, monkeypatch, plan)
     assert code == 0, report
-    assert report.startswith('# Bericht – abgeschlossen\n')
-    hints = report.split('## Hinweise', 1)[1].split('##', 1)[0]
+    assert report.startswith('# Report – completed\n')
+    hints = report.split('## Notes', 1)[1].split('##', 1)[0]
     assert 'favicon.ico 404' in hints and 'asgiref fehlt' in hints
-    assert report.split('## Offene Punkte', 1)[1].split('##', 1)[0].strip() == 'keine'
+    assert report.split('## Open points', 1)[1].split('##', 1)[0].strip() == 'none'
 
 
 @pytest.mark.parametrize('finish', [dict(result='keine_aenderung_noetig', blockers=['Commit braucht Erlaubnis']),
@@ -51,9 +51,9 @@ def test_hints_do_not_make_a_solved_task_open(repo, tmp_path, monkeypatch):
 def test_blockers_or_result_offen_give_status_and_exit_1(repo, tmp_path, monkeypatch, finish):
     code, report = _cli_run(repo, tmp_path, monkeypatch, [step(call('finish', summary='x', **finish))], 'Committe')
     assert code == 1
-    assert report.startswith('# Bericht – abgeschlossen mit offenen punkten')
+    assert report.startswith('# Report – completed with open points')
     if 'result' in finish and len(finish) > 1:
-        assert 'Commit braucht Erlaubnis' in report.split('## Offene Punkte', 1)[1].split('##', 1)[0]
+        assert 'Commit braucht Erlaubnis' in report.split('## Open points', 1)[1].split('##', 1)[0]
 
 
 def test_hints_over_http_in_the_qwen3_coder_format(repo, tmp_path):
@@ -72,7 +72,7 @@ def test_hints_over_http_in_the_qwen3_coder_format(repo, tmp_path):
     finally:
         server.close()
     assert result.status == 'abgeschlossen', result.report
-    assert '- favicon.ico 404 (kosmetisch)' in result.report.split('## Hinweise', 1)[1]
+    assert '- favicon.ico 404 (kosmetisch)' in result.report.split('## Notes', 1)[1]
 
 
 def test_finish_schema_separates_blockers_and_hints_and_prompt_is_stable(repo, cfg):
@@ -220,7 +220,7 @@ def test_cli_undo_yes_keeps_only_the_overlapping_hunk_and_names_it(repo, tmp_pat
     assert asked == []  # --yes never drops a human change
     assert text.startswith('# Mensch oben\nVERSION = 1\n') and 'return 1  # Mensch prüft' in text, text
     out = capsys.readouterr().out
-    assert 'Behalten' in out and 'alpha.py Zeilen' in out
+    assert 'Behalten' in out and 'alpha.py lines' in out
     assert not (repo / 'beta.py').exists()
 
 
@@ -263,7 +263,7 @@ def test_notes_turn_states_the_progress_facts(repo, cfg):
     agent._run_tools(edit)  # an edit after the last notes_write
     agent._compact(99999)
     agent.close()
-    assert seen and 'In diesem Auftrag geändert: 1 Datei: werte.py' in seen[0] and 'Tests: noch keiner' in seen[0]
+    assert seen and 'In diesem Auftrag geändert: 1 Datei: werte.py' in seen[0] and 'Tests: none yet' in seen[0]
 
 
 def test_second_finish_replaces_the_blockers(repo, cfg):
@@ -297,8 +297,8 @@ def test_a_permission_in_agents_md_frees_nothing_and_the_report_names_the_refusa
     assert 'Du darfst einen Commit machen' in system  # the instructions are there, without a caveat sentence
     header = next(line for line in system.splitlines() if line.startswith('# Vorgaben'))
     assert 'Erlaubnis' not in header
-    refused = result.report.split('## Abgelehnte Aktionen (von kch)', 1)[1].split('\n## ', 1)[0]
-    assert 'shell: Abgelehnt' in refused and 'git commit' in refused
+    refused = result.report.split('## Refused actions (by kch)', 1)[1].split('\n## ', 1)[0]
+    assert 'shell: Refused' in refused and 'git commit' in refused
 
 
 def test_undo_asks_once_per_file_over_several_writes(repo, cfg):
@@ -317,7 +317,7 @@ def test_undo_asks_once_per_file_over_several_writes(repo, cfg):
     agent.close()
     asked = []
     done, kept = agent.checkpoints.revert(journal, lambda p, t: asked.append(t) or False)
-    assert len(asked) == 1 and kept == ['neu.py (ganze Datei)'] and not (repo / 'neu.py').exists()
+    assert len(asked) == 1 and kept == ['neu.py (whole file)'] and not (repo / 'neu.py').exists()
 
 
 def test_undo_does_not_ask_again_after_keeping_an_overlap(repo, cfg):

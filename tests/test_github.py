@@ -106,7 +106,7 @@ def test_read_actions_give_facts(repo, cfg, gh):
 
 def test_publishing_asks_and_is_free_only_in_all_mode(repo, cfg, gh):
     texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'erledigt'}])
-    assert 'Freigabe' in texts[0] and not gh.exists()
+    assert 'approval' in texts[0] and not gh.exists()
     human = Answer('j')
     texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'erledigt'}], human)
     assert 'Kommentar gepostet' in texts[0] and human.asked and 'GitHub' in human.asked[0][1]
@@ -117,7 +117,7 @@ def test_publishing_asks_and_is_free_only_in_all_mode(repo, cfg, gh):
     assert 'Kommentar gepostet' in texts[0]
     cfg.mode = 'plan'
     texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'x'}, {'action': 'status'}])
-    assert 'Plan-Modus' in texts[0] and 'PR #7' in texts[1]  # reading stays possible in plan mode
+    assert 'plan mode' in texts[0] and 'PR #7' in texts[1]  # reading stays possible in plan mode
 
 
 def test_pr_create_needs_a_pushed_branch(repo, cfg, gh):

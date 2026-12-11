@@ -70,7 +70,7 @@ def test_notes_facts_name_the_current_task_and_the_sessions_changes(repo, cfg, m
     agent.close()
     notes = [e for e in _events(agent.run_dir) if e['kind'] == 'notes_turn']
     text = notes[0]['text']
-    assert 'Laufender Auftrag: Nr. 2: Erkläre mul …' in text
+    assert 'Laufender Auftrag: No. 2: Erkläre mul …' in text
     # the edit of task 1, committed by the human since: still a change of the session
     assert 'In diesem Auftrag geändert: nichts' in text and '(alle Aufträge): 1 Datei: calc.py' in text
     assert agent.messages[0]['content'] == system  # system prompt byte-stable

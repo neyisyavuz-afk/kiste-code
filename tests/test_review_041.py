@@ -47,7 +47,7 @@ def test_start_count_not_run_in_ask_mode_or_plan_mode_without_sandbox(repo, cfg,
     agent = Agent(cfg, model, repo, approver=lambda *a, **k: asked.append(a) or True)
     agent.run('Schau')
     task = model.requests[0]['messages'][1]['content']
-    assert 'Testbestand nicht gezählt (Modus' in task and agent.facts.tests_at_start is None
+    assert 'test inventory not counted (mode' in task and agent.facts.tests_at_start is None
     assert asked == []  # the human was not asked for kch's own count
 
 
@@ -124,7 +124,7 @@ def test_status_line_and_report_say_when_the_level_is_not_sent(repo, tmp_path):
                  model='gpt-x', provider='openai')
     agent = Agent(cfg, ScriptedModel([_finish()]), repo)
     result = agent.run('Schau')
-    assert 'Denkstufe xhigh (nicht übertragen)' in result.report
+    assert 'effort xhigh (nicht übertragen)' in result.report
     pytest.importorskip('prompt_toolkit')
     from kch.tui.app import KchTUI
     tui = KchTUI.__new__(KchTUI)
@@ -176,7 +176,7 @@ def test_unreadable_start_count_is_not_repeated_on_resume(repo, tmp_path):
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command='pytest-gibt-es-nicht -q')
     agent = Agent(cfg, ScriptedModel([_finish()]), repo)
     first = agent.count_tests_at_start()
-    assert 'nicht lesbar' in first and agent.facts.tests_count_tried
+    assert 'not readable' in first and agent.facts.tests_count_tried
     agent.ask('Schau')
     agent.close()
     resumed = Agent.resume(cfg, ScriptedModel([]), agent.run_dir)
@@ -254,7 +254,7 @@ def test_start_count_has_a_time_limit(repo, tmp_path, monkeypatch):
     slow = f'{sys.executable} -c "__import__(\'time\').sleep(30)" pytest'
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=slow)
     agent = Agent(cfg, ScriptedModel([]), repo)
-    assert agent.count_tests_at_start() == 'Testbestand beim Start: nicht gezählt (Zeitgrenze)'
+    assert agent.count_tests_at_start() == 'test inventory at start: not counted (time limit)'
     assert agent.count_tests_at_start() == ''  # tried once
     agent.close()
 
@@ -264,7 +264,7 @@ def test_start_count_respects_deny_and_ask_rules(repo, tmp_path, rules):
     cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q', **rules)
     asked = []
     agent = Agent(cfg, ScriptedModel([]), repo, approver=lambda *a, **k: asked.append(a) or True)
-    assert agent.count_tests_at_start() == 'Testbestand nicht gezählt (Berechtigungsregel)' and asked == []
+    assert agent.count_tests_at_start() == 'test inventory not counted (permission rule)' and asked == []
     agent.close()
 
 
@@ -340,8 +340,8 @@ def test_boundary_stat_and_new_files_are_bounded(repo, cfg):
         (pkg / f'modul_mit_langem_namen_{i:03}.py').write_text(f'def f{i}():\n    return {i + 1}\n')
         (pkg / f'neu_mit_langem_namen_{i:03}.py').write_text('x = 1\n')
     text = agent.boundary_structure()
-    assert 'weitere geänderte Datei(en): git_diff zeigt sie' in text
-    assert 'weitere neue Datei(en): git_status zeigt sie' in text
+    assert 'more changed file(s): git_diff shows them' in text
+    assert 'more new file(s): git_status shows them' in text
     assert len(text) < BOUNDARY_FACTS_CHARS + 600, len(text)
     agent.close()
 
@@ -362,10 +362,10 @@ def test_report_separates_human_refusals_from_kch_refusals(repo, cfg):
     from kch.sandbox import deny_all
     plan = [step(call('shell', command='sudo true')), step(call('shell', command='git push origin main')), _finish()]
     result = Agent(cfg, ScriptedModel(plan), repo, approver=deny_all).run('Schau')
-    kch_part = result.report.split('## Abgelehnte Aktionen (von kch)', 1)[1].split('\n## ', 1)[0]
-    human_part = result.report.split('## Vom Menschen abgelehnt', 1)[1].split('\n## ', 1)[0]
-    assert 'NICHT zugestimmt' not in kch_part
-    assert ('NICHT zugestimmt' in human_part) or human_part.strip() == 'keine'
+    kch_part = result.report.split('## Refused actions (by kch)', 1)[1].split('\n## ', 1)[0]
+    human_part = result.report.split('## Refused by the human', 1)[1].split('\n## ', 1)[0]
+    assert 'did NOT agree' not in kch_part
+    assert ('did NOT agree' in human_part) or human_part.strip() == 'none'
 
 
 def test_human_refusal_lands_in_its_own_section(repo, cfg):
@@ -377,9 +377,9 @@ def test_human_refusal_lands_in_its_own_section(repo, cfg):
             return False
     plan = [step(call('shell', command='git push origin main')), _finish()]
     result = Agent(cfg, ScriptedModel(plan), repo, approver=No()).run('Schau')
-    kch_part = result.report.split('## Abgelehnte Aktionen (von kch)', 1)[1].split('\n## ', 1)[0]
-    human_part = result.report.split('## Vom Menschen abgelehnt', 1)[1].split('\n## ', 1)[0]
-    assert 'git push' in human_part and kch_part.strip() == 'keine', result.report
+    kch_part = result.report.split('## Refused actions (by kch)', 1)[1].split('\n## ', 1)[0]
+    human_part = result.report.split('## Refused by the human', 1)[1].split('\n## ', 1)[0]
+    assert 'git push' in human_part and kch_part.strip() == 'none', result.report
 
 
 def test_git_diff_limit_without_offset_pages(repo, cfg):

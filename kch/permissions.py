@@ -2,11 +2,11 @@
 
 Modes (switchable while a session runs, Shift-Tab in the TUI; ``--mode`` / ``mode`` at start):
 
-* ``ask``  – **Fragen**: every file change, every MCP call and every shell command that is not read-only
+* ``ask``  – **Ask**: every file change, every MCP call and every shell command that is not read-only
   asks the human first.
-* ``auto`` – **Auto-Bearbeiten** (default, the behaviour of kch 0.2): normal repository work runs without
+* ``auto`` – **Auto-edit** (default, the behaviour of kch 0.2): normal repository work runs without
   asking; only risky commands ask (catalogue in ``sandbox.RISKY_PATTERNS``).
-* ``all``  – **Alles erlaubt**: nothing asks – except privilege escalation (sudo, doas, pkexec, su), which
+* ``all``  – **Allow all**: nothing asks – except privilege escalation (sudo, doas, pkexec, su), which
   needs a human in every mode. The hard block list and ``deny`` rules stay.
 * ``plan`` – **Plan**: read and plan only. File tools refuse, shell commands run with the repository mounted
   read-only (bwrap) or – without the sandbox – only when they are known read-only commands.
@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Optional
 
 MODES = ('ask', 'auto', 'all', 'plan')
-LABELS = {'ask': 'Fragen', 'auto': 'Auto-Bearbeiten', 'all': 'Alles erlaubt', 'plan': 'Plan'}
+LABELS = {'ask': 'Ask', 'auto': 'Auto-edit', 'all': 'Allow all', 'plan': 'Plan'}
 # Shift-Tab order in the TUI.
 CYCLE = ('ask', 'auto', 'plan', 'all')
 KINDS = ('shell', 'edit', 'tool')
@@ -42,16 +42,16 @@ EDIT_TOOLS = frozenset({'write_file', 'edit_file', 'multi_edit', 'apply_patch'})
 
 # Never run, in no mode and with no rule or grant: they destroy the machine, not a project.
 HARD_BLOCK: list[tuple[re.Pattern, str]] = [
-    (re.compile(r':\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:'), 'Fork-Bombe'),
-    (re.compile(r'(^|[^\w.-])mkfs(\.\w+)?\b'), 'Dateisystem anlegen (mkfs)'),
-    (re.compile(r'(^|[^\w.-])dd\s+[^\n]*\bof=/dev/(sd|nvme|hd|vd|mmcblk|disk)'), 'Datenträger überschreiben (dd)'),
-    (re.compile(r'>\s*/dev/(sd|nvme|hd|vd|mmcblk)\w*'), 'Datenträger überschreiben'),
+    (re.compile(r':\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:'), 'fork bomb'),
+    (re.compile(r'(^|[^\w.-])mkfs(\.\w+)?\b'), 'create a filesystem (mkfs)'),
+    (re.compile(r'(^|[^\w.-])dd\s+[^\n]*\bof=/dev/(sd|nvme|hd|vd|mmcblk|disk)'), 'overwrite a disk (dd)'),
+    (re.compile(r'>\s*/dev/(sd|nvme|hd|vd|mmcblk)\w*'), 'overwrite a disk'),
 ]
 # Targets whose recursive deletion is never a project's business (plus the home directory itself).
 SYSTEM_DIRS = ('/', '/bin', '/boot', '/dev', '/etc', '/home', '/lib', '/lib64', '/opt', '/proc', '/root', '/sbin',
                '/srv', '/sys', '/usr', '/var', '/mnt', '/media')
 
-# Escalation needs the human in every mode ("sudo und Ähnliches nur nach Freigabe durch den Menschen").
+# Escalation needs the human in every mode ("sudo and the like only after the human's approval").
 # Anywhere as a word (also after time/nohup/xargs/command/nice, inside bash -c "…", as /usr/bin/sudo);
 # su at a command position. One pattern, used by the risk catalogue and the mode check alike.
 _POSITION = r'(?:^|[;&|(`\n{]|\$\(|\b(?:then|do|else)\s|(?:^|\s)-c\s+["\']?)'
@@ -98,7 +98,7 @@ def _git_readonly(words: list[str]) -> bool:
 
 def is_readonly(command: str) -> bool:
     """A command that only reads (best effort, used where no sandbox gives the fact: plan mode without
-    bwrap, and whether the mode "Fragen" asks)."""
+    bwrap, and whether the mode "Ask" asks)."""
     probe = _SAFE_REDIRECT.sub(' ', command)
     if re.search(r'[<>]\(|>|\$\(|`', probe) or '<<' in probe:
         return False
@@ -134,15 +134,15 @@ def check_rule(rule: str) -> str:
     """The rule if valid, else ValueError with the allowed forms."""
     m = re.match(r'^(shell|edit|tool)([:~=])(.+)$', str(rule), re.S)
     if not m:
-        raise ValueError(f'Regel erhalten {rule!r}; erlaubt: shell:<glob>, shell~<regex>, shell=<befehl>, '
-                         'edit:<glob>, tool:<glob> (z. B. "shell:pytest*", "edit:docs/**", "tool:mcp__github__*")')
+        raise ValueError(f'rule got {rule!r}; allowed: shell:<glob>, shell~<regex>, shell=<command>, '
+                         'edit:<glob>, tool:<glob> (e.g. "shell:pytest*", "edit:docs/**", "tool:mcp__github__*")')
     if m.group(2) == '~':
         try:
             re.compile(m.group(3))
         except re.error as err:
-            raise ValueError(f'Regel {rule!r}: ungültiger regulärer Ausdruck ({err})') from None
+            raise ValueError(f'rule {rule!r}: invalid regular expression ({err})') from None
     if m.group(1) != 'shell' and m.group(2) != ':':
-        raise ValueError(f'Regel {rule!r}: ~ und = gibt es nur für shell; erlaubt: {m.group(1)}:<glob>')
+        raise ValueError(f'rule {rule!r}: ~ and = exist only for shell; allowed: {m.group(1)}:<glob>')
     return str(rule)
 
 
@@ -187,8 +187,8 @@ class Permissions:
 
     def __post_init__(self):
         if self.mode not in MODES:
-            raise ValueError(f'mode erhalten {self.mode!r}; erlaubt: {", ".join(MODES)} '
-                             '(ask = Fragen, auto = Auto-Bearbeiten, all = Alles erlaubt, plan = Plan)')
+            raise ValueError(f'got mode {self.mode!r}; allowed: {", ".join(MODES)} '
+                             '(ask = Ask, auto = Auto-edit, all = Allow all, plan = Plan)')
         for rule in [*self.allow, *self.ask, *self.deny]:
             check_rule(rule)
 
@@ -215,7 +215,7 @@ class Permissions:
 
     def set_mode(self, mode: str) -> None:
         if mode not in MODES:
-            raise ValueError(f'mode erhalten {mode!r}; erlaubt: {", ".join(MODES)}')
+            raise ValueError(f'got mode {mode!r}; allowed: {", ".join(MODES)}')
         if mode != self.mode:
             self.mode = mode
             self.changed = True
@@ -250,7 +250,7 @@ class Permissions:
         return rule
 
     def describe(self) -> str:
-        parts = [f'Modus {self.label} ({self.mode})']
+        parts = [f'Mode {self.label} ({self.mode})']
         for name in ('allow', 'ask', 'deny'):
             rules = getattr(self, name)
             if rules:
@@ -311,7 +311,7 @@ def hard_block(command: str) -> Optional[str]:
     home = _home()
     expanded = command.replace('"$HOME"', home).replace("'$HOME'", home)
     if any(_protected(t) for t in _recursive_deletions(expanded)):
-        return 'Löschen des Systems oder des Home-Verzeichnisses'
+        return 'deleting the system or the home directory'
     return None
 def escalates(command: str) -> bool:
     return ESCALATION.search(command) is not None

@@ -77,7 +77,7 @@ def test_a_no_is_not_remembered_and_tells_the_model_to_stop(repo, monkeypatch):
     shell = Shell(Workspace(repo), 'none', approver=TTYApprover())
     refusal = shell.check('rm -rf $UNBEKANNT')
     assert refusal is not None and asked == [1]
-    assert 'NICHT zugestimmt' in refusal and 'nicht wiederholen' in refusal and 'nicht umformulieren' in refusal
+    assert 'did NOT agree' in refusal and 'Do not repeat' in refusal and 'do not rephrase' in refusal
     again = shell.check('rm -rf "$UNBEKANNT"')
     assert again is not None and asked == [1, 1] and 'bereits abgelehnt' not in again
 
@@ -208,7 +208,7 @@ def test_progress_appears_in_trace_and_terminal(repo, tmp_path):
     result = Agent(cfg, ScriptedModel(plan), repo, log=log).run('Schau')
     progress = [e for e in _events(result.run_dir) if e['kind'] == 'shell_progress']
     assert progress and any(p['last'] == 'los' for p in progress) and progress[0]['log'].endswith('.log')
-    assert 'läuft seit' in log.getvalue() and 'Strg-C beendet nur diesen Befehl' in log.getvalue()
+    assert 'running for' in log.getvalue() and 'Ctrl-C ends only this command' in log.getvalue()
     assert 'los' in open(progress[0]['log'], encoding='utf-8').read()  # streamed to the run log
 
 
@@ -229,7 +229,7 @@ def test_an_explicit_timeout_still_ends_the_command_and_says_so(repo):
     result = shell.run('sleep 30', timeout_s=1)
     assert time.monotonic() - start < 15
     assert result.timed_out and result.exit_code == 124
-    assert 'Zeitlimit 1s erreicht' in result.output and 'nicht der Befehl selbst' in result.output
+    assert 'time limit 1s reached' in result.output and 'not the command itself' in result.output
     assert 'timeout 60' not in result.output and 'proc_start' in result.output  # a fact, no advice (0.4.2)
 
 
@@ -249,7 +249,7 @@ def test_ctrl_c_ends_only_the_command(repo, tmp_path):
     shell.progress = press_ctrl_c
     result = shell.run(f'sleep 60 & echo $! > {marker}; wait')
     assert result.interrupted and result.exit_code == 130
-    assert 'Strg-C abgebrochen – nur dieser Befehl' in result.output
+    assert 'Aborted by the human with Ctrl-C – only this command' in result.output
     pid = int(marker.read_text())
     time.sleep(0.2)
     try:
@@ -274,7 +274,7 @@ def test_shell_log_is_capped_on_disk_and_never_appended_to(repo, tmp_path, monke
     assert result.exit_code == 0 and 'ende' in result.output  # the pipe is read to the end
     assert result.log.endswith('shell-0002.log')
     log = open(result.log, encoding='utf-8').read()
-    assert 'Log bei 0 MB beendet' in log and len(log) < 1200
+    assert 'log ended at 0 MB' in log and len(log) < 1200
     assert (shell.log_dir / 'shell-0001.log').read_text() == 'aus dem früheren Lauf\n'
 
 

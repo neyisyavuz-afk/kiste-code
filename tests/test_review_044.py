@@ -72,7 +72,7 @@ def test_diagnostics_in_plan_mode_without_sandbox_runs_no_external_checker(repo,
     monkeypatch.setenv('PATH', f'{bin_dir}:{os.environ["PATH"]}')
     ctx = _ctx(repo, tmp_path, Permissions(mode='plan'))
     out = run(ctx, 'diagnostics', paths=['calc.py'], checkers=['ruff'])
-    assert 'übersprungen' in out and 'Plan-Modus' in out and not (tmp_path / 'RUFF_RAN').exists()
+    assert 'übersprungen' in out and 'plan mode' in out and not (tmp_path / 'RUFF_RAN').exists()
 
 
 # ---- Blocker 2: the gate sees the patch's real paths; tool and path rules decide together ----------------------
@@ -109,7 +109,7 @@ def test_output_ids_are_internal_names_never_paths(repo, tmp_path):
     ctx = _ctx(repo, tmp_path)
     (tmp_path / 'run' / 'geheim.txt').write_text('nicht lesen')
     for bad in ('../geheim', 'T1/../../geheim', '/etc/passwd', 'T0'):
-        with pytest.raises(ToolError, match='ungültig'):
+        with pytest.raises(ToolError, match='invalid'):
             run(ctx, 'read_output', id=bad)
     ident = ctx.store.put('a\nb', 'x')
     assert run(ctx, 'read_output', id=f' {ident.lower()} ').startswith(f'{ident} (x) Zeilen 1–2')
@@ -176,8 +176,8 @@ def test_undo_keeps_its_entry_when_a_file_cannot_be_written_and_names_unjournale
     monkeypatch.setattr(checkpoints.Checkpoints, '_write',
                         lambda self, path, content, mode=None: (_ for _ in ()).throw(OSError(30, 'Read-only')))
     _label, lines = agent.undo()
-    assert agent.undo_stack and any(line.startswith('FEHLER') for line in lines)
-    assert any('nicht vom Journal erfasst' in line and 'fremd.txt' in line for line in lines)
+    assert agent.undo_stack and any(line.startswith('ERROR') for line in lines)
+    assert any('not captured by the journal' in line and 'fremd.txt' in line for line in lines)
     monkeypatch.setattr(checkpoints.Checkpoints, '_write', real)
     _label, lines = agent.undo()
     assert not agent.undo_stack and 'a - b' in (repo / 'calc.py').read_text()
@@ -191,7 +191,7 @@ def test_a_journal_that_cannot_store_is_named_at_undo(repo, tmp_path, monkeypatc
     agent.ask('Repariere add')
     monkeypatch.undo()
     _label, lines = agent.undo()
-    assert any('Journal unvollständig' in line and 'calc.py' in line for line in lines)
+    assert any('journal incomplete' in line and 'calc.py' in line for line in lines)
     agent.close()
 
 
@@ -293,7 +293,7 @@ def test_a_finish_whose_check_fails_is_never_accepted_unchecked(repo, cfg, monke
         raise RuntimeError('git kaputt')
     monkeypatch.setattr(agent_module, 'run_checks', broken)
     result = Agent(cfg, ScriptedModel([step(call('edit_file', **FIX)), _done(), _done()]), repo).run('Repariere add')
-    assert result.status == 'abgeschlossen_mit_offenen_punkten' and 'Endkontrolle nicht ausführbar' in result.report
+    assert result.status == 'abgeschlossen_mit_offenen_punkten' and 'final check could not run' in result.report
     assert len(calls) == 2
 
 
@@ -301,7 +301,7 @@ def test_the_first_report_stays_after_the_correction(repo, cfg):
     plan = [step(call('edit_file', **FIX)), step(call('finish', summary='Erster Entwurf', result='geaendert')),
             step(call('run_tests')), step(call('finish', summary='Korrigiert und getestet', result='geaendert'))]
     result = Agent(cfg, ScriptedModel(plan), repo).run('Repariere add')
-    assert 'Korrigiert und getestet' in result.report and '### Erster Bericht' in result.report
+    assert 'Korrigiert und getestet' in result.report and '### First report' in result.report
     assert 'Erster Entwurf' in result.report and result.status == 'abgeschlossen'
 
 
@@ -399,7 +399,7 @@ def test_a_prompt_too_large_for_any_reply_is_a_visible_resource_stop(repo, tmp_p
     (repo / 'AGENTS.md').write_text('Regel ' * 9000)
     model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
     result = Agent(cfg, model, repo).run('x')
-    assert result.status == 'abgebrochen' and 'Kein Platz für eine Antwort' in result.report and not model.requests
+    assert result.status == 'abgebrochen' and 'No room for a reply' in result.report and not model.requests
 
 
 def test_extra_body_caps_but_never_replaces_the_dynamic_budget():
@@ -512,7 +512,7 @@ def test_a_port_taken_before_the_start_is_no_proof(repo, tmp_path):
         port = server.getsockname()[1]
         out = run(ctx, 'proc_start', command='sleep 5', wait_for=f'port:{port}', timeout_s=2)
     ctx.procs.stop_all()
-    assert 'schon vor dem Start belegt' in out
+    assert 'already taken before the start' in out
 
 
 def test_proc_start_binds_cwd_apart_from_the_checked_command(repo, tmp_path):
@@ -521,13 +521,13 @@ def test_proc_start_binds_cwd_apart_from_the_checked_command(repo, tmp_path):
     ctx.procs = ProcessManager(ctx.shell, tmp_path / 'run')
     out = run(ctx, 'proc_start', command='pwd', cwd='tests', wait_for='tests', timeout_s=5)
     ctx.procs.stop_all()
-    assert 'Log enthält' in out and (repo / 'tests').as_posix() in ctx.procs.read_log(ctx.procs.get('P1'))
+    assert 'log contains' in out and (repo / 'tests').as_posix() in ctx.procs.read_log(ctx.procs.get('P1'))
 
 
 def test_an_explicit_bwrap_that_does_not_run_stops_visibly(repo, monkeypatch):
     monkeypatch.setattr(shutil, 'which', lambda name: '/usr/bin/' + name)
     monkeypatch.setattr(Shell, '_bwrap_works', lambda self: False)
-    with pytest.raises(RuntimeError, match='sandbox=bwrap verlangt'):
+    with pytest.raises(RuntimeError, match='sandbox=bwrap requested'):
         Shell(Workspace(repo), 'bwrap')
 
 
@@ -656,4 +656,4 @@ def test_a_port_busy_only_outside_the_local_network_is_no_obstacle(repo, tmp_pat
     monkeypatch.setattr(procs, '_port_open', lambda port, host='127.0.0.1': True)  # taken on the host only
     out = run(ctx, 'proc_start', command='sleep 3', wait_for='port:8765', timeout_s=1)
     ctx.procs.stop_all()
-    assert 'schon vor dem Start belegt' not in out
+    assert 'already taken before the start' not in out

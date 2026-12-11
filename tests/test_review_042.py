@@ -18,7 +18,7 @@ def test_tool_event_carries_error_and_bench_counts_it(repo, cfg):
     agent = Agent(cfg, ScriptedModel(plan), repo)
     agent.run('Schau')
     tools = [e for e in _trace(agent) if e['kind'] == 'tool']
-    assert tools[0]['name'] == 'read_file' and tools[0]['error'].startswith('Fehler')
+    assert tools[0]['name'] == 'read_file' and tools[0]['error'].startswith('Error')
     assert 'error' not in tools[1]
     from bench.runner.run_bench import parse_kch
     parsed = parse_kch('', agent.run_dir)
@@ -43,7 +43,7 @@ def test_cached_tokens_from_usage_details_reach_the_trace(repo, cfg):
 def test_deleted_rule_texts_are_gone():
     from kch import prompt
     from kch.sandbox import Shell
-    assert 'timeout 60' not in Shell._limit_note(30) and 'Zeitlimit 30s' in Shell._limit_note(30)
+    assert 'timeout 60' not in Shell._limit_note(30) and 'time limit 30s' in Shell._limit_note(30)
     for text in (prompt.TRUNCATED_CALL, prompt.LENGTH_CONTINUE):
         assert 'knapper' not in text and '{tokens} Tokens' in text and 'aufteilen' in text
 
@@ -112,7 +112,7 @@ def test_m1_status_line_and_report_name_the_sent_level(repo, cfg):
     cfg.reasoning_effort = 'high'
     agent = Agent(cfg, ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))]), repo)
     result = agent.run('Schau')
-    assert 'Denkstufe high' in result.report and 'gesendet als' not in result.report  # sent unchanged
+    assert 'effort high' in result.report and 'gesendet als' not in result.report  # sent unchanged
     assert agent.effort == 'high'  # the human's level stays; kch never changes it
 
 
@@ -182,7 +182,7 @@ def test_m4_commit_request_runs_after_confirmation(repo, cfg):
     agent = Agent(cfg, ScriptedModel(plan), repo, confirm=lambda text: asked.append(text) or True)
     result = agent.run('Repariere add und committe es.')
     assert asked and 'commit' in asked[0]
-    assert 'Commits dieses Auftrags (1)' in result.report and not agent.facts.refused
+    assert 'Commits of this task (1)' in result.report and not agent.facts.refused
     assert 'force-push' not in agent.shell.grants
 
 
@@ -272,7 +272,7 @@ def test_l5_session_json_keeps_image_paths_not_base64(repo, tmp_path):
     again.close()
     png.unlink()
     gone = Agent.resume(cfg, ScriptedModel([]), agent.run_dir)
-    assert next(m for m in gone.messages if m.get('_image'))['content'].startswith('[Bild nicht mehr vorhanden')
+    assert next(m for m in gone.messages if m.get('_image'))['content'].startswith('[image no longer present')
     gone.close()
 
 
@@ -302,11 +302,11 @@ def test_ui_facts_viewport_parameter_and_layout_text(cfg):
     text = layout_text({'width': 390, 'height': 844, 'page_width': 620, 'wide': [['table#t', 620]],
                         'cut': [['pre.code', 900, 350, 'auto']], 'cut_count': 1,
                         'overlaps': [['button "Kaufen"', 'p "Preis"', 40, 12]]}, errors=2)
-    assert 'Viewport 390x844' in text and 'Seite 620px breit bei 390px Fenster' in text and 'table#t' in text
+    assert 'viewport 390x844' in text and 'page 620px wide in a 390px window' in text and 'table#t' in text
     assert 'pre.code 900>350px (overflow-x auto)' in text and 'button "Kaufen" ↔ p "Preis" (40x12px)' in text
-    assert 'Konsolenfehler bisher: 2' in text
+    assert 'console errors so far: 2' in text
     calm = layout_text({'width': 1280, 'height': 900, 'page_width': 1280, 'cut': [], 'overlaps': []})
-    assert 'kein horizontaler Überlauf' in calm and 'Überlappungen: keine' in calm
+    assert 'no horizontal overflow' in calm and 'overlaps: none' in calm
 
 
 def test_ui_facts_in_a_real_browser(repo, tmp_path):
@@ -336,15 +336,15 @@ def test_ui_facts_in_a_real_browser(repo, tmp_path):
         tool, args = reg.parse('browser_open', json.dumps({'url': (repo / 'shop.html').as_uri(), 'viewport': '390x844',
                                                            'snapshot': False}))
         text = tool.handler(ctx, args)
-        assert 'Viewport 390x844' in text and 'Seite 600px breit bei 390px Fenster' in text, text
-        assert 'div#box' in text and 'button#a "Kaufen" ↔ button#b "Preis"' in text and 'Konsolenfehler bisher: 1' in text
+        assert 'viewport 390x844' in text and 'page 600px wide in a 390px window' in text, text
+        assert 'div#box' in text and 'button#a "Kaufen" ↔ button#b "Preis"' in text and 'console errors so far: 1' in text
         tool, args = reg.parse('browser_screenshot', '{}')
         shot = tool.handler(ctx, args)
-        assert 'Layout-Fakten' in shot and ctx.images and 'Viewport 390x844' in ctx.images[-1][1]
-        assert 'Titel „Shop“' in ctx.images[-1][1]
+        assert 'Layout facts' in shot and ctx.images and 'viewport 390x844' in ctx.images[-1][1]
+        assert 'title "Shop"' in ctx.images[-1][1]
         # 0.4.3 (P1): each layout measurement is a verification entry with viewport and result
         assert [p.scope for p in ctx.facts.probes] == ['390x844', '390x844']
-        assert 'Überlauf 600px bei 390px' in ctx.facts.probes[0].result and '2 Überlappungen' not in ctx.facts.probes[0].result
+        assert 'overflow 600px in 390px' in ctx.facts.probes[0].result and '2 overlaps' not in ctx.facts.probes[0].result
     finally:
         ctx.browser.close()
 

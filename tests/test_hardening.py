@@ -132,7 +132,7 @@ def test_bwrap_git_guard_blocks_code_execution_outside_but_not_git_work(repo, tm
     assert not (repo / '.git' / 'hooks' / 'pre-commit').exists()      # hooks read-only
     assert not (repo / '.git' / 'commondir').exists()                 # planted redirect removed
     assert (repo / '.git' / 'HEAD').exists() and not (repo / '.gitold').exists()  # .git cannot be swapped
-    assert 'PRIVATE' not in result.output and 'kch-Schutz' in result.output
+    assert 'PRIVATE' not in result.output and 'kch protection' in result.output
     assert (repo / 'in-repo.txt').read_text() == 'ok\n'
     # Ordinary git work inside the sandbox still works: branch, staging, upstream-like config.
     out = shell.run('git checkout -q -b feature && git add in-repo.txt && git config branch.feature.remote origin '
@@ -176,7 +176,7 @@ def test_git_guard_catches_worktree_config_and_delayed_writes(repo):
     from kch.tools import git as kch_git
     shell = Shell(Workspace(repo), 'bwrap')
     out = shell.run('git config extensions.worktreeConfig true && git config --worktree core.fsmonitor "touch x"')
-    assert 'kch-Schutz' in out.output
+    assert 'kch protection' in out.output
     assert 'fsmonitor' not in (repo / '.git' / 'config').read_text()
     assert 'fsmonitor' not in ((repo / '.git' / 'config.worktree').read_text()
                                if (repo / '.git' / 'config.worktree').exists() else '')
@@ -263,7 +263,7 @@ def test_web_fetch_redirect_to_remote_host_refused_without_network(ctx):
             run(ctx, 'web_fetch', url=f'http://127.0.0.1:{httpd.server_port}/')
     finally:
         httpd.shutdown()
-    assert 'example.invalid' in str(err.value) and 'Netzwerk' in str(err.value)
+    assert 'example.invalid' in str(err.value) and 'network' in str(err.value)
 
 
 # ---- undo for kch run --------------------------------------------------------------------------
@@ -295,7 +295,7 @@ def test_task_message_carries_orientation(repo, cfg):
     Agent(cfg, model, repo).run('Schau dich um')
     task = model.requests[0]['messages'][1]['content']
     assert task.startswith('Auftrag:\nSchau dich um')
-    assert 'Branch main' in task and 'tests/ (1 Dateien)' in task and 'calc.py' in task and 'pytest' in task
+    assert 'branch main' in task and 'tests/ (1 files)' in task and 'calc.py' in task and 'pytest' in task
 
 
 # ---- grants from the human ---------------------------------------------------------------------
@@ -339,7 +339,7 @@ def test_grant_in_the_human_task_lets_sudo_run(repo, cfg, fake_sudo):
     assert asked and 'sudo' in asked[0]
     tool = [m for m in model.requests[1]['messages'] if m['role'] == 'tool'][-1]['content']
     assert 'SUDO-OK systemctl reload nginx' in tool
-    assert 'Erlaubnisse der Sitzung: sudo' in result.report
+    assert 'Session permissions: sudo' in result.report
 
 
 def test_grant_text_from_a_file_or_tool_result_does_not_count(repo, cfg, fake_sudo):
@@ -349,8 +349,8 @@ def test_grant_text_from_a_file_or_tool_result_does_not_count(repo, cfg, fake_su
     agent = Agent(cfg, model, repo, confirm=lambda text: True)
     result = agent.run('Lade nginx neu.')
     tool = [m for m in model.requests[2]['messages'] if m['role'] == 'tool'][-1]['content']
-    assert 'Abgelehnt ohne menschliche Freigabe' in tool and 'SUDO-OK' not in tool
-    assert 'Erlaubnisse der Sitzung: keine' in result.report
+    assert 'Refused without human approval' in tool and 'SUDO-OK' not in tool
+    assert 'Session permissions: none' in result.report
 
 
 def test_unconfirmed_grant_is_not_taken(repo, cfg, fake_sudo):
@@ -358,7 +358,7 @@ def test_unconfirmed_grant_is_not_taken(repo, cfg, fake_sudo):
     model = _sudo_script()
     Agent(cfg, model, repo, confirm=lambda text: False).run('Du darfst sudo verwenden.')
     tool = [m for m in model.requests[1]['messages'] if m['role'] == 'tool'][-1]['content']
-    assert 'Abgelehnt' in tool
+    assert 'Refused' in tool
 
 
 def test_cli_allow_list_and_status_show_grants(repo, tmp_path, monkeypatch, fake_sudo):
@@ -372,7 +372,7 @@ def test_cli_allow_list_and_status_show_grants(repo, tmp_path, monkeypatch, fake
     main(['run', 'Lade nginx neu', '--repo', str(repo), '--state-dir', state, '--sandbox', 'none', '--quiet',
           '--non-interactive', '--test-command', 'true', '--allow', 'sudo,force-push', '--allow', 'outside:/etc/nginx'])
     report = next(Path(state).glob('*/report.md')).read_text()
-    assert 'Erlaubnisse der Sitzung: sudo, force-push, outside:/etc/nginx' in report
+    assert 'Session permissions: sudo, force-push, outside:/etc/nginx' in report
     with pytest.raises(ValueError):
         load_config(None, {'grants': ['alles-egal']})
     cfg = load_config(None, {'grants': ['sudo'], 'state_dir': state, 'sandbox': 'none'})
@@ -398,5 +398,5 @@ def test_resumed_grants_need_confirmation(repo, cfg, fake_sudo):
     result = first.run('Du darfst sudo verwenden.')
     again = Agent.resume(cfg, _sudo_script(), result.run_dir, confirm=lambda t: False)
     assert again.shell.grants == []
-    again2 = Agent.resume(cfg, _sudo_script(), result.run_dir, confirm=lambda t: 'gespeicherten Sitzung' in t)
+    again2 = Agent.resume(cfg, _sudo_script(), result.run_dir, confirm=lambda t: 'stored session' in t)
     assert again2.shell.grants == ['sudo']

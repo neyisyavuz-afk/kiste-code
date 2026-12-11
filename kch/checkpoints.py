@@ -165,10 +165,10 @@ class Checkpoints:
             cs = to_c[ja - 1] + 1 if ja > 0 else 0
             ce = to_c[jb] if jb < len(a) else len(c)
             edits = [e for e in edits if e[0] < cs]  # run hunks inside the widened stretch are part of it
-            where = f'{path} Zeilen {cs + 1}–{max(ce, cs + 1)}'
-            text = (f'{where}\n--- jetzt (Lauf und spätere Änderung überschneiden sich):\n'
+            where = f'{path} lines {cs + 1}–{max(ce, cs + 1)}'
+            text = (f'{where}\n--- now (run and later change overlap):\n'
                     + b''.join(c[cs:ce]).decode('utf-8', 'replace')
-                    + '--- vor dem Auftrag:\n' + b''.join(b[ia:ib]).decode('utf-8', 'replace'))
+                    + '--- before the task:\n' + b''.join(b[ia:ib]).decode('utf-8', 'replace'))
             if decide is not None and decide(path, text):
                 edits.append((cs, ce, b[ia:ib]))
             else:
@@ -229,14 +229,14 @@ class Checkpoints:
                 elif current == before:
                     continue
                 elif current is None or after is None:  # deleted later / recreated after the run deleted it
-                    text = (f'{path}: nach dem Auftrag gelöscht' if current is None else
-                            f'{path}: vom Auftrag gelöscht, danach neu angelegt ({len(current)} Bytes, gehen dabei '
-                            'verloren):\n' + current.decode('utf-8', 'replace'))
+                    text = (f'{path}: deleted after the task' if current is None else
+                            f'{path}: deleted by the task, then created again ({len(current)} bytes, lost in the '
+                            'process):\n' + current.decode('utf-8', 'replace'))
                     if ask is not None and ask(path, text):
                         write(path, before, before_mode)
                     else:
                         whole_kept.add(path)
-                        kept.setdefault(path, []).append(f'{path} (ganze Datei)')
+                        kept.setdefault(path, []).append(f'{path} (whole file)')
                 else:
                     merged, overlaps = self._revert_hunks(path, before or b'', after, current, ask)
                     fresh = [w for w in overlaps if w not in kept.get(path, [])]
@@ -256,12 +256,12 @@ class Checkpoints:
                 continue
             now, want = read(path), first_before.get(path)
             if kept.get(path):
-                done.append(f'teilweise zurückgenommen {path} (überschneidende Stelle behalten: '
+                done.append(f'partly reverted {path} (kept the overlapping stretch: '
                             + ', '.join(kept[path]) + ')')
             elif now == want:
-                done.append(f'entfernt {path}' if want is None else f'wiederhergestellt {path}')
+                done.append(f'removed {path}' if want is None else f'restored {path}')
             else:
-                done.append(f'zurückgenommen {path} (spätere Änderungen anderer behalten)')
+                done.append(f'reverted {path} (later changes by others kept)')
         return done, [w for path in touched for w in kept.get(path, [])]
 
     def _ensure(self) -> None:
@@ -305,7 +305,7 @@ class Checkpoints:
         def run(*args: str) -> str:
             proc = subprocess.run([*argv, *args], cwd=self.repo, env=env, capture_output=True, text=True, errors='replace')
             if proc.returncode:
-                raise RuntimeError(f'Schattenkopie git {args[0]}: {proc.stderr.strip()[:300]}')
+                raise RuntimeError(f'shadow copy git {args[0]}: {proc.stderr.strip()[:300]}')
             return proc.stdout.strip()
         run('add', '-A', '.')
         tree = run('write-tree')
@@ -342,14 +342,14 @@ class Checkpoints:
             if status == 'A':  # created after the snapshot
                 if full.is_file() or full.is_symlink():
                     full.unlink()
-                    done.append(f'entfernt {path}')
+                    done.append(f'removed {path}')
                     parent = full.parent
                     while parent != self.repo and parent.is_dir() and not any(parent.iterdir()):
                         parent.rmdir()
                         parent = parent.parent
             else:
                 self._git('checkout', commit, '--', path)
-                done.append(f'wiederhergestellt {path}')
+                done.append(f'restored {path}')
         self._git('read-tree', commit)
         return done
 
@@ -375,12 +375,12 @@ class UndoOutcome:
 
     def lines(self) -> list[str]:
         out = list(self.done)
-        out += [f'FEHLER, nicht zurückgenommen: {f}' for f in self.failed]
+        out += [f'ERROR, not reverted: {f}' for f in self.failed]
         if self.gaps:
-            out.append('Journal unvollständig (nicht gesichert, bleibt): ' + ', '.join(self.gaps))
+            out.append('journal incomplete (not saved, kept): ' + ', '.join(self.gaps))
         if self.unjournaled:
-            out.append('Seit Auftragsbeginn geändert, aber nicht vom Journal erfasst (Hintergrundprozess, Watcher oder '
-                       'Mensch) – bleibt: ' + ', '.join(self.unjournaled))
+            out.append('changed since the task started but not captured by the journal (background process, watcher or '
+                       'human) – kept: ' + ', '.join(self.unjournaled))
         return out
 
 
@@ -393,7 +393,7 @@ def undo_entry(cp: Checkpoints, entry: list, decide: Optional[Callable[[str, str
     outcome = UndoOutcome(gaps=list(info.get('gaps') or []))
     if journal is None:
         if not commit:
-            raise RuntimeError('kein Schattenstand für diesen Auftrag gespeichert')
+            raise RuntimeError('no shadow snapshot stored for this task')
         outcome.done = cp.restore(commit)
         return outcome
     if commit:
