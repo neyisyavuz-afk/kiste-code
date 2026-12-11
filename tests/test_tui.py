@@ -162,8 +162,8 @@ def test_start_header_task_tool_blocks_and_diff(repo, setup):
         await p.idle()
         text = screen(p.tui)
         assert '› Behebe den Fehler' in text and '● read_file  calc.py' in text
-        assert '● edit_file  calc.py  +1 −1' in text and '● run_tests' in text and 'grün' in text
-        assert '── Report: completed' in text and 'Tests grün' in text and '↑' in text
+        assert '● edit_file  calc.py  +1 −1' in text and '● run_tests' in text and 'green' in text
+        assert '── Report: completed' in text and 'Tests  green' in text and '↑' in text
         styles = {style for style, _t, *_ in p.tui._transcript_fragments()}
         assert 'class:diff-add' in styles and 'class:diff-del' in styles
         assert '∴ Reasoning (' in text  # collapsed by default
