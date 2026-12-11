@@ -1623,7 +1623,7 @@ class Agent:
                                                                else 'without findings') if corrections else '')), '',
             '## Open points',
             '\n'.join(f'- {p}' for p in open_points) if open_points else 'none', '',
-            '## Notes',
+            '## Hints',
             '\n'.join(f'- {p}' for p in hints) if hints else 'none', '',
             '## Refused actions (by kch)',
             '\n'.join(f'- {r}' for r in refused if not _by_human(r)) or 'none', '',

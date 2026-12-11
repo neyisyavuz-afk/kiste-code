@@ -7,6 +7,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+if __package__:
+    from .run_bench import hidden_env
+else:
+    from run_bench import hidden_env
+
 ROOT = Path(__file__).resolve().parents[2]
 BENCH = ROOT / 'bench'
 KCH_PY = Path('/tmp/bench-venv/bin/python')
@@ -20,7 +25,7 @@ def run_test(task, target):
     hidden = BENCH / 'hidden' / task
     py = hidden / 'test_acceptance.py'
     js = hidden / 'test_acceptance.mjs'
-    env = dict(os.environ, TARGET_DIR=str(target))
+    env = dict(os.environ, **hidden_env(), TARGET_DIR=str(target))
     if py.is_file():
         cmd = [str(KCH_PY), '-m', 'pytest', '-q', str(py)]
     elif js.is_file():

@@ -229,7 +229,7 @@ def t_proc_start(ctx: ToolContext, a: dict) -> str:
     proc = ctx.procs.start(command, cwd)
     status = ''
     if busy:
-        status = (f'\nWait: port {port} was already taken before the start (another process) – no evidence for {proc.ident}; '
+        status = (f'\nWaiting: port {port} was already taken before the start (another process) – no evidence for {proc.ident}; '
                   'check the log or choose another port.')
     elif a.get('wait_for'):
         status = '\nWaiting: ' + wait_until(ctx.procs, proc, a['wait_for'], a.get('timeout_s') or 60)
@@ -242,7 +242,7 @@ def t_proc_start(ctx: ToolContext, a: dict) -> str:
 
 def t_proc_logs(ctx: ToolContext, a: dict) -> str:
     if not a.get('id'):
-        rows = [f'{p.ident}: {p.state()}, since {time.time() - p.started:.0f}s – {p.command}' for p in ctx.procs.procs.values()]
+        rows = [f'{p.ident}: {p.state()}, started {time.time() - p.started:.0f}s ago – {p.command}' for p in ctx.procs.procs.values()]
         return 'Processes:\n' + '\n'.join(rows) if rows else 'No background processes started.'
     proc = ctx.procs.get(a['id'])
     status = ''

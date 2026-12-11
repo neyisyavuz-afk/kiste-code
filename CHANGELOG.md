@@ -11,6 +11,8 @@ Every fix listed here comes with a regression test (`tests/test_review_04*.py`, 
   committen", and reports, notepads and stored outputs of sessions saved by older versions. Internal status values
   (`abgeschlossen`, …) are unchanged. The prompts changed language: the measurements in the README were taken
   with the German texts of 0.5.0.
+- **Report headings** are English (`## Model report`, `## Hints`, `## Run data`, `Run directory:` …); the bench
+  runner reads both forms.
 - **Renamed keys** in `kch config` output: `_sources`, `_model` (`profile`), `_tools`, `_permissions`,
   `_instructions`, MCP report `tool`/`schema_chars`/`schema_tokens_approx`; model health levels `warning`/`error`.
 - **Bench:** T06 and T12 can be scored without Playwright's browser download or a Node with built-in type

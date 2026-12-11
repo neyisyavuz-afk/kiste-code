@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
+from ..agent import STATUS_LABELS
+
 TOOL_RESULT_LINES = 8    # lines of a tool result shown inline (the full text stays in the session)
 _DIFF_HUNK = re.compile(r'^@@ .* @@')
 _SUMMARY_KEYS = ('path', 'command', 'pattern', 'paths', 'query', 'url', 'select', 'name', 'id', 'summary')
@@ -18,9 +20,7 @@ _SECTIONS = {'summary': ('Model report', 'Bericht des Modells'),
              'files': ('Geänderte Dateien', 'Changed files'),
              'tests': ('Tests',),
              'open': ('Offene Punkte', 'Open points', 'Open items'),
-             'hints': ('Hinweise', 'Hints', 'Notes')}
-STATUS_LABELS = {'abgeschlossen': 'completed', 'abgeschlossen_mit_offenen_punkten': 'completed with open points',
-                 'abgebrochen': 'aborted'}
+             'hints': ('Hints', 'Hinweise')}
 
 
 @dataclass
@@ -246,7 +246,7 @@ def report_sections(report: str) -> dict[str, str]:
     out = {}
     for part in report.split('\n## ')[1:]:
         title, _, body = part.partition('\n')
-        out[title.strip()] = body.strip()
+        out.setdefault(title.strip(), body.strip())  # the first one: a notepad may repeat a title
     return out
 
 
@@ -277,7 +277,7 @@ def _compact_report(report: str) -> list:
         out += [('class:tool-note', '  Tests  '), ('class:tool-ok' if first.startswith(('grün', 'green', 'passed')) else
                                                    'class:tool-bad' if first.startswith(('rot', 'red', 'failed')) else 'class:report',
                                                    first[:150] + '\n')]
-    for key, label, style in (('open', 'open points', 'class:report-open'), ('hints', 'notes', 'class:info')):
+    for key, label, style in (('open', 'open points', 'class:report-open'), ('hints', 'hints', 'class:info')):
         body = _section(sec, key)
         if body and body.strip() not in ('keine', 'none'):
             out.append((style, f'  {label}\n'))

@@ -40,7 +40,7 @@ def test_hints_do_not_make_a_solved_task_open(repo, tmp_path, monkeypatch):
     code, report = _cli_run(repo, tmp_path, monkeypatch, plan)
     assert code == 0, report
     assert report.startswith('# Report – completed\n')
-    hints = report.split('## Notes', 1)[1].split('##', 1)[0]
+    hints = report.split('## Hints', 1)[1].split('##', 1)[0]
     assert 'favicon.ico 404' in hints and 'asgiref missing' in hints
     assert report.split('## Open points', 1)[1].split('##', 1)[0].strip() == 'none'
 
@@ -72,7 +72,7 @@ def test_hints_over_http_in_the_qwen3_coder_format(repo, tmp_path):
     finally:
         server.close()
     assert result.status == 'abgeschlossen', result.report
-    assert '- favicon.ico 404 (cosmetic)' in result.report.split('## Notes', 1)[1]
+    assert '- favicon.ico 404 (cosmetic)' in result.report.split('## Hints', 1)[1]
 
 
 def test_finish_schema_separates_blockers_and_hints_and_prompt_is_stable(repo, cfg):

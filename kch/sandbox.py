@@ -459,11 +459,11 @@ _PERMIT = re.compile(r'\b(du darfst|darfst|dürfen|darf|erlaubt|erlaube|erlaubni
                      r'ist in ordnung|kannst ruhig|you may|you can|allowed|permission|go ahead|feel free|is fine|is ok)\b', re.I)
 _NEGATION = re.compile(r'\b(nicht|kein|keine|keinen|niemals|nie|never|not|don\'t|do not|no)\b', re.I)
 _GRANT_WORDS = [
-    (r'\bsudo\b|\broot[- ]?rechte|\broot rights\b|\bas root\b|\bals root\b', 'sudo'),
+    (r'\bsudo\b|\broot[- ]?rechte|\bals root\b', 'sudo'),
     (r'force[- ]?push|push\s+(-f|--force)|--force-with-lease', 'force-push'),
     (r'\bpush(en)?\b', 'push'),
     (r'\bcommit(s|ten)?\b|\bcommitten\b', 'commit'),
-    (r'reset --hard|git clean|verwerfen|\bstash\b|discard|throw away', 'discard'),
+    (r'reset --hard|git clean|verwerfen|\bstash\b|discard', 'discard'),
     (r'\brebase\b|\bmerge\b|cherry-pick|historie|history', 'history'),
     (r'systemctl|\bdienste?\b|services?\b', 'system'),
     (r'global(e|en)? (install|paket)|-g install|npm (i|install) -g', 'global-install'),
@@ -499,7 +499,7 @@ def detect_grants(text: str) -> list[str]:
                 if grant == 'push' and 'force-push' in out:
                     continue
                 out.append(grant)
-        if re.search(r'außerhalb|ausserhalb|outside|schreiben in|schreib in|write to|writing to|löschen in|delete in', sentence, re.I):
+        if re.search(r'außerhalb|ausserhalb|outside|schreiben in|schreib in|write to|löschen in|delete in', sentence, re.I):
             for path in _GRANT_PATH.findall(sentence):
                 grant = 'outside:' + path.rstrip('/.,;:')
                 if grant not in out:

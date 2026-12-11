@@ -120,7 +120,7 @@ def test_endless_truncated_reasoning_stops_visibly(repo, tmp_path):
     server, agent, result = run_fake(tmp_path, repo, lambda body, i: '<think>' + 'hmm ' * 5000,
                                      max_reply_tokens=200, max_steps=20)
     assert len(server.requests) == 3
-    assert result.status == 'abgebrochen' and 'answer limit' in result.report
+    assert result.status == 'abgebrochen' and 'reply limit' in result.report
 
 
 def test_served_window_smaller_than_configured_recovers(repo, tmp_path):

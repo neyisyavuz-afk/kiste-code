@@ -119,7 +119,7 @@ def test_k10_is_a_hint_of_the_first_finish_and_never_opens_the_task(repo, cfg):
     answer = [m['content'] for m in model.requests[3]['messages'] if m['role'] == 'tool'][-1]
     assert '[K10, hint]' in answer and 'add(a, b) → add(a, c=0, b=0)' in answer
     assert result.status != 'abgebrochen' and not any(f.blocking for f in result.findings_after)
-    hints = result.report.split('## Notes', 1)[1].split('##', 1)[0]
+    hints = result.report.split('## Hints', 1)[1].split('##', 1)[0]
     assert 'K10' in hints and 'K10' not in result.report.split('## Open points', 1)[1].split('##', 1)[0]
 
 

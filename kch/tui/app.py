@@ -39,7 +39,8 @@ from ..tools import changed_files, git
 from .commands import COMMANDS, HELP, SlashCompleter
 from .panels import choice_panel
 from .theme import MODE_BADGE, THEMES, styles
-from .transcript import STATUS_LABELS, Transcript, diff_fragments
+from ..agent import STATUS_LABELS
+from .transcript import Transcript, diff_fragments
 
 STYLE = Style.from_dict(styles('dark'))
 

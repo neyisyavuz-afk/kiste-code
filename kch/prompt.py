@@ -67,10 +67,10 @@ STALL_STOP = ('Stall: {count} model steps in a row without a new result (the sam
               'or errors) – task stopped, state saved (kch resume continues; stall_steps sets the threshold).')
 FINISH_DONE_OPEN = 'Completion accepted; open according to the final check (in the report): {findings}'
 
-TRUNCATED_CALL = ('Cut off, not run: the answer ended at the answer limit ({tokens} tokens), this call is '
+TRUNCATED_CALL = ('Cut off, not run: the reply ended at the reply limit ({tokens} tokens), this call is '
                   'probably incomplete. Repeat the call in full; split large content (write_file for the '
                   'beginning, then edit_file/apply_patch).')
-LENGTH_STOP = ('{count}× in a row cut off at the answer limit ({tokens} tokens) without a runnable tool call – '
+LENGTH_STOP = ('{count}× in a row cut off at the reply limit ({tokens} tokens) without a runnable tool call – '
                'probably a repetition loop in the reasoning; task stopped (session saved: kch resume).')
 EMPTY_REPLY = ('[Note] Your last answer contained neither a tool call nor text. Call the next tool '
                'or close with finish.')
@@ -79,7 +79,7 @@ BROKEN_CALL = ('[Note] Your last answer contained a tool call in an unreadable f
                '</parameter></function></tool_call>.')
 REPEAT_HINT = ('\n[Note] Same call, same result – {count} times in a row. The result is above and does not '
                'change by repeating: take the next step (another tool, a change, finish).')
-LENGTH_CONTINUE = ('[Answer cut off: answer limit of {tokens} tokens reached] Continue and call the '
+LENGTH_CONTINUE = ('[Reply cut off: reply limit of {tokens} tokens reached] Continue and call the '
                    'next tool; split large content.')
 
 

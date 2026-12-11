@@ -494,9 +494,7 @@ def _brief(result: RunResult) -> str:
 def _exit_code(result: Optional[RunResult]) -> int:
     if result is None:
         return 0
-    # the headless status literals stay German for now; the English ones are read as well
-    return {'abgeschlossen': 0, 'abgeschlossen_mit_offenen_punkten': 1,
-            'completed': 0, 'completed_with_open_points': 1}.get(result.status, 3)
+    return {'abgeschlossen': 0, 'abgeschlossen_mit_offenen_punkten': 1}.get(result.status, 3)  # internal status values
 
 
 def _read_input(prompt_text: str = 'kch> ') -> Optional[str]:

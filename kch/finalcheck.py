@@ -185,7 +185,7 @@ def plain_finding(ws: Workspace, facts: RunFacts, baseline: Optional[dict]) -> O
 
 
 _NARROW_TASK = re.compile(r'mobil|handy|smartphone|responsive|schmal|viewport|breakpoint|tablet|\b\d{3}\s*px\b|'
-                          r'kleine[nr]? (?:bildschirm|display)|small screen|narrow|phone', re.I)
+                          r'kleine[nr]? (?:bildschirm|display)|small screen|narrow', re.I)
 
 
 def asks_narrow(task: str) -> bool:

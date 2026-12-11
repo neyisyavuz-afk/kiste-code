@@ -543,3 +543,11 @@ def test_effort_command_and_status_line(repo, setup):
         await p.until(lambda: p.tui.exiting, what='end')
     drive(args, scenario, factory)
     assert [r['effort'] for r in holder['model'].requests] == ['medium']
+
+
+def test_report_hints_not_replaced_by_a_notepad_section():
+    """The report's ## Hints stays the hints even when the notepad (also in the report) has a section of that name."""
+    from kch.tui.transcript import _section, report_sections
+    report = ('# Report – completed\n\n## Hints\n- final check: K3 finding\n\n'
+              '## Notepad (kept by the model)\n## Hints\n- private scratch\n')
+    assert _section(report_sections(report), 'hints') == '- final check: K3 finding'
