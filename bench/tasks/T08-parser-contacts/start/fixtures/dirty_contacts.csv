@@ -1,0 +1,8 @@
+﻿Name;E-Mail;Telefon;Firma;Hinweis
+"Anna ; Beispiel";Anna.Beispiel@Example.TEST;+49 (0) 30 1234567;Beispiel GmbH;"Zeile 1
+Zeile 2, mit Komma"
+"Ben, Müller";ben@example.test;030/7654321;Müller & Söhne;
+;leer@example.test;0301234567;Firma ohne Namen;
+Kaputte Mail;keine-mail;0301234567;Beispiel AG;
+Ohne Telefon;ohne.telefon@example.test;;Beispiel KG;
+Doppelt;ANNA.BEISPIEL@example.test;0301234567;Beispiel GmbH;

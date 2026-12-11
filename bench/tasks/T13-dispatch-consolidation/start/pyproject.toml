@@ -1,0 +1,9 @@
+[project]
+name = "nordlicht-dispatch"
+version = "0.8.2"
+description = "LTL dispatch tooling for Nordlicht Logistik"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

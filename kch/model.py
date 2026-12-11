@@ -1,0 +1,598 @@
+"""OpenAI-compatible chat client (stdlib only) plus a scripted model for tests.
+
+The client sends the conversation as it is stored: assistant turns keep their
+``reasoning_content`` (clean replay). The one exception is ``strip_reasoning=True``, which the
+agent uses only for the retry of a notes turn that failed on a real context-length error.
+
+vLLM with ``--reasoning-parser qwen3`` returns reasoning in ``reasoning_content`` (newer versions:
+``reasoning``; both are read, and with ``reasoning_field = "auto"`` replayed in the key the server
+used) and, with ``--tool-call-parser qwen3_coder``, structured ``tool_calls``. When a
+server returns tool calls as text (``<tool_call>`` blocks), they are parsed here, so the loop
+always sees one shape.
+"""
+from __future__ import annotations
+
+import http.client
+import json
+import re
+import socket
+import threading
+import urllib.error
+import urllib.request
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Callable, Iterable, Optional
+
+from .config import Config
+from .redact import redact
+
+
+def _local(url: str) -> bool:
+    """A model server on this machine or in the LAN (own vLLM), not a remote provider."""
+    import ipaddress
+    from urllib.parse import urlparse
+    host = urlparse(url).hostname or ''
+    if host == 'localhost' or '.' not in host and ':' not in host:
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return host.endswith(('.local', '.lan', '.internal'))
+    return ip.is_loopback or ip.is_private
+
+
+class ModelError(RuntimeError):
+    pass
+
+
+class ContextLengthError(ModelError):
+    """The request did not fit the served window (HTTP 400 with a length message)."""
+
+    @property
+    def window(self) -> Optional[int]:
+        """The served window named in vLLM's message ("maximum context length is N tokens")."""
+        m = re.search(r'maximum context length is (\d+)', str(self))
+        return int(m.group(1)) if m else None
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    arguments: str  # JSON object text (as the model wrote it, or normalised – see normalize_arguments)
+    raw: Optional[str] = None  # the model's text when it was no JSON object (arguments is then "{}")
+
+    def wire(self) -> dict:
+        return {'id': self.id, 'type': 'function',
+                'function': {'name': self.name, 'arguments': self.arguments}}
+
+
+@dataclass
+class Reply:
+    content: str = ''
+    reasoning: str = ''
+    tool_calls: list[ToolCall] = field(default_factory=list)
+    finish_reason: str = ''
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+    cached_tokens: Optional[int] = None  # prompt tokens the server took from its prefix cache (usage details)
+    reasoning_field: str = ''  # the key the server returned the reasoning in ('' = from <think> text)
+
+    def message(self) -> dict:
+        msg: dict[str, Any] = {'role': 'assistant', 'content': self.content or ''}
+        if self.reasoning:
+            msg['reasoning_content'] = self.reasoning
+            if self.reasoning_field:
+                msg['_reasoning_field'] = self.reasoning_field  # replayed in the server's own key (auto)
+        if self.tool_calls:
+            msg['tool_calls'] = [call.wire() for call in self.tool_calls]
+        return msg
+
+
+_LENGTH_HINTS = ('maximum context length', 'context length', 'too many tokens',
+                 'prompt is too long', 'input tokens', 'max_model_len')
+_THINK = re.compile(r'<think>(.*?)</think>', re.S)
+_TOOL_BLOCK = re.compile(r'<tool_call>(.*?)</tool_call>', re.S)
+_XML_FUNC = re.compile(r'<function=([^>\s]+)>(.*?)</function>', re.S)
+_XML_PARAM = re.compile(r'<parameter=([^>\s]+)>\n?(.*?)\n?</parameter>', re.S)
+_JSON_NAME = re.compile(r'"name"\s*:\s*"([^"]+)"')
+_MARKUP = ('<tool_call>', '</tool_call>', '<function=', '<parameter=')
+
+
+def has_tool_markup(text: str) -> bool:
+    """Tool-call markup the parsers could not turn into a call (broken format, not an answer)."""
+    return any(mark in text for mark in _MARKUP)
+
+
+def load_arguments(raw: str):
+    """JSON of tool arguments, tolerant to raw newlines/tabs inside strings (strict=False)."""
+    return json.loads(raw, strict=False) if raw and raw.strip() else {}
+
+
+def normalize_arguments(raw) -> tuple[str, Optional[str]]:
+    """(arguments to store and replay, the raw text if it was unusable).
+
+    The stored assistant turn is sent back with every request; vLLM ``json.loads`` each
+    ``arguments`` (strict) for the chat template and answers HTTP 400 when that fails – one broken
+    call would break every later request of the session. So: a valid object stays byte-identical,
+    a tolerant parse (raw newlines in strings) is stored re-encoded, anything else is stored as
+    ``{}`` and the raw text goes to the error message for the model."""
+    if isinstance(raw, dict):  # a server that sends arguments as an object
+        return json.dumps(raw, ensure_ascii=False), None
+    if raw is None:
+        return '{}', None
+    if not isinstance(raw, str):
+        return '{}', json.dumps(raw)
+    try:
+        if isinstance(json.loads(raw), dict):
+            return raw, None
+    except (ValueError, TypeError):
+        pass
+    try:
+        parsed = load_arguments(raw)
+    except (ValueError, TypeError):
+        return '{}', raw
+    if isinstance(parsed, dict):
+        return json.dumps(parsed, ensure_ascii=False), None
+    return '{}', raw
+
+
+def _new_id() -> str:
+    return 'call_' + uuid.uuid4().hex[:12]
+
+
+def _xml_call(func: re.Match) -> ToolCall:
+    args = {}
+    for key, value in _XML_PARAM.findall(func.group(2)):
+        # Kept as text: the tool registry converts by the schema type (a JSON file's
+        # content or a quoted old_string must stay exactly as written).
+        args[key] = value
+    return ToolCall(_new_id(), func.group(1), json.dumps(args, ensure_ascii=False))
+
+
+def parse_text_tool_calls(content: str) -> tuple[str, list[ToolCall]]:
+    """Tool calls written as text (JSON or qwen3_coder XML, with or without the ``<tool_call>``
+    wrapper) -> (remaining text, calls)."""
+    calls: list[ToolCall] = []
+    blocks = _TOOL_BLOCK.findall(content)
+    # qwen3_coder XML without the wrapper – only as the end of the reply (like a call), not a
+    # report that merely mentions the format in its text.
+    if not blocks and '<function=' in content and content.rstrip().endswith('</function>'):
+        calls = [_xml_call(m) for m in _XML_FUNC.finditer(content)]
+        return (_XML_FUNC.sub('', content).strip() if calls else content), calls
+    for block in blocks:
+        block = block.strip()
+        xml = _XML_FUNC.search(block)
+        if xml:
+            calls.append(_xml_call(xml))
+            continue
+        try:
+            data = load_arguments(block)
+            if not isinstance(data, dict):
+                raise ValueError('kein Objekt')
+        except ValueError:
+            # The loop answers with a concrete JSON error (the name, if readable, for context).
+            name = _JSON_NAME.search(block)
+            calls.append(ToolCall(_new_id(), name.group(1) if name else '', block))
+            continue
+        args = data.get('arguments', data.get('parameters', {}))
+        calls.append(ToolCall(_new_id(), str(data.get('name', '')),
+                              args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)))
+    rest = _TOOL_BLOCK.sub('', content).strip() if calls else content
+    return rest, calls
+
+
+def _dict(value) -> dict:
+    """A payload part as a dict: ``null`` (or anything else) from another server is an empty one."""
+    return value if isinstance(value, dict) else {}
+
+
+def _text_of(value) -> str:
+    """Message content as text: a string, ``null``, or a list of parts (``[{type: text, text}]``)."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list):
+        return ''.join(str(_dict(p).get('text') or '') if not isinstance(p, str) else p for p in value)
+    return '' if value is None else str(value)
+
+
+def _wire_call(c: dict) -> ToolCall:
+    fn = _dict(c.get('function'))
+    name = fn.get('name')
+    return ToolCall(str(c.get('id') or '') or _new_id(), name if isinstance(name, str) else '',
+                    fn.get('arguments') or '{}')
+
+
+def reply_from_payload(payload: dict) -> Reply:
+    try:
+        choice = payload['choices'][0]
+    except (KeyError, IndexError, TypeError):
+        raise ModelError(f'Antwort ohne choices: {str(payload)[:300]}') from None
+    if not isinstance(choice, dict):
+        raise ModelError(f'Antwort ohne lesbare choices: {str(payload)[:300]}')
+    msg = _dict(choice.get('message'))
+    content = _text_of(msg.get('content'))
+    reasoning = _text_of(msg.get('reasoning_content')) or _text_of(msg.get('reasoning'))
+    if msg.get('reasoning_content') and msg.get('reasoning'):
+        reasoning_field = 'both'
+    elif msg.get('reasoning_content'):
+        reasoning_field = 'reasoning_content'
+    else:
+        reasoning_field = 'reasoning' if msg.get('reasoning') else ''
+    if not reasoning and '<think>' in content:
+        reasoning = '\n'.join(part.strip() for part in _THINK.findall(content))
+        content = _THINK.sub('', content).strip()
+    elif '</think>' in content and not reasoning:
+        head, _, content = content.partition('</think>')
+        reasoning, content = head.replace('<think>', '').strip(), content.strip()
+    raw_calls = msg.get('tool_calls') if isinstance(msg.get('tool_calls'), list) else []
+    # A null element (or one without a function) carries no call; a null name is an empty one.
+    calls = [_wire_call(c) for c in raw_calls if isinstance(c, dict) and isinstance(c.get('function'), dict)]
+    if not calls and ('<tool_call>' in content or '<function=' in content):
+        content, calls = parse_text_tool_calls(content)
+    usage = _dict(payload.get('usage'))
+    cached = _dict(usage.get('prompt_tokens_details')).get('cached_tokens')
+    return Reply(content=content, reasoning=reasoning, tool_calls=calls,
+                 finish_reason=str(choice.get('finish_reason') or ''),
+                 prompt_tokens=usage.get('prompt_tokens'),
+                 completion_tokens=usage.get('completion_tokens'),
+                 cached_tokens=cached if isinstance(cached, int) else None, reasoning_field=reasoning_field)
+
+
+def wire_messages(messages: Iterable[dict], replay_reasoning: bool = True,
+                  field: str = 'auto') -> list[dict]:
+    """Messages as sent. Stored reasoning lives in ``reasoning_content``; ``field`` names the key
+    the server's chat template reads (``reasoning_content``, ``reasoning``, ``both``) or ``auto``:
+    the key the server itself returned this turn's reasoning in (vLLM versions differ)."""
+    out = []
+    for msg in messages:
+        clean = {k: v for k, v in msg.items() if not k.startswith('_')}
+        reasoning = clean.pop('reasoning_content', None)
+        if replay_reasoning and reasoning:
+            key = (msg.get('_reasoning_field') or 'reasoning_content') if field == 'auto' else field
+            if key in ('reasoning_content', 'both'):
+                clean['reasoning_content'] = reasoning
+            if key in ('reasoning', 'both'):
+                clean['reasoning'] = reasoning
+        out.append(clean)
+    return out
+
+
+class _Tracked:
+    """urllib handlers that remember the socket of the open request, so another thread can abort
+    it (TUI: Ctrl+C ends a running model step at once instead of after the reply). The socket is
+    kept apart: http.client drops ``conn.sock`` once a response will close the connection."""
+
+    @staticmethod
+    def handlers(track: Callable[[Any], None]) -> list:
+        def tracking(base):
+            class Conn(base):
+                def connect(self):
+                    super().connect()
+                    track(self.sock)
+            return Conn
+
+        http_conn, https_conn = tracking(http.client.HTTPConnection), tracking(http.client.HTTPSConnection)
+
+        class HTTP(urllib.request.HTTPHandler):
+            def http_open(self, req):
+                return self.do_open(http_conn, req)
+
+        class HTTPS(urllib.request.HTTPSHandler):
+            def https_open(self, req):
+                extra = {'context': self._context}
+                if hasattr(self, '_check_hostname'):  # Python 3.11
+                    extra['check_hostname'] = self._check_hostname
+                return self.do_open(https_conn, req, **extra)
+        return [HTTP(), HTTPS()]
+
+
+def _call_index(tc: dict, fn: dict, calls: dict) -> int:
+    """The slot of a streamed tool-call part. With ``index`` that one; without (some servers omit it),
+    a part continues the last call unless it starts a new one: another id, or a name after the last call
+    already has its name and arguments. Parts without index never merge two calls into one."""
+    index = tc.get('index')
+    if isinstance(index, int) and not isinstance(index, bool):
+        return index
+    if isinstance(index, str) and index.isdigit():
+        return int(index)
+    if not calls:
+        return 0
+    last_key = max(calls)
+    last = calls[last_key]
+    new_id = tc.get('id') and last['id'] and tc['id'] != last['id']
+    new_name = fn.get('name') and last['name'] and (last['arguments'] or tc.get('id'))
+    return last_key + 1 if new_id or new_name else last_key
+
+
+class StreamCutError(ConnectionError):
+    """The event stream ended without its end ([DONE] or a choice with finish_reason): the turn may be incomplete
+    (half a tool call). A transport error: the same request is sent again from the last reliable state."""
+
+
+def _stream_payload(lines: Iterable[bytes], on_delta: Optional[Callable[[str, str], None]]) -> dict:
+    """Server-sent events of a streamed chat completion -> the payload a non-streamed request
+    would have returned. The reply is then parsed by the same ``reply_from_payload``, so a
+    streamed turn is stored (and replayed) exactly like a non-streamed one; the deltas only feed
+    the live display. Reasoning keeps the key the server used (``reasoning_content`` and/or
+    ``reasoning``), which ``reasoning_field = "auto"`` replays."""
+    content: list[str] = []
+    reasoning: dict[str, list[str]] = {}
+    calls: dict[int, dict] = {}
+    finish = ''
+    usage: Optional[dict] = None
+    seen = done = False
+    other: list[str] = []
+    for raw in lines:
+        line = raw.decode('utf-8', 'replace').strip()
+        if not line.startswith('data:'):
+            if not seen:
+                other.append(line)
+            continue
+        seen = True
+        data = line[5:].strip()
+        if data == '[DONE]':
+            done = True
+            break
+        try:
+            chunk = json.loads(data)
+        except ValueError:
+            continue
+        if not isinstance(chunk, dict):
+            continue
+        if isinstance(chunk.get('usage'), dict):
+            usage = chunk['usage']
+        if chunk.get('error'):
+            raise ModelError(f'Fehler im Stream: {str(chunk["error"])[:500]}')
+        for choice in chunk.get('choices') or []:
+            if not isinstance(choice, dict):
+                continue
+            delta = _dict(choice.get('delta'))
+            for key in ('reasoning_content', 'reasoning'):
+                piece = delta.get(key)
+                if piece:
+                    reasoning.setdefault(key, []).append(piece)
+                    if on_delta and (key == 'reasoning_content' or 'reasoning_content' not in reasoning):
+                        on_delta('reasoning', piece)
+            if delta.get('content'):
+                content.append(delta['content'])
+                if on_delta:
+                    on_delta('content', delta['content'])
+            for tc in delta.get('tool_calls') or []:
+                if not isinstance(tc, dict):
+                    continue
+                fn = _dict(tc.get('function'))
+                slot = calls.setdefault(_call_index(tc, fn, calls), {'id': '', 'name': '', 'arguments': []})
+                if tc.get('id'):
+                    slot['id'] = tc['id']
+                if isinstance(fn.get('name'), str) and fn['name']:
+                    slot['name'] += fn['name']
+                    if on_delta:
+                        on_delta('tool', fn['name'])
+                if fn.get('arguments'):
+                    slot['arguments'].append(fn['arguments'] if isinstance(fn['arguments'], str)
+                                             else json.dumps(fn['arguments'], ensure_ascii=False))
+                    if on_delta:
+                        on_delta('tool_args', slot['arguments'][-1])
+            if choice.get('finish_reason'):
+                finish = choice['finish_reason']
+    if not seen:  # a server that ignores "stream": a plain JSON answer
+        try:
+            return json.loads('\n'.join(other))
+        except ValueError:
+            raise ModelError(f'Antwort weder Stream noch JSON: {" ".join(other)[:300]}') from None
+    if not done and not finish:  # a provider without [DONE] ends with a finish_reason; neither: cut in transport
+        raise StreamCutError('Stream ohne Ende ([DONE]/finish_reason) abgebrochen – Antwort unvollständig')
+    message: dict[str, Any] = {'role': 'assistant', 'content': ''.join(content) or None}
+    for key, parts in reasoning.items():
+        message[key] = ''.join(parts)
+    if calls:
+        message['tool_calls'] = [{'id': c['id'] or _new_id(), 'type': 'function',
+                                  'function': {'name': c['name'], 'arguments': ''.join(c['arguments']) or '{}'}}
+                                 for _, c in sorted(calls.items())]
+    payload: dict[str, Any] = {'choices': [{'index': 0, 'message': message, 'finish_reason': finish}]}
+    if usage:
+        payload['usage'] = usage
+    return payload
+
+
+def effort_fields(cfg: Config, effort: Optional[str]) -> dict:
+    """Request fields for the Denkstufe (``effort``; None = the configured one), generic over the profile:
+    ``reasoning_effort_via`` names the place, ``reasoning_effort_map`` the provider's value. Into
+    ``chat_template_kwargs`` it is merged with what ``extra_body`` already puts there (the dedicated
+    setting wins for its own key)."""
+    from .config import effort_value, effort_via
+    level = cfg.reasoning_effort if effort is None else effort
+    via = effort_via(cfg)
+    kwargs = (cfg.extra_body or {}).get('chat_template_kwargs') or {}
+    if level == 'off' and via == 'chat_template_kwargs':  # the template's own switch (no reasoning_effort then)
+        return {'chat_template_kwargs': {**{k: v for k, v in kwargs.items() if k != 'reasoning_effort'},
+                                         'enable_thinking': False}}
+    if not level or level == 'off' or via == 'none':
+        return {}
+    value = effort_value(cfg, level)
+    if via == 'reasoning_effort':
+        return {'reasoning_effort': value}
+    if via == 'reasoning':
+        return {'reasoning': {**((cfg.extra_body or {}).get('reasoning') or {}), 'effort': value}}
+    # the human's level wins over a switch inherited from extra_body (enable_thinking=false next to xhigh)
+    kwargs = {k: v for k, v in kwargs.items() if not (k == 'enable_thinking' and v is False)}
+    return {'chat_template_kwargs': {**kwargs, 'reasoning_effort': value}}
+
+
+def request_params(cfg: Config, effort: Optional[str] = None, max_tokens: Optional[int] = None) -> dict:
+    """The request fields besides messages and tools – the one place that builds them (sent with every request, and
+    recorded once in the trace's start event so a bench manifest names the effective parameters).
+
+    The reply budget is the one kch computed for this request (it never exceeds the window's room); a max_tokens in
+    extra_body is the profile's cap on it, never a replacement. With the Denkstufe "off", a level left in extra_body
+    for another wire format is not sent either."""
+    from .config import effort_via
+    extra = dict(cfg.extra_body or {})
+    budget = max_tokens or cfg.reply_tokens
+    cap = extra.pop('max_tokens', None)
+    if isinstance(cap, int) and not isinstance(cap, bool) and cap > 0:
+        budget = min(budget, cap)
+    level = cfg.reasoning_effort if effort is None else effort
+    if level == 'off' and effort_via(cfg) != 'chat_template_kwargs':
+        extra.pop('reasoning_effort', None)
+        extra.pop('reasoning', None)
+    return {'model': cfg.model, 'tool_choice': 'auto', 'temperature': cfg.temperature, 'top_p': cfg.top_p,
+            'top_k': cfg.top_k, **extra, 'max_tokens': budget, **effort_fields(cfg, effort)}
+
+
+class OpenAIChatModel:
+    """POST {base_url}/chat/completions; retries only transport errors.
+
+    Non-streaming by default (headless ``kch run``/``chat``). ``stream=True`` (the TUI) asks for
+    server-sent events and reports each delta to ``on_delta(kind, text)``; the assembled reply is
+    the same ``Reply`` a non-streamed request gives. ``abort()`` (another thread) ends the request
+    in flight; the call then raises ``KeyboardInterrupt`` like Ctrl-C in the terminal."""
+
+    def __init__(self, cfg: Config, retries: int = 5, stream: bool = False,
+                 on_delta: Optional[Callable[[str, str], None]] = None):
+        self.cfg = cfg
+        self.retries = retries
+        self.stream = stream
+        self.on_delta = on_delta
+        self._conn: Optional[socket.socket] = None
+        self._active = False           # a complete() call is running (also while connecting or backing off)
+        self._aborted = threading.Event()
+        self._lock = threading.Lock()
+        self._opener = urllib.request.build_opener(*_Tracked.handlers(self._track))
+
+    def _track(self, sock) -> None:
+        with self._lock:
+            self._conn = sock
+            aborted = self._aborted.is_set()
+        if aborted:  # abort() came while connecting: the request never gets going
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def abort(self) -> bool:
+        """End the running ``complete()`` (True if one runs): the open request is cut, a retry
+        back-off ends at once. Safe from any thread; without a running call nothing is kept."""
+        with self._lock:
+            if not self._active:
+                return False
+            self._aborted.set()
+            sock = self._conn
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        return True
+
+    def _check_abort(self) -> None:
+        with self._lock:
+            self._conn = None
+        if self._aborted.is_set():
+            raise KeyboardInterrupt
+
+    def _back_off(self, delay: float) -> None:
+        if self._aborted.wait(delay):
+            raise KeyboardInterrupt
+
+    def complete(self, messages: list[dict], tools: list[dict], *, strip_reasoning: bool = False,
+                 max_tokens: Optional[int] = None, effort: Optional[str] = None) -> Reply:
+        cfg = self.cfg
+        body = {'messages': wire_messages(messages, cfg.replay_reasoning and not strip_reasoning, cfg.reasoning_field),
+                'tools': tools, **request_params(cfg, effort, max_tokens)}
+        if self.stream:
+            body['stream'] = True
+            body['stream_options'] = {'include_usage': True}  # measured context usage, as without streaming
+        data = json.dumps(body, ensure_ascii=False).encode('utf-8')
+        headers = {'Content-Type': 'application/json', **{str(k): str(v) for k, v in (cfg.headers or {}).items()}}
+        if cfg.api_key:
+            headers['Authorization'] = f'Bearer {cfg.api_key}'
+        url = cfg.base_url.rstrip('/') + '/chat/completions'
+        with self._lock:
+            self._active = True
+            self._aborted.clear()
+        try:
+            return self._send(url, data, headers)
+        finally:
+            with self._lock:
+                self._active = False
+                self._conn = None
+                self._aborted.clear()
+
+    def _send(self, url: str, data: bytes, headers: dict) -> Reply:
+        cfg = self.cfg
+        delay = 2.0
+        server_error = ''
+        for attempt in range(self.retries + 1):
+            self._check_abort()
+            request = urllib.request.Request(url, data=data, headers=headers, method='POST')
+            try:
+                try:
+                    with self._opener.open(request, timeout=cfg.request_timeout_s) as resp:
+                        if self.stream:
+                            payload = _stream_payload(resp, self.on_delta)
+                        else:
+                            payload = json.loads(resp.read().decode('utf-8'))
+                finally:
+                    self._check_abort()
+                return reply_from_payload(payload)
+            except urllib.error.HTTPError as err:
+                text = redact(err.read().decode('utf-8', 'replace'))
+                if err.code == 400 and any(h in text.lower() for h in _LENGTH_HINTS):
+                    raise ContextLengthError(text[:500]) from None
+                if err.code >= 500:  # vLLM: an engine crash (CUDA out of memory) answers 500
+                    server_error = _server_error(cfg, url, err.code, text)
+                    if attempt < self.retries:
+                        self._back_off(delay)
+                        delay *= 2
+                        continue
+                    raise ModelError(server_error) from None
+                raise ModelError(f'HTTP {err.code} von {url}: {text[:500]}') from None
+            except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, OSError) as err:
+                if attempt < self.retries:  # a restarting vLLM: 2+4+8+16+32 s
+                    self._back_off(delay)
+                    delay *= 2
+                    continue
+                if server_error:  # the 500 was the server dying; its hint matters more than the refused retries
+                    raise ModelError(f'{server_error} Danach nicht mehr erreichbar: {err} '
+                                     '(Sitzung bleibt gespeichert: kch resume last)') from None
+                raise ModelError(f'Endpoint {url} nicht erreichbar nach {self.retries + 1} Versuchen: {err} '
+                                 '(Sitzung bleibt gespeichert: kch resume last)') from None
+        raise ModelError('unreachable')
+
+
+def _server_error(cfg: Config, url: str, code: int, text: str) -> str:
+    from .models import server_error_hint
+    hint = server_error_hint(cfg)
+    what = 'vLLM-Log prüfen (z. B. CUDA out of memory)' if _local(url) else 'Status/Log des Anbieters prüfen'
+    return f'Modellserver-Fehler {code} – {what}' + (f'; {hint}' if hint else '') + f'. Antwort von {url}: {text[:500]}'
+
+
+class ScriptedModel:
+    """Test model: a callable ``(messages, tools, call_index) -> Reply`` or a list of Replies.
+
+    Every request is recorded (``self.requests``) with the messages as sent, so tests can check
+    what the model saw (notes turn, boundary, offloaded stubs, replayed reasoning).
+    """
+
+    def __init__(self, script: Callable[[list[dict], list[dict], int], Reply] | list[Reply],
+                 fail_with: Optional[Callable[[list[dict], bool], Optional[Exception]]] = None):
+        self.script = script
+        self.fail_with = fail_with
+        self.requests: list[dict] = []
+
+    def complete(self, messages, tools, *, strip_reasoning: bool = False, max_tokens=None, effort=None) -> Reply:
+        sent = wire_messages(messages, not strip_reasoning)
+        self.requests.append({'messages': sent, 'strip_reasoning': strip_reasoning, 'max_tokens': max_tokens,
+                              'effort': effort})
+        if self.fail_with:
+            error = self.fail_with(sent, strip_reasoning)
+            if error:
+                raise error
+        index = len(self.requests) - 1
+        if callable(self.script):
+            return self.script(sent, tools, index)
+        if index >= len(self.script):
+            return Reply(content='(Skript zu Ende)')
+        return self.script[index]

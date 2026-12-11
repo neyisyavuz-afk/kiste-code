@@ -1,0 +1,35 @@
+{
+  "orders": [
+    {
+      "id": "A-1001",
+      "date": "2026-11-03",
+      "discount_percent": 10,
+      "coupon_cents": 500,
+      "tax_rate_percent": 19,
+      "lines": [
+        {"sku": "TEE-1", "quantity": 2, "unit_price_cents": 1299},
+        {"sku": "MUG-4", "quantity": 1, "unit_price_cents": 899}
+      ]
+    },
+    {
+      "id": "A-1002",
+      "date": "2026-11-14",
+      "discount_percent": 0,
+      "coupon_cents": 0,
+      "tax_rate_percent": 19,
+      "lines": [
+        {"sku": "PEN-2", "quantity": 5, "unit_price_cents": 249}
+      ]
+    },
+    {
+      "id": "A-1003",
+      "date": "2026-10-29",
+      "discount_percent": 15,
+      "coupon_cents": 0,
+      "tax_rate_percent": 7,
+      "lines": [
+        {"sku": "BOOK-7", "quantity": 1, "unit_price_cents": 1999}
+      ]
+    }
+  ]
+}

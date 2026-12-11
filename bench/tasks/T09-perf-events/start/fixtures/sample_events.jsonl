@@ -1,0 +1,13 @@
+{"event_id":"evt-001","ts":"2026-01-01T09:00:00Z","user":"alice","action":"login"}
+{"event_id":"evt-002","ts":"2026-01-01T09:01:00Z","user":"bob","action":"login"}
+{"event_id":"evt-003","ts":"2026-01-01T09:02:00Z","user":"alice","action":"view"}
+not json at all
+{"event_id":"evt-004","ts":"2026-01-01T09:03:00Z","user":"bob","action":"view"}
+{"event_id":"evt-005","ts":"2026-01-01T09:04:00Z","user":"carol","action":"view"}
+{"event_id":"evt-006","ts":"2026-01-01T09:05:00Z","user":"alice","action":"login"}
+{"event_id":"evt-003","ts":"2026-01-01T09:06:00Z","user":"alice","action":"login"}
+
+{"event_id":"","user":"","action":"view"}
+{"event_id":"evt-007","user":"dave"}
+{"event_id":"evt-008","user":42,"action":"view"}
+[1, 2, 3]

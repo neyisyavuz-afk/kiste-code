@@ -1,0 +1,98 @@
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from kch.config import Config
+from kch.model import Reply, ToolCall
+
+CALC = '''def add(a, b):
+    return a - b
+
+
+def mul(a, b):
+    return a * b
+'''
+TEST_CALC = '''from calc import add, mul
+
+
+def test_add():
+    assert add(2, 3) == 5
+
+
+def test_mul():
+    assert mul(2, 3) == 6
+'''
+
+
+# Test commands run with the interpreter running the suite: a bare ``python3`` on PATH may be a
+# system Python without pytest.
+PYTEST = f'{shlex.quote(sys.executable)} -m pytest'
+
+
+@pytest.fixture(autouse=True)
+def _isolated_user_environment(tmp_path_factory, monkeypatch):
+    """No test reads the user's ~/.config/kch, writes ~/.local/state/kch or picks up KCH_* variables."""
+    base = tmp_path_factory.mktemp('xdg')
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(base / 'config'))
+    monkeypatch.setenv('XDG_STATE_HOME', str(base / 'state'))
+    for name in [n for n in os.environ if n.startswith('KCH_')]:
+        monkeypatch.delenv(name)
+
+
+def git(repo, *args):
+    subprocess.run(['git', *args], cwd=repo, check=True, capture_output=True)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    root = tmp_path / 'repo'
+    (root / 'tests').mkdir(parents=True)
+    (root / 'calc.py').write_text(CALC)
+    (root / 'tests' / 'test_calc.py').write_text(TEST_CALC)
+    (root / 'conftest.py').write_text('import sys, os\nsys.path.insert(0, os.path.dirname(__file__))\n')
+    git(root, 'init', '-q', '-b', 'main')
+    git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'add', '-A')
+    git(root, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'start')
+    return root
+
+
+@pytest.fixture
+def cfg(tmp_path):
+    return Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q')
+
+
+_n = [0]
+
+
+def call(name, **args):
+    _n[0] += 1
+    return ToolCall(f'c{_n[0]}', name, json.dumps(args))
+
+
+def step(*calls, reasoning='', content='', prompt_tokens=None):
+    return Reply(content=content, reasoning=reasoning, tool_calls=list(calls), prompt_tokens=prompt_tokens)
+
+
+def last_user(messages):
+    return next((m['content'] for m in reversed(messages) if m['role'] == 'user'), '')
+
+
+def estimate(messages):
+    return sum(len(m.get('content') or '') + len(m.get('reasoning_content') or '')
+               + sum(len(c['function']['arguments']) for c in m.get('tool_calls') or []) for m in messages) // 3
+
+
+FINDINGS = 'Noch nicht abgeschlossen'  # the answer to a first finish with findings (prompt.FINISH_FINDINGS)
+
+
+def finish_findings(messages):
+    """The final check's answer to the model's last finish, if it had findings ('' otherwise)."""
+    last = messages[-1] if messages else {}
+    if last.get('role') == 'tool' and str(last.get('content') or '').startswith(FINDINGS):
+        return last['content']
+    return ''

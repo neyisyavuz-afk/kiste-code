@@ -1,0 +1,57 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install -e '.[dev,mcp,tui]'
+      - run: git config --global user.email ci@example.invalid && git config --global user.name ci
+      - run: python -m pytest -q
+  without-extras:
+    # MCP and TUI are optional extras: without them kch run/chat/... work and those tests skip.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e '.[dev]'
+      - run: git config --global user.email ci@example.invalid && git config --global user.name ci
+      - run: python -c "import importlib.util as u; assert not u.find_spec('prompt_toolkit') and not u.find_spec('mcp')"
+      - run: python -m pytest -q -rs
+      - run: python -m kch model list --config kch.example.toml --no-check
+  browser:
+    # Browser tools with the runner's preinstalled Google Chrome (no browser download).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e '.[dev,browser]'
+      - run: git config --global user.email ci@example.invalid && git config --global user.name ci
+      - run: which google-chrome && python -m kch config | grep '"_browser"'
+      - run: python -m pytest -q tests/test_browser.py -rs
+  install:
+    # kch as a tool: pipx and uv tool install the package with its entry point (no editable checkout).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pipx install '.[tui]' && kch --version && kch config --no-check --no-mcp > /dev/null
+      # One version: package metadata, `kch --version` and (on a tag) the tag name agree.
+      - run: |
+          meta="$(pipx runpip kiste-coding-harness show kiste-coding-harness | sed -n 's/^Version: //p')"
+          cli="$(kch --version)"
+          test "$cli" = "kch $meta" || { echo "Version: Paket $meta, CLI $cli"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then test "${GITHUB_REF_NAME}" = "v$meta" || { echo "Tag ${GITHUB_REF_NAME} != v$meta"; exit 1; }; fi
+      - run: python -m pip install uv && uv tool install --force --from . kiste-coding-harness && "$(uv tool dir --bin)/kch" --version

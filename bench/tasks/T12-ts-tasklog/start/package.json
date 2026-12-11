@@ -1,0 +1,14 @@
+{
+  "name": "tasklog",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Kommandozeilen-Tasklog für Zeitschätzungen und Tags",
+  "scripts": {
+    "start": "node --experimental-strip-types src/cli.ts",
+    "test": "node --experimental-strip-types --test"
+  },
+  "engines": {
+    "node": ">=22.6"
+  }
+}

@@ -1,0 +1,198 @@
+"""Background processes, web_fetch / web_search, redaction."""
+import json
+import os
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+import pytest
+
+from kch.config import Config
+from kch.notepad import Notepad
+from kch.procs import ProcessManager
+from kch.redact import redact
+from kch.sandbox import Shell, Workspace
+from kch.storage import OutputStore
+from kch.tools import RunFacts, ToolContext, ToolError, build_registry
+from kch.web import html_to_markdown, search_available
+
+
+@pytest.fixture
+def ctx(repo, tmp_path):
+    ws = Workspace(repo)
+    shell = Shell(ws, 'none')
+    return ToolContext(ws, shell, OutputStore(tmp_path / 'run'), Notepad(), RunFacts(), inline_chars=4000,
+                       cfg=Config(sandbox='none'), procs=ProcessManager(shell, tmp_path / 'run'))
+
+
+def run(ctx, name, search=False, **args):
+    tool, clean = build_registry(ctx.cfg, search=search).parse(name, json.dumps(args))
+    return tool.handler(ctx, clean)
+
+
+class Site:
+    PAGES = {
+        '/doc': ('text/html; charset=utf-8', '<html><head><title>Doku</title><script>var x=1</script></head><body>'
+                 '<nav><a href="/">Start</a> Menü</nav><main><h1>API</h1><p>Die Funktion <code>add</code> addiert '
+                 '<b>zwei</b> Zahlen. Siehe <a href="/more">mehr</a>.</p><ul><li>eins</li><li>zwei</li></ul>'
+                 '<pre class="language-python">print(1)\n  print(2)</pre>'
+                 '<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>'
+                 '<form><p>ungeschlossen<input name="q"></form><p>Nach dem Formular</p>'
+                 '<div hidden>versteckt</div><p>KEY: OPENAI_API_KEY=sk-abcdefghijklmnop1234</p></main>'
+                 '<footer>Impressum</footer></body></html>'),
+        '/api': ('application/json', '{"ok": true, "items": [1, 2]}'),
+        '/long': ('text/plain', '\n'.join(f'Zeile {i} ' + 'x' * 60 for i in range(400))),
+        '/search': ('application/json', json.dumps({'results': [{'title': 'Treffer A', 'url': 'http://a.example/', 'content': 'Text A'}]})),
+    }
+
+    def __init__(self):
+        pages = self.PAGES
+        self.hits = []
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                path = self.path.split('?')[0]
+                outer.hits.append(self.path)
+                if path not in pages:
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                ctype, body = pages[path]
+                data = body.encode()
+                self.send_response(200)
+                self.send_header('Content-Type', ctype)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        self.httpd = HTTPServer(('127.0.0.1', 0), H)
+        self.url = f'http://127.0.0.1:{self.httpd.server_port}'
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.httpd.shutdown()
+
+
+@pytest.fixture
+def site():
+    s = Site()
+    yield s
+    s.close()
+
+
+def test_web_fetch_html_to_markdown(ctx, site):
+    out = run(ctx, 'web_fetch', url=site.url + '/doc')
+    assert 'HTTP 200, HTML→Markdown' in out
+    assert '# API' in out and '`add`' in out and '**zwei**' in out and f'[mehr]({site.url}/more)' in out
+    assert '- eins' in out and '```python\nprint(1)\n  print(2)\n```' in out and '| A | B |' in out
+    assert 'Nach dem Formular' in out  # an unclosed tag inside a skipped form does not swallow the rest
+    assert 'Menü' not in out and 'Impressum' not in out and 'versteckt' not in out and 'var x' not in out
+    assert 'sk-abcdefghijklmnop1234' not in out and 'sk-a…[redacted]' in out
+    again = run(ctx, 'web_fetch', url=site.url + '/doc')
+    assert again.startswith('(aus dem Lauf-Cache') and site.hits.count('/doc') == 1
+
+
+def test_web_fetch_json_long_and_errors(ctx, site):
+    assert '"items": [\n    1,' in run(ctx, 'web_fetch', url=site.url + '/api')
+    out = run(ctx, 'web_fetch', url=site.url + '/long')
+    assert 'gespeichert' in out and "read_output(id='T1', offset=" in out and len(out) <= ctx.inline_chars
+    assert ctx.store.get('T1').count('\n') == 399
+    assert 'HTTP 404' in run(ctx, 'web_fetch', url=site.url + '/fehlt')
+    with pytest.raises(ToolError) as err:
+        run(ctx, 'web_fetch', url='file:///etc/passwd')
+    assert 'erlaubt: http://' in str(err.value)
+    ctx.cfg.sandbox_network = False
+    with pytest.raises(ToolError) as err:
+        run(ctx, 'web_fetch', url='https://example.com/')
+    assert 'Netzwerk ist abgeschaltet' in str(err.value)
+    assert 'HTTP 200' in run(ctx, 'web_fetch', url=site.url + '/api', refresh=True)  # local stays reachable
+
+
+def test_web_search_only_with_provider(ctx, site):
+    names = [t['function']['name'] for t in build_registry(Config()).schemas()]
+    assert 'web_search' not in names and 'web_fetch' in names
+    cfg = Config(search_provider='searxng', search_url=site.url)
+    assert search_available(cfg) == (True, 'searxng')
+    assert search_available(Config(search_provider='brave'))[0] is False
+    ctx.cfg = cfg
+    out = run(ctx, 'web_search', search=True, query='kch test')
+    assert '1. Treffer A' in out and 'http://a.example/' in out and any(h.startswith('/search?q=kch') for h in site.hits)
+    assert 'web_fetch' not in [t['function']['name'] for t in build_registry(Config(web=False)).schemas()]
+
+
+def test_html_to_markdown_ordered_list_and_title():
+    title, md = html_to_markdown('<title>T</title><ol><li>a</li><li>b</li></ol>')
+    assert title == 'T' and '1. a' in md and '2. b' in md
+
+
+def test_redact_patterns():
+    text = ('ghp_abcdefghijklmnopqrstuv Authorization: Bearer abcdefghijklmnopqrstuvwxyz123 '
+            'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123def4 -----BEGIN RSA PRIVATE KEY-----\nxyz\n-----END RSA PRIVATE KEY-----')
+    out = redact(text)
+    assert 'abcdefghijklmnopqrstuv' not in out and 'PRIVATE KEY-----\nxyz' not in out and 'eyJzdWIi' not in out
+    assert redact('normaler Text mit key=1') == 'normaler Text mit key=1'
+
+
+def test_proc_start_wait_logs_stop(ctx, repo):
+    script = repo / 'srv.py'
+    script.write_text('import time, sys\nprint("starte", flush=True)\ntime.sleep(0.5)\nprint("bereit auf 8000", flush=True)\n'
+                      'while True:\n    time.sleep(1)\n')
+    out = run(ctx, 'proc_start', command=f'{sys.executable} srv.py', wait_for='bereit', timeout_s=20)
+    assert out.startswith('P1 gestartet') and "Log enthält 'bereit'" in out and 'starte' in out
+    proc = ctx.procs.get('P1')
+    assert proc.popen.poll() is None
+    listing = run(ctx, 'proc_logs')
+    assert 'P1: läuft' in listing
+    logs = run(ctx, 'proc_logs', id='P1', offset=1)
+    assert 'Zeilen 1–2 von 2' in logs
+    stopped = run(ctx, 'proc_stop', id='P1')
+    assert 'beendet' in stopped and proc.popen.poll() is not None
+    with pytest.raises(ToolError) as err:
+        run(ctx, 'proc_logs', id='P7')
+    assert 'P1' in str(err.value)
+
+
+def test_proc_port_wait_and_stop_all_kills_group(ctx, repo):
+    out = run(ctx, 'proc_start', command=f'{sys.executable} -m http.server 0 --bind 127.0.0.1 & sleep 300',
+              wait_for='Serving', timeout_s=20)
+    assert 'P1 gestartet' in out
+    proc = ctx.procs.get('P1')
+    pgid = proc.popen.pid
+    stopped = ctx.procs.stop_all()
+    assert stopped and proc.popen.poll() is not None
+    time.sleep(0.2)
+    with pytest.raises(ProcessLookupError):
+        os.killpg(pgid, 0)  # the whole group (also the background child) is gone
+
+
+def test_proc_start_risky_needs_approval(ctx):
+    with pytest.raises(ToolError) as err:
+        run(ctx, 'proc_start', command='sudo python3 -m http.server')
+    assert 'Vordergrund' in str(err.value)  # 0.4.4: said before any question (no background use of sudo)
+    with pytest.raises(ToolError) as err:
+        run(ctx, 'proc_start', command='git reset --hard && python3 -m http.server')
+    assert 'Freigabe' in str(err.value)
+
+
+def test_html_whole_page_in_form_and_head_without_end_tag():
+    _, md = html_to_markdown('<body><form id="aspnet"><h1>Seite</h1><p>Inhalt</p></form></body>')
+    assert '# Seite' in md and 'Inhalt' in md
+    title, md = html_to_markdown('<html><head><title>T</title><body><p>Text nach head</p>')
+    assert title == 'T' and 'Text nach head' in md
+    _, md = html_to_markdown('<pre><code class="language-js">let x = 1</code></pre><aside>Hinweis</aside>'
+                             '<ul><li>a<ul><li>b</li></ul></li></ul>')
+    assert '```js\nlet x = 1' in md and 'Hinweis' in md and '\n  - b' in md
+
+
+def test_stop_kills_group_after_leader_exited(ctx):
+    out = run(ctx, 'proc_start', command=f'{sys.executable} -c "import time; time.sleep(300)" &', timeout_s=5)
+    proc = ctx.procs.get('P1')
+    proc.popen.wait(5)  # bash returns at once, the child keeps the group alive
+    assert ctx.procs.group_alive(proc) and 'Kindprozesse laufen noch' in proc.state()
+    assert ctx.procs.stop_all()
+    assert not ctx.procs.group_alive(proc)

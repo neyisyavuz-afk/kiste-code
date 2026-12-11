@@ -1,0 +1,40 @@
+ kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ ohne Sandbox                   ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+
+──── Neue Sitzung · Profil qwen38-uncensored · qwen3.8-27b-uncensored · Lauf JJJJMMTT-hhmmss… ────
+
+  · Modus: Plan
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+›
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ bereit                                                   ↑N ↓N  Denken xhigh   ⏸ Plan  (Shift-Tab)
+ /help Befehle · Shift-Tab Modus · Strg-O Denken · Strg-J Zeile · Strg-C Abbruch · Strg-D Ende

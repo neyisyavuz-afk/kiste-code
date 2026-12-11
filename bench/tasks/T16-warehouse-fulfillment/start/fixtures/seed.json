@@ -1,0 +1,16 @@
+{
+  "stock": [
+    {"sku": "SKU-HAM-1", "quantity": 25, "location": "HAM-A-01"},
+    {"sku": "SKU-HAM-2", "quantity": 12, "location": "HAM-A-02"},
+    {"sku": "SKU-BER-1", "quantity": 8, "location": "BER-B-01"}
+  ],
+  "shipments": [
+    {
+      "shipment_id": "SHP-DEMO-1",
+      "customer": "Meier GmbH",
+      "priority": 2,
+      "due_at": "2026-12-20T17:00:00+01:00",
+      "lines": [{"sku": "SKU-HAM-1", "quantity": 4}]
+    }
+  ]
+}

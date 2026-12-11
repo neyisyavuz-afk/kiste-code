@@ -1,0 +1,4 @@
+{"event_id": "evt-1001", "shipment_id": "SHP-2026-0001", "type": "registered", "timestamp": "2026-12-01T08:00:00Z", "hub": "HAM", "note": "Sendung angekündigt"}
+{"event_id": "evt-1002", "shipment_id": "SHP-2026-0001", "type": "picked_up", "timestamp": "2026-12-02T07:40:00Z", "hub": "HAM", "note": "Abholung erfolgt"}
+{"event_id": "evt-1003", "shipment_id": "SHP-2026-0001", "type": "departed", "timestamp": "2026-12-02T18:15:00Z", "hub": "HAM"}
+{"event_id": "evt-1004", "shipment_id": "SHP-2026-0001", "type": "arrived", "timestamp": "2026-12-03T05:20:00Z", "hub": "BER"}

@@ -1,0 +1,14 @@
+[
+  {
+    "email": " Ada@Example.COM ",
+    "phone": "+49 (30) 1234567",
+    "date": "2026-11-03",
+    "name": "Ada   Lovelace"
+  },
+  {
+    "email": "grace@example.org",
+    "phone": "0049-30-12345678",
+    "date": "04.11.2026",
+    "name": "Grace Hopper"
+  }
+]

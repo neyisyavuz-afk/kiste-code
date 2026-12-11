@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kiste-coding-harness"
+dynamic = ["version"]  # one source: kch.__version__ (package, CLI and trace)
+description = "Coding agent harness for small local models (20-40B dense or small-active MoE) on any OpenAI-compatible endpoint; a lean Hermes-Agent fork"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = []
+authors = [{ name = "neyisyavuz-afk" }]
+keywords = ["coding-agent", "llm", "local-llm", "vllm", "llama.cpp", "agent-harness", "hermes-agent"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development",
+]
+
+[project.urls]
+Homepage = "https://github.com/neyisyavuz-afk/kiste-coding-harness"
+Repository = "https://github.com/neyisyavuz-afk/kiste-coding-harness"
+Issues = "https://github.com/neyisyavuz-afk/kiste-coding-harness/issues"
+Changelog = "https://github.com/neyisyavuz-afk/kiste-coding-harness/blob/main/CHANGELOG.md"
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "pyte>=0.8"]  # pyte: terminal emulator for the TUI snapshot tests
+# Browser tools: Playwright for Python; uses an installed Chromium/Chrome, never downloads one itself.
+browser = ["playwright>=1.64"]
+# MCP client: the official MCP Python SDK (the same one Hermes-Agent uses); PyYAML only for mcp_hermes.
+mcp = ["mcp>=2.3,<3", "pyyaml>=6"]
+# Full-screen TUI (`kch` on a terminal): prompt_toolkit, the library of Hermes-Agent's interactive CLI.
+tui = ["prompt_toolkit>=3.0.43,<4"]
+
+[project.scripts]
+kch = "kch.cli:main"
+
+[tool.setuptools]
+packages = ["kch", "kch.tui"]
+
+[tool.setuptools.dynamic]
+version = {attr = "kch.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

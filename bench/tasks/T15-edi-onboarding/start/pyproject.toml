@@ -1,0 +1,10 @@
+[project]
+name = "edix"
+version = "0.3.0"
+description = "EDI-Import für Nordlicht Logistik"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

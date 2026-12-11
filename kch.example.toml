@@ -1,0 +1,122 @@
+# KIste Coding Harness – example configuration with recommended everyday values.
+# Location: ~/.config/kch/config.toml (all projects) or --config / KCH_CONFIG.
+# Per project additionally <repo>/.kch.toml (it can only restrict: no api_key, approval, allow_commands, base_url,
+# sandbox, models, reasoning_effort, extra_body, ...).
+[kch]
+# Model profile for new sessions (profiles below; choose with kch --profile NAME, KCH_PROFILE, kch model use NAME, /model).
+default_model = "qwen38-vllm"
+# Values without a profile (shown as "standard" in the picker); a profile overrides them.
+base_url = "http://127.0.0.1:8000/v1"   # your server's port
+model = "local-model"           # the model id your server reports at /v1/models
+context_window = 65536          # what the server really serves (--max-model-len / -c); every budget derives from it
+# stream = "auto"               # token streaming: auto = on in the TUI, off headless (run/chat) | on | off
+# Sampling defaults are 1.0 / 0.95 / 20; set the values of your model card (here or per profile).
+temperature = 1.0
+top_p = 0.95
+top_k = 20
+# max_reply_tokens = 0          # 0 = derived: context_window // 7
+# keep_recent_tokens = 20000    # recent tail kept on compaction (at 150k; scaled with the window)
+# inline_result_chars = 12000   # larger single results -> stored + preview
+# test_command = ".venv/bin/python -m pytest -q"   # empty = detected (project interpreter: .venv, venv, Poetry ...)
+# extra_body = { chat_template_kwargs = { enable_thinking = true } }
+# Reasoning effort (a human setting; --effort, /effort from the next task on): off | low | medium | high | xhigh.
+# Sent as chat_template_kwargs.reasoning_effort only to provider = "vllm" (or a Qwen model without a provider);
+# other providers only with reasoning_effort_via in the profile. kch never changes it on its own.
+reasoning_effort = "xhigh"
+
+# Reasoning replay: auto = sent back in the field the server used (reasoning_content or reasoning).
+# Fixed: "reasoning_content" | "reasoning" | "both".
+reasoning_field = "auto"
+
+# Shell and approvals
+sandbox = "auto"                # auto | bwrap | none
+sandbox_network = true          # false: no outside network; shell, servers, browser and web_fetch share a local network
+# shell_timeout_s = 0           # 0 = no time limit: a command runs until it ends (the model may set timeout_s)
+# shell_progress_s = 60         # "running for N min ..." for long commands; 0 = off
+# sandbox_hide = ["~/.hermes", "~/.config/kch", "~/.ssh"]   # hidden inside the sandbox (default without ~/.ssh)
+# sandbox_writable: default = toolchain folders (~/.cache, ~/.local, ~/.npm, ~/.cargo, ~/go, ...)
+# grants = ["commit"]           # permissions for every session: sudo, commit, push, force-push, discard, history, outside:/path, all
+approval = "ask"                # ask: normal work without questions, only real risks ask (j/a/N) | yes | deny
+# allow_commands = ['^git commit -m ', '^git checkout -b ']   # allowed without asking (regex)
+# deny_commands = ['\bgit\s+push\b.*--force']   # always refused, even with a grant or approval=yes
+write_guard = true              # write_file over an unread file: hint + old content stored (no refusal)
+loop_hint_after = 2             # hint after 2 identical failed calls
+
+# Project instructions (.kch.md, AGENTS.md, CLAUDE.md, .cursorrules) and ~/.config/kch/instructions.md
+instructions = true
+# instructions_max_chars = 0    # 0 = 6 % of the window
+
+# Browser (extra [browser]; uses an installed Chromium/Chrome)
+browser = "auto"                # auto | on | off
+# browser_executable = "/usr/bin/google-chrome"
+browser_headless = true
+browser_timeout_s = 30
+vision = false                  # true only if the served model understands images
+
+# Web
+web = true                      # web_fetch
+# search_provider = "searxng"   # searxng | brave | tavily – without a provider there is no web_search
+# search_url = "http://127.0.0.1:8888"
+# search_api_key: only via KCH_SEARCH_API_KEY (or BRAVE_SEARCH_API_KEY / TAVILY_API_KEY), never in repository files
+redact_secrets = true
+
+# MCP servers (extra [mcp]; see docs/mcp.md). Loaded once at start; schema cost: kch mcp test
+# [kch.mcp_servers.time]
+# thv = "time"                  # run by ToolHive (kch mcp add-from-thv time)
+# [kch.mcp_servers.sqlite]
+# command = "uvx"
+# args = ["mcp-server-sqlite", "--db-path", "data.db"]
+# tools = { include = ["read_query", "list_tables", "describe_table"] }
+
+# ---- Model profiles ------------------------------------------------------------------------------
+# Per profile: base_url, model (the server's model id), context_window (all budgets derive from it). Keys never
+# literally: api_key = "${VAR}" or api_key_env = "VAR". start/stop/switch are hints; kch runs them only after confirmation.
+# Status: kch model (reachable, model id, server context, loaded checkpoint).
+
+# Example 1 – reference setup: a 27B reasoning model (Qwen 3.8 27B, 4-bit) on vLLM with 150k context on one
+# 24 GB GPU, one sequence. vLLM flags: --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder
+# checkpoint_match: kch reads the loaded checkpoint (/v1/models -> root) and blocks the profile if it does not match;
+# useful when several checkpoints are served under the same model id on the same port.
+[models.qwen38-vllm]
+label = "Qwen 3.8 27B on vLLM (150k)"
+provider = "vllm"
+base_url = "http://127.0.0.1:8000/v1"
+model = "qwen3.8-27b"           # --served-model-name
+context_window = 150000         # --max-model-len
+reasoning_field = "auto"
+api_key = "${KCH_API_KEY}"      # empty if your local server needs no key
+checkpoint_match = "*Qwen3.8-27B*"   # glob on the checkpoint name reported by the server (optional)
+# service = "vllm"              # systemd unit; named on errors
+# log = "/path/to/vllm.log"     # named on a 5xx of the server (e.g. CUDA out of memory)
+# checkpoint_file = "/path/to/file-with-the-active-model-path"   # only if the server reports no root
+
+# Example 2 – a small MoE model (few active parameters) on llama.cpp's llama-server with a 64k window.
+# Start e.g.: llama-server -m model.gguf --jinja -c 65536 -np 1 --port 8080   (--jinja enables tool calls)
+[models.moe-llamacpp]
+label = "Small MoE on llama-server (64k)"
+provider = "openai"
+base_url = "http://127.0.0.1:8080/v1"
+model = "local-moe"             # whatever llama-server reports at /v1/models (or its --alias)
+context_window = 65536          # = -c of llama-server with one slot
+# Use the sampling values of the model card, e.g.:
+# temperature = 0.7
+# If the model's chat template knows reasoning_effort, llama-server passes chat_template_kwargs through:
+# reasoning_effort_via = "chat_template_kwargs"
+reasoning_effort_via = "none"
+# start = "cd ~/models && ./start-moe.sh"   # run only after confirmation (TUI dialog / kch model start)
+# start_timeout_s = 900         # how long the TUI waits for the server to become ready
+
+# Example 3 – any OpenAI-compatible endpoint (SGLang, another vLLM, a remote provider).
+[models.openai-compatible]
+label = "OpenAI-compatible endpoint"
+provider = "openai"
+base_url = "https://api.example.invalid/v1"
+model = "model-id"
+context_window = 128000
+api_key_env = "OPENAI_API_KEY"
+# headers = { X-Org = "${MY_ORG}" }
+# Reasoning effort for providers without chat_template_kwargs: top-level reasoning_effort, xhigh sent as "high"
+reasoning_effort_via = "reasoning_effort"     # chat_template_kwargs | reasoning_effort | reasoning | none
+reasoning_effort_map = { xhigh = "high" }
+# extra_body = { }
+# request_timeout_s = 600

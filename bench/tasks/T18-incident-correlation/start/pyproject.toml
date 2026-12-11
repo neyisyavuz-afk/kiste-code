@@ -1,0 +1,9 @@
+[project]
+name = "incidentlens"
+version = "0.1.0"
+description = "Incident correlation for Nordlicht Logistik"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
