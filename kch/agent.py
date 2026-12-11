@@ -72,7 +72,9 @@ COLLECT_TIMEOUT_S = 120  # kch's own count at the start (pytest --collect-only),
 
 def _by_human(refusal: str) -> bool:
     """A refusal the human gave (answered no to a question), not one of kch's permission checks."""
-    return 'Refused: the human did NOT agree' in refusal
+    # The second form is the German text of sessions stored before the translation.
+    return ('Refused: the human did NOT agree' in refusal
+            or 'Abgelehnt: Der Mensch hat NICHT zugestimmt' in refusal)
 
 IMAGE_REF = 'kch-file:'  # session.json keeps the image's path, not its bytes (L5); resume reads the file again
 
@@ -356,7 +358,7 @@ class Agent:
             self.ctx.turn_room = max(budget, 0)
             if truncated:
                 text = prompt.TRUNCATED_CALL.format(tokens=self.last_budget)
-                error = 'abgeschnitten'
+                error = 'truncated'
             elif after_finish:
                 text = prompt.AFTER_FINISH
             elif only and call.name != only:
