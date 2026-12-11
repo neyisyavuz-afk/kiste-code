@@ -1,11 +1,11 @@
 """General levers from the bench analysis, part of the final check and tool feedback – K8 duplicate test
 names (AST) and the edit hint of a whole-file rewrite. No rule of a bench task (transactions, parsers, module
 sizes) is in the harness. (K9, the test hint and the plan hint of 0.3 are replaced by the test facts.)"""
-from kch.agent import Agent
-from kch.facts import count_tests
-from kch.finalcheck import duplicate_tests
-from kch.model import ScriptedModel
-from kch.tools import rewrite_hint
+from kiste_code.agent import Agent
+from kiste_code.facts import count_tests
+from kiste_code.finalcheck import duplicate_tests
+from kiste_code.model import ScriptedModel
+from kiste_code.tools import rewrite_hint
 
 from conftest import call, step
 

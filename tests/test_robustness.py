@@ -5,9 +5,9 @@ qwen3_coder tool-call parsing, vLLM's request validation and length limits). No 
 """
 import json
 
-from kch.agent import Agent
-from kch.config import Config
-from kch.model import OpenAIChatModel, ScriptedModel
+from kiste_code.agent import Agent
+from kiste_code.config import Config
+from kiste_code.model import OpenAIChatModel, ScriptedModel
 
 from conftest import PYTEST, call, step, TEST_MODEL
 from fake_qwen import FakeQwen, Raw, xml_call
@@ -125,7 +125,7 @@ def test_endless_truncated_reasoning_stops_visibly(repo, tmp_path):
 
 def test_served_window_smaller_than_configured_recovers(repo, tmp_path):
     """context_window=150000 but the server runs a short context: the first request is refused
-    (prompt + max_tokens too large). kch takes the served window from the error and goes on."""
+    (prompt + max_tokens too large). kcode takes the served window from the error and goes on."""
     server, agent, result = run_fake(tmp_path, repo, lambda body, i: FINISH, window=24000)
     assert result.status == 'abgeschlossen', result.report
     assert server.requests[-1]['max_tokens'] <= 24000 // 7
@@ -189,15 +189,15 @@ def test_realistic_qwen_session_end_to_end(repo, tmp_path):
 
 
 def test_notes_turn_cut_at_reply_limit_does_not_overwrite_notepad(repo, tmp_path):
-    from kch.model import Reply
-    from kch.prompt import NOTES_TURN
+    from kiste_code.model import Reply
+    from kiste_code.prompt import NOTES_TURN
     from conftest import estimate, last_user
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), context_window=12000, inline_result_chars=4000,
                  keep_recent_tool_results=2)
 
     def script(messages, tools, i):
         if last_user(messages).startswith(NOTES_TURN):
-            from kch.model import ToolCall
+            from kiste_code.model import ToolCall
             return Reply(tool_calls=[ToolCall('cut1', 'notes_write', '{"state": {"ziel": "HALF"}}')], finish_reason='length')
         if i == 0:
             return step(call('notes_write', state={'ziel': 'Complete goal'}))

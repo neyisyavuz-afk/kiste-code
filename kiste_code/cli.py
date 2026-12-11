@@ -1,4 +1,4 @@
-"""Command line: ``kch`` (TUI on a terminal), ``kch run``, ``chat``, ``resume``, ``undo``, ``config``,
+"""Command line: ``kcode`` (TUI on a terminal), ``kcode run``, ``chat``, ``resume``, ``undo``, ``config``,
 ``mcp`` and ``model``."""
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from . import __version__, prompt
 from .agent import Agent, RunResult
 from .browser import browser_available
 from .checkpoints import Checkpoints
-from .config import config_sources, endpoint_problem, global_config_path, load_config
+from .config import config_section, config_sources, endpoint_problem, global_config_path, load_config
 from .instructions import project_instructions
 from .mcp import NAME, MCPHub, check_servers, specs_from_config, thv_available, thv_entry, thv_list
 from .model import OpenAIChatModel
@@ -24,7 +24,7 @@ from .web import search_available
 CHAT_HELP = """Commands:
   <text>        follow-up task in the same session (a line ending in \\ continues on the next line)
   @file         task from a file (@path in the text attaches that file)
-  /commit /pr /review /init and your own commands from .kch/commands/*.md, ~/.config/kch/commands/*.md
+  /commit /pr /review /init and your own commands from .kcode/commands/*.md, ~/.config/kcode/commands/*.md
   /diff         diff of the working tree (--stat; without Git: against the shadow copy)
   /undo         take back the last task's file changes (shadow copy, no git stash)
   /notes        the model's notepad
@@ -42,8 +42,8 @@ CHAT_COMMANDS = ('/exit', '/quit', '/q', '/help', '/diff', '/notes', '/report', 
 def _common(p: argparse.ArgumentParser, with_repo: bool = True) -> None:
     if with_repo:
         p.add_argument('--repo', default='.', help='project folder, with or without Git (default: the current directory)')
-    p.add_argument('--config', help='TOML configuration (else KCH_CONFIG; plus ~/.config/kch/config.toml, <repo>/.kch.toml)')
-    p.add_argument('--profile', help='model profile ([models.<name>]; else KCH_PROFILE, the remembered profile, default_model)')
+    p.add_argument('--config', help='TOML configuration (else KCODE_CONFIG; plus ~/.config/kcode/config.toml, <repo>/.kcode.toml)')
+    p.add_argument('--profile', help='model profile ([models.<name>]; else KCODE_PROFILE, the remembered profile, default_model)')
     p.add_argument('--base-url')
     p.add_argument('--model', help='model id – or the name of a model profile')
     p.add_argument('--context-window', type=int)
@@ -69,9 +69,9 @@ def _common(p: argparse.ArgumentParser, with_repo: bool = True) -> None:
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog='kch', description='KIste Coding Harness – coding agent for small local models')
+    p = argparse.ArgumentParser(prog='kcode', description='Kiste Code – coding agent for small local models')
     sub = p.add_subparsers(dest='command', required=True)
-    p.add_argument('--version', '-V', action='version', version=f'kch {__version__}')
+    p.add_argument('--version', '-V', action='version', version=f'kcode {__version__}')
     run = sub.add_parser('run', help='work on a task in a project')
     run.add_argument('task', help='task (text, @file with the task, or /command such as /review)')
     run.add_argument('--json', action='store_true',
@@ -90,14 +90,14 @@ def _parser() -> argparse.ArgumentParser:
     res.add_argument('run', help='run directory, its name or "last"')
     res.add_argument('task', nargs='?', help='follow-up task; without: continue interactively')
     res.add_argument('--fork', action='store_true', help='branch as a new session (copy; the old one stays unchanged)')
-    res.add_argument('--json', action='store_true', help='as with kch run (only with a follow-up task)')
+    res.add_argument('--json', action='store_true', help='as with kcode run (only with a follow-up task)')
     _common(res, with_repo=False)
-    tui = sub.add_parser('tui', help='full-screen interface (default for "kch" on a terminal; needs the [tui] extra)')
+    tui = sub.add_parser('tui', help='full-screen interface (default for "kcode" on a terminal; needs the [tui] extra)')
     _common(tui)
     tui.add_argument('--resume', metavar='RUN', help='continue a stored session in the TUI')
     for name in ('model', 'models'):
         mod = sub.add_parser(name, help='model profiles: list (default), check, use, start' if name == 'model'
-                             else 'model profiles with status (= kch model list)')
+                             else 'model profiles with status (= kcode model list)')
         mod.add_argument('action', nargs='?', default='list', choices=['list', 'check', 'use', 'start', 'stop', 'switch'])
         mod.add_argument('name', nargs='?', help='profile (check/use/start/stop/switch)')
         mod.add_argument('--config')
@@ -114,9 +114,9 @@ def _parser() -> argparse.ArgumentParser:
     mcp = sub.add_parser('mcp', help='MCP servers: list, add-from-thv, test')
     mcp_sub = mcp.add_subparsers(dest='mcp_command', required=True)
     m_list = mcp_sub.add_parser('list', help='show configured servers and running ToolHive servers')
-    m_add = mcp_sub.add_parser('add-from-thv', help='add a running ToolHive server to ~/.config/kch/config.toml')
+    m_add = mcp_sub.add_parser('add-from-thv', help='add a running ToolHive server to ~/.config/kcode/config.toml')
     m_add.add_argument('workload', help='name from "thv list"')
-    m_add.add_argument('--name', help='server name in kch (default: the workload name)')
+    m_add.add_argument('--name', help='server name in kcode (default: the workload name)')
     m_add.add_argument('--include', help='only these tools, comma-separated (globs allowed)')
     m_gh = mcp_sub.add_parser('add-github', help='add the official GitHub MCP server (read-only, small tool list)')
     m_gh.add_argument('--via', choices=['auto', 'binary', 'docker', 'thv', 'http'], default='auto',
@@ -163,7 +163,7 @@ def _task_text(task: str, repo: Optional[Path] = None) -> str:
 
 def _task_and_grants(task: str, repo: Optional[Path] = None) -> tuple[str, Optional[str]]:
     """The task – a file (only ``@file``), a slash command template (``/review …``) or the text itself
-    (``@path`` inside a text attaches that file, see kch/mentions.py) – and the text that counts for
+    (``@path`` inside a text attaches that file, see kcode/mentions.py) – and the text that counts for
     permissions (None = the task itself; a project template: only the typed arguments)."""
     if task.startswith('@') and len(task.split()) == 1:
         return Path(task[1:]).expanduser().read_text(encoding='utf-8'), None
@@ -238,7 +238,7 @@ def show_config(args) -> int:
     gh_ok, gh_note = github_available(cfg, repo, git(Workspace(repo), 'rev-parse', '--is-inside-work-tree').returncode != 0)
     data['_github'] = ('available: ' if gh_ok else 'hidden: ') + gh_note
     data['_permissions'] = Permissions.from_config(cfg, repo).describe()
-    data['_instructions'] = used or 'none (.kch.md, AGENTS.md, CLAUDE.md, .cursorrules, ~/.config/kch/instructions.md)'
+    data['_instructions'] = used or 'none (.kcode.md, AGENTS.md, CLAUDE.md, .cursorrules, ~/.config/kcode/instructions.md)'
     notes: list = []
     specs = [s for s in specs_from_config(cfg, notes) if s.enabled]
     if specs and not getattr(args, 'no_mcp', False):
@@ -262,7 +262,7 @@ def _mcp_config(args):
 
 
 def mcp_command(args, out=None) -> int:
-    """kch mcp list | add-from-thv | test."""
+    """kcode mcp list | add-from-thv | test."""
     out = out or sys.stdout
     if args.mcp_command == 'add-from-thv':
         workload = next((w for w in thv_list(all_=True) if w.get('name') == args.workload), None)
@@ -281,12 +281,13 @@ def mcp_command(args, out=None) -> int:
         text = path.read_text(encoding='utf-8') if path.is_file() else ''
         import tomllib
         data = tomllib.loads(text) if text else {}
-        nested = 'kch' in data or not text
-        table = data.get('kch', {}) if nested else data
+        sec = config_section(data)
+        nested = sec in data or not text
+        table = data.get(sec, {}) if nested else data
         if name in (table.get('mcp_servers') or {}):
             print(f'error: mcp_servers.{name} already exists in {path}; choose another --name.', file=sys.stderr)
             return 2
-        lines = [f'[{"kch." if nested else ""}mcp_servers.{name}]', f'thv = {json.dumps(entry["thv"])}']
+        lines = [f'[{sec + "." if nested else ""}mcp_servers.{name}]', f'thv = {json.dumps(entry["thv"])}']
         if 'transport' in entry:
             lines.append(f'transport = {json.dumps(entry["transport"])}')
         if 'tools' in entry:
@@ -294,16 +295,16 @@ def mcp_command(args, out=None) -> int:
         new = text + ('' if not text or text.endswith('\n') else '\n') + ('\n' if text else '') + '\n'.join(lines) + '\n'
         try:
             parsed = tomllib.loads(new)  # checked before anything is written
-            check_servers((parsed.get('kch', parsed) if nested else parsed).get('mcp_servers') or {}, str(path))
+            check_servers((parsed.get(sec, parsed) if nested else parsed).get('mcp_servers') or {}, str(path))
         except (ValueError, tomllib.TOMLDecodeError) as err:
             print(f'error: the entry does not fit into {path} ({err}); nothing written. Please add it by hand:\n'
                   + '\n'.join(lines), file=sys.stderr)
             return 2
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + '.kch-tmp')
+        tmp = path.with_name(path.name + '.kcode-tmp')
         tmp.write_text(new, encoding='utf-8')
         tmp.replace(path)
-        print(f'added to {path}: mcp_servers.{name} (ToolHive {args.workload}). Check: kch mcp test {name}', file=out)
+        print(f'added to {path}: mcp_servers.{name} (ToolHive {args.workload}). Check: kcode mcp test {name}', file=out)
         return 0
     if args.mcp_command == 'add-github':
         return _add_github(args, out)
@@ -328,7 +329,7 @@ def mcp_command(args, out=None) -> int:
             running = [w for w in thv_list() if w.get('name') not in known]
             print('ToolHive (running, not configured):' + ('' if running else ' none'), file=out)
             for w in running:
-                print(f'  {w.get("name")}: {w.get("url")} – kch mcp add-from-thv {w.get("name")}', file=out)
+                print(f'  {w.get("name")}: {w.get("url")} – kcode mcp add-from-thv {w.get("name")}', file=out)
         else:
             print('ToolHive: thv not installed', file=out)
         return 0
@@ -337,7 +338,7 @@ def mcp_command(args, out=None) -> int:
         print(f'error: no (enabled) MCP server {args.server or ""} configured.', file=sys.stderr)
         return 2
     import tempfile
-    log = Path(tempfile.gettempdir()) / f'kch-mcp-test-{os.getpid()}.log'
+    log = Path(tempfile.gettempdir()) / f'kcode-mcp-test-{os.getpid()}.log'
     hub = MCPHub(chosen, log_path=log, notes=notes, cwd=repo).start()
     try:
         for note in hub.notes:
@@ -349,7 +350,7 @@ def mcp_command(args, out=None) -> int:
             print(f'Server output: {log}', file=out)
         if args.call:
             if len(chosen) > 1:
-                print('error: --call needs a server (kch mcp test <server> --call …).', file=sys.stderr)
+                print('error: --call needs a server (kcode mcp test <server> --call …).', file=sys.stderr)
                 return 2
             server = chosen[0].name
             if not any(t.server == server and t.name == args.call for t in hub.tools):
@@ -373,7 +374,7 @@ GITHUB_MCP_TOOLS = ['get_issue', 'list_issues', 'search_issues', 'get_pull_reque
 
 
 def _add_github(args, out) -> int:
-    """kch mcp add-github: the official github-mcp-server as an entry of the user's config (token only as
+    """kcode mcp add-github: the official github-mcp-server as an entry of the user's config (token only as
     ${GITHUB_PERSONAL_ACCESS_TOKEN} from the environment, read-only unless --write)."""
     import shutil
     import tomllib
@@ -387,7 +388,7 @@ def _add_github(args, out) -> int:
     if not NAME.match(name):
         print(f'error: server name {name!r}: letters, digits, _ and - are allowed.', file=sys.stderr)
         return 2
-    lines = [f'[kch.mcp_servers.{name}]']
+    lines = [f'[kcode.mcp_servers.{name}]']
     if via == 'binary':
         lines += ['command = "github-mcp-server"', f'args = {json.dumps(["stdio", *ro])}',
                   f'env = {{ GITHUB_PERSONAL_ACCESS_TOKEN = "{token}" }}']
@@ -405,25 +406,28 @@ def _add_github(args, out) -> int:
     path = Path(args.config).expanduser() if args.config else global_config_path()
     text = path.read_text(encoding='utf-8') if path.is_file() else ''
     data = tomllib.loads(text) if text else {}
-    if name in ((data.get('kch') or data).get('mcp_servers') or {}):
+    sec = config_section(data)
+    if name in ((data.get(sec) or data).get('mcp_servers') or {}):
         print(f'error: mcp_servers.{name} already exists in {path}; choose another --name.', file=sys.stderr)
         return 2
-    if text and 'kch' not in data:
+    if text and sec not in data:
         lines[0] = f'[mcp_servers.{name}]'
+    elif sec != 'kcode':
+        lines[0] = lines[0].replace('[kcode.', f'[{sec}.', 1)
     new = text + ('' if not text or text.endswith('\n') else '\n') + ('\n' if text else '') + '\n'.join(lines) + '\n'
     parsed = tomllib.loads(new)
-    check_servers((parsed.get('kch') or parsed).get('mcp_servers') or {}, str(path))
+    check_servers((parsed.get(sec) or parsed).get('mcp_servers') or {}, str(path))
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + '.kch-tmp')
+    tmp = path.with_name(path.name + '.kcode-tmp')
     tmp.write_text(new, encoding='utf-8')
     tmp.replace(path)
     print(f'added to {path}: mcp_servers.{name} ({via}{", read-only" if not args.write else ""}). Token only from the '
-          f'environment: export GITHUB_PERSONAL_ACCESS_TOKEN=… (never into the file). Check: kch mcp test {name}', file=out)
+          f'environment: export GITHUB_PERSONAL_ACCESS_TOKEN=… (never into the file). Check: kcode mcp test {name}', file=out)
     return 0
 
 
 def model_command(args, out=None, ask=None) -> int:
-    """kch model list | check NAME | use NAME | start/stop/switch NAME."""
+    """kcode model list | check NAME | use NAME | start/stop/switch NAME."""
     from . import models as mp
     out = out or sys.stdout
     repo = Path(args.repo).resolve()
@@ -433,7 +437,7 @@ def model_command(args, out=None, ask=None) -> int:
     plist = mp.profiles(cfg.models, load_config(args.config, {**over, 'profile': mp.STANDARD},
                                                  repo=repo if in_repo else None))
     if args.action != 'list' and not args.name:
-        print(f'error: kch model {args.action} needs a profile name ({", ".join(p.name for p in plist)}).',
+        print(f'error: kcode model {args.action} needs a profile name ({", ".join(p.name for p in plist)}).',
               file=sys.stderr)
         return 2
     if args.action == 'list':
@@ -444,7 +448,7 @@ def model_command(args, out=None, ask=None) -> int:
             print(f'{mark} {prof.name:<22} {prof.model}  ctx {mp.k(prof.context_window)}  {prof.base_url}{state}', file=out)
             if prof.label and prof.label != prof.name:
                 print(f'    {prof.label}' + (f' · {prof.note}' if prof.note else ''), file=out)
-        print(f'Active: {active} (* ; choose: kch model use NAME, --profile NAME, KCH_PROFILE, /model in the TUI)',
+        print(f'Active: {active} (* ; choose: kcode model use NAME, --profile NAME, KCODE_PROFILE, /model in the TUI)',
               file=out)
         return 0
     prof = mp.find(plist, args.name)
@@ -481,7 +485,7 @@ def model_command(args, out=None, ask=None) -> int:
             print('Nothing was run (without a terminal: --yes).', file=sys.stderr)
             return 1
     log = mp.run_service_command(command, cfg.runs_dir().parent / 'dienste')
-    print(f'Started (runs in the background, log: {log}). Status: kch model check {prof.name}', file=out)
+    print(f'Started (runs in the background, log: {log}). Status: kcode model check {prof.name}', file=out)
     return 0
 
 
@@ -497,7 +501,7 @@ def _exit_code(result: Optional[RunResult]) -> int:
     return {'abgeschlossen': 0, 'abgeschlossen_mit_offenen_punkten': 1}.get(result.status, 3)  # internal status values
 
 
-def _read_input(prompt_text: str = 'kch> ') -> Optional[str]:
+def _read_input(prompt_text: str = 'kcode> ') -> Optional[str]:
     try:
         import readline  # noqa: F401  (history and line editing)
     except ImportError:
@@ -520,7 +524,7 @@ def _read_input(prompt_text: str = 'kch> ') -> Optional[str]:
 
 def chat_loop(agent: Agent, first: Optional[str], out=sys.stdout, reader=_read_input) -> Optional[RunResult]:
     last: Optional[RunResult] = None
-    print(f'kch chat – {agent.ws.repo} – run {agent.run_dir.name}. /help for commands.', file=out)
+    print(f'kcode chat – {agent.ws.repo} – run {agent.run_dir.name}. /help for commands.', file=out)
     text = first
     try:
         while True:
@@ -632,7 +636,7 @@ def _ask_terminal(question: str) -> bool:
 
 
 def undo_run(args, confirm=None, confirm_conflicts=None) -> int:
-    """``kch undo``: takes back what the last task of a stored run wrote, hunk by hunk. Changes of
+    """``kcode undo``: takes back what the last task of a stored run wrote, hunk by hunk. Changes of
     others to the same files (a human edit during or after the run) stay; a stretch where both
     overlap is asked about separately (with --yes: the later version stays and is named). The
     current state is saved first, so nothing is lost."""
@@ -674,15 +678,15 @@ def undo_run(args, confirm=None, confirm_conflicts=None) -> int:
         if others:
             print('  stays (not written by the run): ' + ', '.join(others))
         print('Only the run\'s own hunks go back; changes of others in these files stay. Where a hunk overlaps '
-              'a later change, kch asks one by one (with --yes: the later change stays).')
+              'a later change, kcode asks one by one (with --yes: the later change stays).')
     # One confirmation: without an overlap one question for all of the above; with overlaps only one
     # question per overlapping stretch (everything else of the run goes back without asking).
     overlaps = cp.overlaps(journal) if journal is not None and not args.yes else []
     if overlaps:
         if confirm_conflicts is None and not sys.stdin.isatty():
             print('Nothing changed: overlap with a later change in ' + ', '.join(overlaps)
-                  + '. That question needs a terminal: run kch undo in a terminal (asks per hunk) '
-                  'or kch undo --yes (these hunks keep the later state, everything else goes back).',
+                  + '. That question needs a terminal: run kcode undo in a terminal (asks per hunk) '
+                  'or kcode undo --yes (these hunks keep the later state, everything else goes back).',
                   file=sys.stderr)
             return 1
         print('Everything above goes back without a further question; only each overlap with a later change is '
@@ -692,7 +696,7 @@ def undo_run(args, confirm=None, confirm_conflicts=None) -> int:
         if not ask():
             print('Nothing changed (without a terminal: --yes).', file=sys.stderr)
             return 1
-    safety = cp.snapshot(f'before kch undo of {label}')
+    safety = cp.snapshot(f'before kcode undo of {label}')
 
     def ask_overlap(rel: str, text: str) -> bool:
         print('Overlap with a later change (not from the run):\n' + text)
@@ -703,8 +707,8 @@ def undo_run(args, confirm=None, confirm_conflicts=None) -> int:
         # --yes takes back the run's own hunks; an overlapping stretch then keeps the later version.
         outcome = undo_entry(cp, entry, None if args.yes else (confirm_conflicts or ask_overlap))
     except (KeyboardInterrupt, EOFError):
-        print(f'\nAborted: take back incomplete. State before kch undo stored (shadow Git {cp.git_dir}, '
-              f'commit {safety[:12]}); running kch undo again takes back the rest.', file=sys.stderr)
+        print(f'\nAborted: take back incomplete. State before kcode undo stored (shadow Git {cp.git_dir}, '
+              f'commit {safety[:12]}); running kcode undo again takes back the rest.', file=sys.stderr)
         return 130
     if outcome.kept:
         print('Kept (overlap, state of the later change; check by hand): ' + ', '.join(outcome.kept))
@@ -719,7 +723,7 @@ def undo_run(args, confirm=None, confirm_conflicts=None) -> int:
     print(f'Taken back: {", ".join(outcome.lines()) or "nothing"}')
     print(f'The state before the undo is stored (shadow Git {cp.git_dir}, commit {safety[:12]}).')
     if not outcome.ok:
-        print('Not everything was taken back (see ERROR); the entry stays, and another kch undo tries the rest.',
+        print('Not everything was taken back (see ERROR); the entry stays, and another kcode undo tries the rest.',
               file=sys.stderr)
         return 1
     return 0
@@ -749,13 +753,13 @@ def _interactive() -> bool:
 
 def _tui(args) -> int:
     if not _interactive():
-        print('error: the TUI needs a terminal; without a terminal: kch run "…" or kch chat.', file=sys.stderr)
+        print('error: the TUI needs a terminal; without a terminal: kcode run "…" or kcode chat.', file=sys.stderr)
         return 2
     try:
         from .tui.app import run_tui
     except ImportError as err:
         print(f'The TUI needs the [tui] extra ({err}): pip install -e ".[tui]" – '
-              'the classic REPL works without it: kch chat (or kch --cli).', file=sys.stderr)
+              'the classic REPL works without it: kcode chat (or kcode --cli).', file=sys.stderr)
         return 2
     return run_tui(args)
 
@@ -763,7 +767,7 @@ def _tui(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv[:1] in (['--version'], ['-V']):
-        print(f'kch {__version__}')
+        print(f'kcode {__version__}')
         return 0
     if not argv:
         if not _interactive():  # no terminal: the classic CLI (help, exit 2 as before)
@@ -775,7 +779,7 @@ def main(argv: list[str] | None = None) -> int:
     elif argv[0] == '--cli':
         argv = ['chat', *argv[1:]]
     elif argv[0].startswith('-') and argv[0] not in ('-h', '--help'):
-        argv = ['tui' if _interactive() else 'chat', *argv]  # kch --profile X / --repo P
+        argv = ['tui' if _interactive() else 'chat', *argv]  # kcode --profile X / --repo P
     args = _parser().parse_args(argv)
     if args.command == 'tui':
         return _tui(args)
@@ -813,7 +817,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f'branched: {run_dir.name} (copy; the old session stays unchanged)', file=sys.stderr)
             stored = json.loads((run_dir / 'session.json').read_text(encoding='utf-8'))
             repo = stored['repo']
-            # a session stored before profiles existed ran on the [kch] values ('' = standard)
+            # a session stored before profiles existed ran on the [kcode] values ('' = standard)
             cfg = load_config(args.config, _overrides(args), repo=repo, session_profile=stored.get('profile', ''))
         else:
             repo = Path(args.repo).resolve()

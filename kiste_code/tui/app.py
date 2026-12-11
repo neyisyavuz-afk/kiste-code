@@ -1,4 +1,4 @@
-"""The kch TUI: full-screen prompt_toolkit application around the same ``Agent`` as ``kch chat``.
+"""The kcode TUI: full-screen prompt_toolkit application around the same ``Agent`` as ``kcode chat``.
 
 Stack and interaction rules follow Hermes-Agent's interactive CLI (``hermes_cli/cli_tui_mixin.py``,
 ``cli_tui_runtime_mixin.py``, ``cli_model_switch_mixin.py``; MIT, © 2025 Nous Research):
@@ -6,7 +6,7 @@ prompt_toolkit, a multiline TextArea with history and slash completion, Enter su
 Ctrl+J / Alt+Enter insert a newline, overlays as bordered panels above the input (approval,
 model picker, confirmations) with ↑/↓, 1–9, Enter and Esc, and the Ctrl+C priority
 (close overlay → clear a draft → interrupt the running step → second press quits after asking).
-kch keeps its own core: the agent runs in a worker thread and reports through a display-only
+kcode keeps its own core: the agent runs in a worker thread and reports through a display-only
 listener; the messages it sends are the same as headless, so prompts stay byte-identical.
 """
 from __future__ import annotations
@@ -191,7 +191,7 @@ class KchTUI:
 
     def _header_fragments(self):
         cols, _rows = self._size()
-        left = [('class:header-brand', ' kch ')]
+        left = [('class:header-brand', ' kcode ')]
         if self.repo is None:
             return left + [('class:header-key', ' no project selected'), ('class:header', ' ' * max(0, cols - 25))]
         shadow = self.agent is not None and self.agent.ws.shadow
@@ -518,8 +518,8 @@ class KchTUI:
         self.confirm_exit()
 
     def confirm_exit(self) -> None:
-        self.show_modal(Modal('quit', 'quit kch?', ['Running processes and the browser of the session are ended; '
-                                                     'the session stays stored (/resume, kch resume last).'],
+        self.show_modal(Modal('quit', 'quit kcode?', ['Running processes and the browser of the session are ended; '
+                                                     'the session stays stored (/resume, kcode resume last).'],
                               ['n', 'y'], ['No, keep going', 'Yes, quit'], keys={'y': 'y', 'j': 'y', 'n': 'n'},
                               on_done=lambda v: self.request_exit(force=True) if v == 'y' else None,
                               hint='y quit · n/Esc keep going'))
@@ -540,7 +540,7 @@ class KchTUI:
     def interrupt(self) -> None:
         """Model step: the request in flight is ended (the task stops, a follow-up continues it).
         Tool step: KeyboardInterrupt in the worker – a shell command ends, the task goes on, as with
-        Ctrl-C in ``kch chat``; another tool (MCP, browser, web) ends the task once it returns.
+        Ctrl-C in ``kcode chat``; another tool (MCP, browser, web) ends the task once it returns.
         Between steps: delivered at the next step boundary."""
         with self.lock:
             self.interrupt_requested = True
@@ -612,7 +612,7 @@ class KchTUI:
         elif kind == 'say':
             text = str(data.get('text') or '')
             if text.startswith('[') and '] ~' in text[:16]:
-                return  # the step line of kch chat; the TUI shows the step itself
+                return  # the step line of kcode chat; the TUI shows the step itself
             if text.startswith('WARNING: shell runs without the sandbox'):
                 return  # the header says it (⚠ without sandbox)
             self._note('warn' if text.startswith(('WARNING', 'ATTENTION')) else 'info', text.strip())
@@ -756,7 +756,7 @@ class KchTUI:
             role = msg.get('role')
             content = msg.get('content') if isinstance(msg.get('content'), str) else ''
             if role == 'user':
-                # only the human's tasks (not kch's own turns: nudges, boundary, correction, notes turn)
+                # only the human's tasks (not kcode's own turns: nudges, boundary, correction, notes turn)
                 task = next((t for t in tasks if t.strip() and t.strip() in content), None)
                 if task is not None:
                     tasks.remove(task)
@@ -805,7 +805,7 @@ class KchTUI:
                 self.invalidate()
                 if nxt is not None:
                     self.start_task(nxt)
-        self.worker = threading.Thread(target=run, daemon=True, name='kch-agent')
+        self.worker = threading.Thread(target=run, daemon=True, name='kcode-agent')
         self.worker.start()
         self.invalidate()
 
@@ -999,7 +999,7 @@ class KchTUI:
                 self._note('info', f'mode: {self.current_mode()} (no session yet)')
             else:
                 self.view('permissions', [('', agent.permissions.describe().replace(' · ', '\n') + '\n\n'
-                                              'rules: [kch.permissions] allow/ask/deny in ~/.config/kch/config.toml; '
+                                              'rules: [kcode.permissions] allow/ask/deny in ~/.config/kcode/config.toml; '
                                               '"p" in an approval stores a project rule '
                                               f'({agent.permissions.store}).\n')])
         elif name == '/reasoning':
@@ -1140,7 +1140,7 @@ class KchTUI:
             elif value in ('start', 'switch'):
                 command = getattr(prof, value)
                 self.show_modal(Modal('confirm', 'run command?', [f'$ {command}', '',
-                                                                  'kch starts it in the background (log in the state folder), '
+                                                                  'kcode starts it in the background (log in the state folder), '
                                                                   f'checks for up to {prof.start_timeout_s} s whether the server '
                                                                   'is ready, and shows the exit status and the log.'],
                                       ['n', 'y'], ['No', 'Yes, run it'], keys={'y': 'y', 'j': 'y', 'n': 'n'},
@@ -1284,7 +1284,7 @@ def trace_tail(path: Path, count: int = 60) -> str:
 
 
 def prepare(tui: KchTUI, args) -> None:
-    """The start of ``kch``: a session in the current Git repository, else the session/repo picker.
+    """The start of ``kcode``: a session in the current Git repository, else the session/repo picker.
     Problems (no repository, a config error) are shown in the TUI, never as a traceback."""
     start = Path(getattr(args, 'repo', '.') or '.').expanduser()
     resume = getattr(args, 'resume', None)
@@ -1316,8 +1316,8 @@ def run_tui(args, **kwargs) -> int:
         tui.worker.join(30)
     if tui.agent is not None and (tui.worker is None or not tui.worker.is_alive()):
         tui.agent.close()
-        print(f'session stored: {tui.agent.run_dir} (kch resume last)')
+        print(f'session stored: {tui.agent.run_dir} (kcode resume last)')
     elif tui.worker is not None and tui.worker.is_alive():
         print('warning: the running step did not end within 30 s; end the session\'s background processes/browser by '
-              'hand if needed. Session: kch resume last', file=sys.stderr)
+              'hand if needed. Session: kcode resume last', file=sys.stderr)
     return 0

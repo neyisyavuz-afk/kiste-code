@@ -30,7 +30,7 @@ from .tools import ToolContext, ToolError, stored_head
 
 WEB_CACHE_S = 20 * 60  # same page within a run: no second download (Hermes: 20 min TTL)
 MAX_DOWNLOAD_BYTES = 25 * 1024 * 1024  # memory guard for one response
-USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) kch (+https://github.com/neyisyavuz-afk/kiste-coding-harness)'
+USER_AGENT = 'Mozilla/5.0 (X11; Linux x86_64) kcode (+https://github.com/neyisyavuz-afk/kiste-code)'
 
 _SKIP = {'script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'head', 'button', 'select', 'textarea'}
 _CHROME = {'nav', 'footer'}
@@ -344,7 +344,7 @@ def search_available(cfg) -> tuple[bool, str]:
     if provider == 'searxng' and not cfg.search_url:
         return False, 'searxng needs search_url'
     if provider in ('brave', 'tavily') and not cfg.search_api_key:
-        return False, f'{provider} needs search_api_key (KCH_SEARCH_API_KEY)'
+        return False, f'{provider} needs search_api_key (KCODE_SEARCH_API_KEY)'
     return True, provider
 
 

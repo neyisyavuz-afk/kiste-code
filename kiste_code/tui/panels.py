@@ -6,7 +6,7 @@ Taken over from Hermes-Agent (MIT, © 2025 Nous Research): ``hermes_cli/cli_pane
 ``hermes_cli/cli_model_switch_mixin.py`` (``_compute_model_picker_viewport``) and the layout rules of
 ``hermes_cli/cli_tui_mixin.py`` (approval panel: title, command and choices always render, the
 description is cut first; scroll list panel with ``❯`` cursor and 1–9 quick-select labels).
-Reduced to what kch needs: no skins, no i18n catalog, the terminal size comes from the app.
+Reduced to what kcode needs: no skins, no i18n catalog, the terminal size comes from the app.
 """
 from __future__ import annotations
 

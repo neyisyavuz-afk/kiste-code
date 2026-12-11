@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from kch.agent import Agent
-from kch.config import RETIRED_LEVERS, Config, load_config
-from kch.model import ScriptedModel
-from kch.tools import build_registry
+from kiste_code.agent import Agent
+from kiste_code.config import RETIRED_LEVERS, Config, load_config
+from kiste_code.model import ScriptedModel
+from kiste_code.tools import build_registry
 
 from conftest import call, step
 
@@ -19,26 +19,26 @@ def test_config_has_no_lever_switches_any_more():
 
 def test_levers_all_on_is_accepted_off_is_refused_with_the_way_back(tmp_path, repo):
     conf = tmp_path / 'c.toml'
-    conf.write_text('[kch.levers]\ntest_facts = true\nno_echo = true\n')
+    conf.write_text('[kcode.levers]\ntest_facts = true\nno_echo = true\n')
     load_config(str(conf), repo=repo)  # the 0.4.2 standard: no change, no error
-    conf.write_text('[kch.levers]\nno_echo = false\n')
+    conf.write_text('[kcode.levers]\nno_echo = false\n')
     with pytest.raises(ValueError, match='v0.4.2'):
         load_config(str(conf), repo=repo)
-    (repo / '.kch.toml').write_text('[kch.levers]\nturbo = true\n')
+    (repo / '.kcode.toml').write_text('[kcode.levers]\nturbo = true\n')
     with pytest.raises(ValueError, match='levers'):
         load_config(repo=repo)
 
 
 def test_levers_in_a_profile_and_in_the_environment(tmp_path, monkeypatch):
     conf = tmp_path / 'c.toml'
-    conf.write_text('[kch]\ndefault_model = "p"\n[models.p]\nbase_url = "http://x/v1"\nmodel = "m"\n'
+    conf.write_text('[kcode]\ndefault_model = "p"\n[models.p]\nbase_url = "http://x/v1"\nmodel = "m"\n'
                     'levers = { edit_facts = false }\n')
     with pytest.raises(ValueError, match='0.4.3'):
         load_config(str(conf))
-    monkeypatch.setenv('KCH_LEVERS', json.dumps({name: True for name in RETIRED_LEVERS}))
+    monkeypatch.setenv('KCODE_LEVERS', json.dumps({name: True for name in RETIRED_LEVERS}))
     load_config()
-    monkeypatch.setenv('KCH_LEVERS', '{"boundary_facts": false}')
-    with pytest.raises(ValueError, match='KCH_LEVERS'):
+    monkeypatch.setenv('KCODE_LEVERS', '{"boundary_facts": false}')
+    with pytest.raises(ValueError, match='KCODE_LEVERS'):
         load_config()
 
 

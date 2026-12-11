@@ -67,16 +67,16 @@ def shadow_size_note(root: Path) -> str:
 
 
 BOUNDARY_STAT_FILES = 40  # files of the diff stat and new files named at the boundary (H4)
-COLLECT_TIMEOUT_S = 120  # kch's own count at the start (pytest --collect-only), not a limit of the model
+COLLECT_TIMEOUT_S = 120  # kcode's own count at the start (pytest --collect-only), not a limit of the model
 
 
 def _by_human(refusal: str) -> bool:
-    """A refusal the human gave (answered no to a question), not one of kch's permission checks."""
+    """A refusal the human gave (answered no to a question), not one of kcode's permission checks."""
     # The second form is the German text of sessions stored before the translation.
     return ('Refused: the human did NOT agree' in refusal
             or 'Abgelehnt: Der Mensch hat NICHT zugestimmt' in refusal)
 
-IMAGE_REF = 'kch-file:'  # session.json keeps the image's path, not its bytes (L5); resume reads the file again
+IMAGE_REF = 'kcode-file:'  # session.json keeps the image's path, not its bytes (L5); resume reads the file again
 
 
 def _data_url(path: str) -> str:
@@ -147,10 +147,10 @@ class Agent:
         self.ws = Workspace(Path(repo))
         if not self.ws.repo.is_dir():
             raise RuntimeError(f'{self.ws.repo} is not a folder; allowed: an existing project folder')
-        # Undo: a shadow-Git snapshot before every task (kch run and chat alike), never git stash.
+        # Undo: a shadow-Git snapshot before every task (kcode run and chat alike), never git stash.
         self.checkpoints = Checkpoints(self.ws.repo, cfg.runs_dir().parent / 'checkpoints')
         if git(self.ws, 'rev-parse', '--is-inside-work-tree').returncode:
-            # Any folder works: without its own Git, kch's shadow copy is its Git for diff, final check and
+            # Any folder works: without its own Git, kcode's shadow copy is its Git for diff, final check and
             # undo. Not the home directory or / as a whole (a copy of everything, never a project).
             if self.ws.repo in (Path.home().resolve(), Path('/')):
                 raise RuntimeError(f'{self.ws.repo} is the home directory or / and no project; allowed: a '
@@ -196,7 +196,7 @@ class Agent:
         self.store = OutputStore(self.run_dir)
         self.facts = RunFacts()
         if self.ws.shadow:
-            self.checkpoints.work_base('kch: state at start')
+            self.checkpoints.work_base('kcode: state at start')
         self.ws.base_commit = self._head()
         self.facts.snapshot = take_snapshot(self.ws)
         self.baseline = dict(self.facts.snapshot)  # changes present before the task are not its own
@@ -227,7 +227,7 @@ class Agent:
         self.failures: dict = {}
         self.tasks: list[str] = []
         self.closed = False
-        # kch run (headless): no human reads a plain answer, so it gets the final check's facts once. In chat and
+        # kcode run (headless): no human reads a plain answer, so it gets the final check's facts once. In chat and
         # TUI a plain answer ends the turn as in Hermes (it may be a real question to the human).
         self.headless = False
         self.meter = Meter(tools_chars=tools_chars(self.schemas))
@@ -247,7 +247,7 @@ class Agent:
         self.last_budget = cfg.reply_tokens
         self.tool_choice_noted = False
         # Reasoning effort: the human's setting (profile, --effort, /effort). It holds for a whole task; a change
-        # (set_effort) takes effect with the next task. kch itself never changes it.
+        # (set_effort) takes effect with the next task. kcode itself never changes it.
         self.effort = self.next_effort = cfg.reasoning_effort
         self.undo_stack: list[list] = []  # [commit, label, journal] per task, newest last
         self.pending_note = ''  # told to the model with the next task (e.g. after an undo)
@@ -382,7 +382,7 @@ class Agent:
                 except Exception as err:  # any tool failure is a correctable answer, never the end of the run
                     if isinstance(err, (ToolError, ValueError)):
                         text = f'Error: {err}'
-                        if str(err).startswith('Refused'):  # a fact of the report (the rights are kch's)
+                        if str(err).startswith('Refused'):  # a fact of the report (the rights are kcode's)
                             self.facts.refused.append(f'{call.name}: {str(err)[:300]}')
                     else:
                         text = f'Error: {call.name}: {type(err).__name__}: {str(err)[:500]}'
@@ -444,7 +444,7 @@ class Agent:
         self.ctx.mutations, self.ctx.reread = [], False
         return out
 
-    # ---- permissions (kch/permissions.py; shell commands are checked by Shell.check) ------------
+    # ---- permissions (kcode/permissions.py; shell commands are checked by Shell.check) ------------
     def _gate(self, tool, args: dict) -> Optional[str]:
         """Tools under the session's mode and rules (shell commands: Shell.check); None = may run.
 
@@ -823,7 +823,7 @@ class Agent:
         if 'pytest' not in base or (not self.cfg.test_command and missing_test_setup(self.ws.repo)):
             return ''
         from .facts import parse_collected
-        if re.search(r'[;&|]', base):  # kch's own command: only a plain test command gets --collect-only
+        if re.search(r'[;&|]', base):  # kcode's own command: only a plain test command gets --collect-only
             return ''
         command = f'{base} --collect-only -q'
         # Bound to the permissions, never a question to the human: no deny/ask rule, not in plan mode or "Ask".
@@ -1005,7 +1005,7 @@ class Agent:
         return ModelError(f'No room for a reply: prompt ~{tokens} tokens in a {self.cfg.context_window} context '
                           '– too large even after offloading and compaction (system prompt, instructions, notepad or the '
                           'newest step). Choose a larger context_window, shorter instructions (instructions_max_chars) or '
-                          'a smaller notepad; session saved (kch resume).')
+                          'a smaller notepad; session saved (kcode resume).')
 
     def _call_recovering(self) -> Reply:
         """One model step. Too little room for a reply is made before the request; a request refused for its length
@@ -1114,7 +1114,7 @@ class Agent:
                         raise ReplyLoopError(prompt.UNUSABLE_STOP.format(count=nudges + 1))
                     return {'summary': content or '(no reply from the model)', '_plain': True}
                 if self.headless:
-                    # kch run: an answer without finish gets the same decision as finish (one correction per task)
+                    # kcode run: an answer without finish gets the same decision as finish (one correction per task)
                     args = {'summary': content, '_plain': True}
                     answer = self._finish_answer(args)
                     if self.ctx.finish_request is None:
@@ -1229,7 +1229,7 @@ class Agent:
             if problem:
                 test += f' – ATTENTION: {problem}'
         counted = self.count_tests_at_start()
-        lines = ['folder without Git (diff/undo via kch\'s shadow copy)' if self.ws.shadow else
+        lines = ['folder without Git (diff/undo via kcode\'s shadow copy)' if self.ws.shadow else
                  f'branch {branch}, last commit {head}',
                  'changed before the start (not by you): ' + (', '.join(changes[:20]) + (' …' if len(changes) > 20 else '')
                                                              if changes else 'nothing'),
@@ -1265,7 +1265,7 @@ class Agent:
             # A new task: only what it changes counts (earlier tasks' uncommitted work is no change of
             # this one). After an interrupted task the follow-up continues it: its baseline stays.
             if self.ws.shadow:  # without Git: the folder as it is now is the task's base commit
-                self.checkpoints.work_base(f'kch: before task {len(self.tasks) + 1}')
+                self.checkpoints.work_base(f'kcode: before task {len(self.tasks) + 1}')
             self.ws.base_commit = self._head()
             self.baseline = take_snapshot(self.ws)
             self.facts.snapshot = dict(self.baseline)
@@ -1321,7 +1321,7 @@ class Agent:
             status_note = (f'correction budget of {self.cfg.correction_steps} steps (correction_steps) used up without finish.'
                            if self.correction_exhausted else
                            f'step budget of {self.cfg.max_steps} model steps (max_steps) reached.')
-            status_note += ' Continue: kch resume ' + self.run_dir.name
+            status_note += ' Continue: kcode resume ' + self.run_dir.name
         first = self.first_finish
         if finish is None:
             finish = dict(first) if first is not None else None
@@ -1531,7 +1531,7 @@ class Agent:
         agent.initial_changes = data['initial_changes']
         agent.undo_stack = data.get('undo') or []
         agent.pending_note = data.get('pending_note') or ''
-        if agent.notepad.migrated:  # once, as a fact: the notes of an older kch are text now
+        if agent.notepad.migrated:  # once, as a fact: the notes of an older kcode are text now
             agent.pending_note = prompt.NOTEPAD_MIGRATED + agent.pending_note
         agent.ws.base_commit = data.get('base_commit', agent.ws.base_commit)
         if agent.ws.shadow and agent.ws.base_commit and not agent.checkpoints.work_reset(agent.ws.base_commit):
@@ -1610,12 +1610,12 @@ class Agent:
             *(['### First report (before the correction turn)', finish['_first_summary'], '']
               if finish.get('_first_summary') else []),
             '## Changed files (shadow copy, folder without Git)' if self.ws.shadow else '## Changed files (git)',
-            f'Changed in this task (per kch): {path_list(own, 50)}',
+            f'Changed in this task (per kcode): {path_list(own, 50)}',
             '```', (stat or '(no changes to versioned files)')
             + (('\nnew: ' + ', '.join(untracked)) if untracked else ''), '```', '',
             '## Tests',
             '\n'.join(self._test_lines(self.facts.snapshot, '`')) or 'no tests run', '',
-            '## Further checks (recorded by kch)',
+            '## Further checks (recorded by kcode)',
             '\n'.join(f'- {line}' for line in self._probe_lines(self.facts.snapshot)) or 'none', '',
             '## Final check',
             ('First pass: ' + ('; '.join(f.line() for f in before) if before else 'without findings')),
@@ -1625,7 +1625,7 @@ class Agent:
             '\n'.join(f'- {p}' for p in open_points) if open_points else 'none', '',
             '## Hints',
             '\n'.join(f'- {p}' for p in hints) if hints else 'none', '',
-            '## Refused actions (by kch)',
+            '## Refused actions (by kcode)',
             '\n'.join(f'- {r}' for r in refused if not _by_human(r)) or 'none', '',
             '## Refused by the human',
             '\n'.join(f'- {r}' for r in refused if _by_human(r)) or 'none', '',
@@ -1643,7 +1643,7 @@ class Agent:
             f'Permissions: {self.permissions.describe()}',
         ]
         if self.undo_stack and (stat or untracked):
-            lines.append(f'Undo the file changes of this task: kch undo {self.run_dir.name}')
+            lines.append(f'Undo the file changes of this task: kcode undo {self.run_dir.name}')
         if not self.shell.use_bwrap:
             lines.append('Note: shell ran without the sandbox.')
         if self.initial_changes:

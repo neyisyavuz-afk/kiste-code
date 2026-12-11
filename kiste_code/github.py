@@ -3,13 +3,13 @@
 Reading actions return compact facts – the PR of the current branch with its checks, failing CI log
 lines, review comments as ``file:line`` – so a small model does not page through JSON. Writing
 actions (``pr_create``, ``comment``) publish something in the human's name: they go through the
-permission check (``kch/permissions.py``; rule ``tool:github.<action>``, grant ``github``), free only in
+permission check (``kcode/permissions.py``; rule ``tool:github.<action>``, grant ``github``), free only in
 the mode "allow everything". Branch, commit and push stay ordinary git in the shell (``commit``/``push``
 ask as before).
 
 The tool is part of the fixed tool list when ``gh`` is installed and the project has a GitHub remote
 (``github = "auto"``; ``on``/``off``). ``gh`` runs outside the sandbox with the human's login, like the
-browser; its token is never read by kch.
+browser; its token is never read by kcode.
 """
 from __future__ import annotations
 

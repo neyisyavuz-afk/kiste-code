@@ -25,7 +25,7 @@ running a downloaded script.
   ``.git/config`` entries that would execute commands outside the sandbox (``core.fsmonitor``,
   ``core.pager``, aliases with ``!``, filters …) and a planted ``commondir``.
 * ``sudo`` (approved or granted) runs outside the sandbox with the user's terminal, so sudo asks for
-  the password there itself; kch never sees, stores or logs it.
+  the password there itself; kcode never sees, stores or logs it.
 
 Patterns are adapted from Hermes-Agent ``tools/approval_detection.py`` (``DANGEROUS_PATTERNS``).
 """
@@ -518,8 +518,8 @@ def parse_grants(values) -> list[str]:
     return list(dict.fromkeys(items))
 
 
-# Secrets of kch itself never reach a child process (the model could print them with "env").
-SECRET_ENV = ('KCH_API_KEY', 'KCH_SEARCH_API_KEY', 'BRAVE_SEARCH_API_KEY', 'TAVILY_API_KEY')
+# Secrets of kcode itself never reach a child process (the model could print them with "env").
+SECRET_ENV = ('KCODE_API_KEY', 'KCODE_SEARCH_API_KEY', 'KCH_API_KEY', 'KCH_SEARCH_API_KEY', 'BRAVE_SEARCH_API_KEY', 'TAVILY_API_KEY')
 # No command may wait for a human at a prompt nobody sees (stdin is /dev/null, there is no tty).
 NON_INTERACTIVE = dict(GIT_PAGER='cat', PAGER='cat', TERM='dumb', NO_COLOR='1', GIT_EDITOR='true', EDITOR='true',
                        VISUAL='true', GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='never', SSH_ASKPASS_REQUIRE='never',
@@ -533,14 +533,14 @@ def child_env(**extra: str) -> dict:
     return env
 
 
-# Hidden inside the sandbox: kch's own and the local agent's credentials – nothing a dev
+# Hidden inside the sandbox: kcode's own and the local agent's credentials – nothing a dev
 # toolchain reads (ssh, npm, gh, docker, cloud CLIs keep working; add them via sandbox_hide).
-SANDBOX_HIDE = ['~/.hermes', '~/.config/kch', '~/.password-store', '~/.local/share/keyrings']
+SANDBOX_HIDE = ['~/.hermes', '~/.config/kcode', '~/.config/kch', '~/.password-store', '~/.local/share/keyrings']
 # Writable inside the sandbox besides repository and /tmp: where toolchains keep caches, package
 # stores and virtualenvs, so pip/uv/poetry/npm/pnpm/yarn/bun/cargo/go/maven/gradle/conda work unchanged.
 # Deliberately NOT writable: anything with programs on PATH (~/.local/bin, ~/.cargo/bin, ~/go/bin,
-# ~/.nvm, ~/.pyenv/shims, site-packages) and kch's own state – a program planted there would run
-# outside the sandbox (kch's own git, the human's next command).
+# ~/.nvm, ~/.pyenv/shims, site-packages) and kcode's own state – a program planted there would run
+# outside the sandbox (kcode's own git, the human's next command).
 SANDBOX_WRITABLE = ['~/.cache', '~/.npm', '~/.pnpm-store', '~/.local/share/pnpm/store', '~/.yarn/berry/cache',
                     '~/.local/share/uv/cache', '~/.local/share/virtualenvs', '~/.local/share/pypoetry/virtualenvs',
                     '~/.cargo/registry', '~/.cargo/git', '~/go/pkg', '~/.m2/repository', '~/.gradle/caches',
@@ -553,7 +553,7 @@ CAPTURE_TAIL = 8 * 1024 * 1024
 SHELL_LOG_MAX = 1024 * 1024 * 1024
 
 # .git/config keys that make git run a program: written from inside the sandbox they would run
-# outside it (kch's own git calls, the human's next git command).
+# outside it (kcode's own git calls, the human's next git command).
 _EXEC_KEYS = re.compile(r'^(core\.(fsmonitor|hookspath|pager|editor|sshcommand|askpass|gitproxy|worktree)|'
                         r'sequence\.editor|diff\.external|diff\..+\.(textconv|command)|merge\..+\.driver|'
                         r'filter\..+\.(clean|smudge|process)|credential\..*helper|include\.path|includeif\..+\.path|'
@@ -718,7 +718,7 @@ def confirm_for(mode: str) -> Callable[[str], bool]:
         if not sys.stdin.isatty():
             return False
         try:
-            return input(f'\n[kch] {text} – ok? [y/N] ').strip().lower() in ('j', 'ja', 'y', 'yes')
+            return input(f'\n[kcode] {text} – ok? [y/N] ').strip().lower() in ('j', 'ja', 'y', 'yes')
         except EOFError:
             return False
     return ask
@@ -733,7 +733,7 @@ class Workspace:
     repo: Path
     extra: list = field(default_factory=list)  # granted paths outside the repository (outside:…)
     base_commit: str = ''  # HEAD when the current task started: its commits count as its changes
-    # A folder without its own Git: kch's shadow Git (GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE) stands in for
+    # A folder without its own Git: kcode's shadow Git (GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE) stands in for
     # it, so diff, final check, report and undo work unchanged (see checkpoints.Checkpoints.work_env).
     git_env: dict = field(default_factory=dict)
 
@@ -791,7 +791,7 @@ class GitGuard:
     entries in ``.git/config`` / ``config.worktree`` (``core.fsmonitor``, ``core.pager``, ``alias.x=!…``,
     filters, ``extensions.worktreeConfig`` …) and a new ``commondir``. The baseline is the state at
     the start (the human's own setup is never touched); commands a human approved may change it.
-    Checked after every shell command, before each of kch's own git calls and at the end of the
+    Checked after every shell command, before each of kcode's own git calls and at the end of the
     run, so also a write delayed by a background process is caught before git runs. Ordinary git
     writes (index, refs, objects, branches, upstream entries) stay."""
 
@@ -849,7 +849,7 @@ class GitGuard:
                 notes.append(f'{Path(path).name}: {name}={value[:60]} removed')
             if not notes:
                 return ''
-            text = ('\n[kch protection] ' + '; '.join(notes) + ' – such entries would run programs outside the sandbox. '
+            text = ('\n[kcode protection] ' + '; '.join(notes) + ' – such entries would run programs outside the sandbox. '
                     'If that is wanted, the human sets it up themselves (or approves the command).')
             self.notes.append(text)
             return text
@@ -859,12 +859,12 @@ _GUARDS: dict[Path, GitGuard] = {}
 _LEFTOVER = '__kch_leftover__'
 # Runs the command, then looks for processes it left in the sandbox's PID namespace (pid 1 is
 # bwrap, $$ this shell); they end with the namespace right after – the output says so.
-_LEFTOVER_WRAPPER = ('bash -c "$KCH_CMD"; rc=$?; for p in /proc/[0-9]*; do n=${p#/proc/}; '
+_LEFTOVER_WRAPPER = ('bash -c "$KCODE_CMD"; rc=$?; for p in /proc/[0-9]*; do n=${p#/proc/}; '
                      'if [ "$n" != 1 ] && [ "$n" != $$ ]; then echo ' + _LEFTOVER + '; break; fi; done; exit $rc')
 
 
 def git_guard(repo: Path) -> GitGuard:
-    """The one guard per repository (shared by the shell, kch's git calls and the end of the run)."""
+    """The one guard per repository (shared by the shell, kcode's git calls and the end of the run)."""
     repo = Path(repo).resolve()
     if repo not in _GUARDS:
         _GUARDS[repo] = GitGuard(repo)
@@ -915,7 +915,7 @@ class LocalNet:
     false``): shell commands, background processes, the browser and local ``web_fetch`` all join
     it, so a dev server started with proc_start is reachable on 127.0.0.1 from tests, curl and the
     browser, while nothing outside the machine is. The namespace is held by a sleeping bwrap process
-    (own user + network namespace, loopback up, ends with kch); others join it with nsenter."""
+    (own user + network namespace, loopback up, ends with kcode); others join it with nsenter."""
 
     def __init__(self):
         self.popen: Optional[subprocess.Popen] = None
@@ -1147,7 +1147,7 @@ class Shell:
             argv.append('--unshare-net')
         prefix = self.localnet.prefix() if self.localnet is not None else []
         if wrap:
-            return prefix + argv + ['--setenv', 'KCH_CMD', command, 'bash', '-c', _LEFTOVER_WRAPPER]
+            return prefix + argv + ['--setenv', 'KCODE_CMD', command, 'bash', '-c', _LEFTOVER_WRAPPER]
         return prefix + argv + ['bash', '-c', command]
 
     def argv_for(self, command: str, approved: bool = False, wrap: bool = False, cwd: Optional[str] = None) -> list[str]:
@@ -1210,7 +1210,7 @@ class Shell:
     def check(self, command: str) -> Optional[str]:
         """None when the command may run; else the refusal text.
 
-        Order (kch/permissions.py): hard block list (never) > deny rules (never) > plan mode (read-only
+        Order (kcode/permissions.py): hard block list (never) > deny rules (never) > plan mode (read-only
         only) > ask rules (always a question) > allow rules (single commands, not chained) > risky parts
         not granted for the session: "Allow all" frees them except privilege escalation, every other
         mode asks > "Ask" asks for anything not read-only > everything else runs."""
@@ -1269,7 +1269,7 @@ class Shell:
                 f'The human can permit it (permission: {grants}) – name it in finish under blockers instead of working around it.')
 
     def allowed_without_question(self, command: str) -> bool:
-        """Whether ``check`` lets the command run without asking the human (kch's own commands, e.g. the
+        """Whether ``check`` lets the command run without asking the human (kcode's own commands, e.g. the
         test count at the start: in the mode "Ask" or the plan mode without sandbox they do not run)."""
         asked, approved = [], set(self.approved)
         approver, self.approver = self.approver, lambda *_a, **_k: asked.append(1) or False
@@ -1315,7 +1315,7 @@ class Shell:
         after = self.background_after if handover and not timeout and not separate else 0
         guard = git_guard(self.ws.repo)
         guard.check()  # a write delayed by a background process
-        err_file = tempfile.NamedTemporaryFile(prefix='kch-stderr-', delete=False) if separate else None
+        err_file = tempfile.NamedTemporaryFile(prefix='kcode-stderr-', delete=False) if separate else None
         try:
             if self._foreground(command):
                 result = self._run_foreground(command, timeout, err_file)
@@ -1347,7 +1347,7 @@ class Shell:
             self.log_dir.mkdir(parents=True, exist_ok=True)
         except OSError:
             return None
-        while True:  # after kch resume the run directory already has logs: never append to one
+        while True:  # after kcode resume the run directory already has logs: never append to one
             self.commands += 1
             path = self.log_dir / f'shell-{self.commands:04d}.log'
             if not path.exists():
@@ -1389,15 +1389,15 @@ class Shell:
                 'not the command itself. Without timeout_s or with a larger one it runs to its end; servers/watchers: proc_start.]')
 
     # The TUI owns the terminal (raw mode): a foreground command must not read it (sudo would split the
-    # password keystrokes between itself and the TUI input). Set by the TUI; kch run/chat keep the terminal.
+    # password keystrokes between itself and the TUI input). Set by the TUI; kcode run/chat keep the terminal.
     detach_terminal = False
 
     _INTERRUPTED = ('\n[Aborted by the human with Ctrl-C – only this command, the task continues. Do not repeat the command '
                     'unchanged; go smaller/different or name it in finish under blockers.]')
 
     def _run_foreground(self, command: str, timeout: Optional[float], err_file=None) -> ShellResult:
-        """Without sandbox and in kch's own session: sudo asks for the password on the user's terminal
-        itself (kch never sees it). Without a terminal sudo fails at once instead of hanging."""
+        """Without sandbox and in kcode's own session: sudo asks for the password on the user's terminal
+        itself (kcode never sees it). Without a terminal sudo fails at once instead of hanging."""
         sink = self._sink()
         proc = subprocess.Popen(['bash', '-c', command], cwd=self.ws.repo, stdout=subprocess.PIPE,
                                 stderr=err_file or subprocess.STDOUT, stdin=subprocess.DEVNULL,
@@ -1421,9 +1421,9 @@ class Shell:
         if self.detach_terminal and re.search(r'a terminal is required|a password is required|no tty present', output):
             output += ('\n[Note] sudo needs a password; in the TUI sudo cannot ask (the terminal belongs to the '
                        'interface). Name the step in finish under blockers; the human runs it or uses '
-                       'kch --cli / kch run in the terminal, where sudo asks itself.')
+                       'kcode --cli / kcode run in the terminal, where sudo asks itself.')
         elif re.search(r'a terminal is required|a password is required|no tty present', output):
-            output += ('\n[Note] sudo needs a password, but kch runs without a terminal. Start kch in a terminal '
+            output += ('\n[Note] sudo needs a password, but kcode runs without a terminal. Start kcode in a terminal '
                        '(then sudo asks there itself) or run "sudo -v" in the same terminal beforehand.')
         if interrupted:
             return ShellResult(command, 130, output + self._INTERRUPTED, interrupted=True, log=str(sink or ''))
@@ -1452,7 +1452,7 @@ class Shell:
                     return ShellResult(command, -1, reader.text(), sandboxed=self.use_bwrap, log=str(sink),
                                        background=(proc, time.monotonic() - started))
             except KeyboardInterrupt:
-                # Own session: Ctrl-C does not reach the command; kch ends exactly its group, the task goes on.
+                # Own session: Ctrl-C does not reach the command; kcode ends exactly its group, the task goes on.
                 interrupted = True
             if not timed_out and not interrupted:
                 reader.join(1.0)  # the rest of the output; a background child may hold the pipe open

@@ -80,10 +80,10 @@ class RunFacts:
     tests_at_start: Optional[int] = None          # pytest --collect-only at the session's start (H1)
     tests_count_tried: bool = False               # the count ran and was not readable: not again (resume)
     known: dict = field(default_factory=dict)     # path -> hash of content the model read or wrote (write guard)
-    refused: list = field(default_factory=list)   # actions kch refused (permissions), named in the report
+    refused: list = field(default_factory=list)   # actions kcode refused (permissions), named in the report
     red_before: Optional[list] = None             # L2: failed test ids of runs before the task's first change
     probes: list = field(default_factory=list)    # P1: checks beyond the test suite (browser layout), see Probe
-    epoch: int = 0                                # the running task's epoch (TestRun.epoch); kch counts it up per task
+    epoch: int = 0                                # the running task's epoch (TestRun.epoch); kcode counts it up per task
 
     def task_tests(self) -> list:
         """The test runs of the running task: a green run of an earlier task never proves this one."""
@@ -843,7 +843,7 @@ def commit(ctx: ToolContext, tool: str, plan: list[Mutation]) -> dict[str, int]:
                 except FileExistsError:
                     continue
                 directories.append(parent)
-            work = Path(tempfile.mkdtemp(prefix='.kch-', dir=m.path.parent))
+            work = Path(tempfile.mkdtemp(prefix='.kcode-', dir=m.path.parent))
             staging.append(work)
             written = _stage(work / 'after', m.after) if m.after is not None else None
             if m.before is not None:
@@ -1224,7 +1224,7 @@ def t_shell(ctx: ToolContext, a: dict) -> str:
 
 def record_shell_tests(ctx: 'ToolContext', command: str, result, before: Optional[dict] = None) -> str:
     """H1: a test run through the shell is a test run (one test truth): recorded like run_tests when the
-    command runs tests and its output has a summary line kch can read; else nothing."""
+    command runs tests and its output has a summary line kcode can read; else nothing."""
     from . import facts
     if result.interrupted or result.timed_out:
         return ''
@@ -1324,7 +1324,7 @@ def has_pytest(python: str, repo: Path) -> bool:
         env = Path(key).parent.parent
         ok = any(globmod.glob(str(env / lib / 'python*' / 'site-packages' / name))
                  for lib in ('lib', 'lib64') for name in ('pytest', 'pytest-*.dist-info'))
-    else:  # python3 on PATH / kch's own interpreter: not writable from the sandbox
+    else:  # python3 on PATH / kcode's own interpreter: not writable from the sandbox
         exe = key if '/' in key else (shutil.which(python) or python)
         try:
             ok = subprocess.run([exe, '-c', 'import importlib.util, sys; sys.exit(0 if importlib.util.find_spec("pytest") else 1)'],
@@ -1359,7 +1359,7 @@ def _poetry_python(repo: Path) -> str:
 def project_python(repo: Path) -> tuple[str, str]:
     """(interpreter for the project's tests, where it comes from). Order: the project's own
     environment (.venv, venv, env – also what uv and in-project Poetry create, UV_PROJECT_ENVIRONMENT),
-    a Poetry environment outside the project, then python3 and kch's own interpreter if they have pytest."""
+    a Poetry environment outside the project, then python3 and kcode's own interpreter if they have pytest."""
     uv_env = os.environ.get('UV_PROJECT_ENVIRONMENT', '')
     for rel in ([uv_env] if uv_env else []) + ['.venv', 'venv', 'env']:
         py = (Path(rel) if os.path.isabs(rel) else repo / rel) / 'bin' / 'python'
@@ -1372,7 +1372,7 @@ def project_python(repo: Path) -> tuple[str, str]:
     if has_pytest('python3', repo):
         return 'python3', 'system Python'
     if sys.executable and has_pytest(sys.executable, repo):
-        return sys.executable, 'kch\'s Python (no project environment found)'
+        return sys.executable, 'kcode\'s Python (no project environment found)'
     return 'python3', 'system Python'
 
 
@@ -1525,7 +1525,7 @@ def t_run_tests(ctx: ToolContext, a: dict) -> str:
     return f'{head}\n\nOutput:\n{green_output(ctx, output, command) if status == "gruen" else output}'
 
 
-# P3: a green run whose counts kch read needs no progress dots or test-by-test listing in the context: the end of the
+# P3: a green run whose counts kcode read needs no progress dots or test-by-test listing in the context: the end of the
 # output (summary, warnings) inline, the whole output stored with the call that reads it.
 GREEN_TAIL_LINES = 15
 

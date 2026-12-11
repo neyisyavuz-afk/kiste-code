@@ -5,10 +5,10 @@ import json
 
 import pytest
 
-from kch.agent import Agent
-from kch.config import Config
-from kch.facts import counts_text, is_test_command, parse_collected, parse_counts, parse_failures
-from kch.model import ScriptedModel
+from kiste_code.agent import Agent
+from kiste_code.config import Config
+from kiste_code.facts import counts_text, is_test_command, parse_collected, parse_counts, parse_failures
+from kiste_code.model import ScriptedModel
 
 from conftest import PYTEST, call, step
 

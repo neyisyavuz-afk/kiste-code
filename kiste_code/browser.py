@@ -4,7 +4,7 @@
   on the machine – never downloaded here. Search order: ``browser_executable``, Playwright's own
   browsers (``PLAYWRIGHT_BROWSERS_PATH``, ``~/.cache/ms-playwright``, ``/opt/pw-browsers``), then
   ``google-chrome``/``chromium`` on PATH. Without Playwright or a browser the tools are absent from
-  the tool list (``kch config`` names the reason).
+  the tool list (``kcode config`` names the reason).
 * Snapshot: Playwright's accessibility snapshot in AI mode – a compact YAML tree with element refs
   (``[ref=e5]``) that the action tools take (``browser_click(ref="e5")``). This is the same ref
   format as the agent-browser CLI Hermes-Agent uses; we call Playwright directly, without a Node
@@ -96,7 +96,7 @@ class BrowserSession:
             return fn(*args)
         if self._executor is None:
             from concurrent.futures import ThreadPoolExecutor
-            self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='kch-browser')
+            self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='kcode-browser')
 
         def run():
             self._thread = threading.get_ident()

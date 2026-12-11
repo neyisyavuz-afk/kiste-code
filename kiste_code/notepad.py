@@ -6,7 +6,7 @@ model's own words, any structure it likes: goal, plan, done/open, next step, fin
 Nothing is refused for its shape and there is no size limit; the answer of ``notes_write`` puts the
 system facts next to it (what changed, the test facts), so the model compares its notes with them.
 
-The text crosses every compaction verbatim and is part of the report. Sessions of kch up to 0.3 kept a
+The text crosses every compaction verbatim and is part of the report. Sessions of kcode up to 0.3 kept a
 JSON notepad (sections + entries); it is read once and turned into this text (``notepad.json`` stays).
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ LARGE_CHARS = 12000  # a visible note only (never a limit): the notepad is part 
 EMPTY_CALL_HINT = 'Nothing passed – the notepad stays as it is.'
 _OLD_TITLES = {'ziel': 'Goal', 'plan': 'Plan', 'aufgaben': 'Tasks', 'annahmen': 'Assumptions',
                'offene_punkte': 'Open points', 'geaenderte_dateien': 'Changed files'}
-# The German headings older kch versions wrote: an old-style call still finds and replaces them.
+# The German headings older kcode versions wrote: an old-style call still finds and replaces them.
 _GERMAN_TITLES = {'ziel': 'Ziel', 'aufgaben': 'Aufgaben', 'annahmen': 'Annahmen', 'offene_punkte': 'Offene Punkte',
                   'geaenderte_dateien': 'Geänderte Dateien'}
 
@@ -37,7 +37,7 @@ def _text(value: Any) -> str:
 
 
 def migrate_old(data: dict) -> str:
-    """The JSON notepad of kch ≤ 0.3 (six sections + entries with ids) as Markdown text: sections in their
+    """The JSON notepad of kcode ≤ 0.3 (six sections + entries with ids) as Markdown text: sections in their
     order as headings, active entries as a list (retired ones are done and left out)."""
     state = data.get('state') or {}
     keys = [k for k in _OLD_TITLES if k in state] + [k for k in state if k not in _OLD_TITLES]
@@ -50,7 +50,7 @@ def migrate_old(data: dict) -> str:
 
 
 class OldSections(dict):
-    """An old-style call ``notes_write(state={…}, add=[…])`` of kch ≤ 0.3: its sections go into the text (each
+    """An old-style call ``notes_write(state={…}, add=[…])`` of kcode ≤ 0.3: its sections go into the text (each
     replaced or added), ``add`` into "## Notes"; the rest of the text stays."""
 
     def __init__(self, sections: dict, add: list):
@@ -88,14 +88,14 @@ class Notepad:
         self.path = Path(path).with_suffix('.md') if path else None
         self.text = ''
         self.revision = 0
-        self.migrated = False  # read from the JSON notepad of kch ≤ 0.3 in this start
+        self.migrated = False  # read from the JSON notepad of kcode ≤ 0.3 in this start
         if self.path is None:
             return
         path, old = self.path, self.path.with_suffix('.json')
         if path.is_file():
             self.text = path.read_text(encoding='utf-8')
             self.revision = 1 if self.text else 0
-        elif old.is_file():  # a session of kch ≤ 0.3: its notes go on as text
+        elif old.is_file():  # a session of kcode ≤ 0.3: its notes go on as text
             try:
                 data = json.loads(old.read_text(encoding='utf-8'))
             except (OSError, ValueError):

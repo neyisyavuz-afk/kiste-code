@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pass-through proxy in front of an OpenAI-compatible endpoint for the kch path smokes.
+"""Pass-through proxy in front of an OpenAI-compatible endpoint for the kcode path smokes.
 
 Logs per chat request: tool_choice, max_tokens, whether replayed assistant messages carry reasoning.
 --refuse-notes-once: the first request with a named tool_choice (the notes turn) gets the HTTP 400

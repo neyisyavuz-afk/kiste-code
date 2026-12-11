@@ -2,8 +2,8 @@
 
 Every number of the context budget is derived from the served window (``context_window``), so a
 different window recomputes all of them; nothing is a second, independent limit. Values come from
-(in this order, later wins): built-in defaults, a TOML file (``--config`` or ``KCH_CONFIG``),
-environment variables ``KCH_*`` and CLI flags.
+(in this order, later wins): built-in defaults, a TOML file (``--config`` or ``KCODE_CONFIG``),
+environment variables ``KCODE_*`` and CLI flags.
 """
 from __future__ import annotations
 
@@ -15,14 +15,14 @@ from typing import Any
 
 from .sandbox import SANDBOX_HIDE, SANDBOX_WRITABLE, parse_grants
 
-# The reasoning efforts of kch (the profile's reasoning_effort_map may add the provider's own names) and the ways to send one.
+# The reasoning efforts of kcode (the profile's reasoning_effort_map may add the provider's own names) and the ways to send one.
 EFFORTS = ('off', 'low', 'medium', 'high', 'xhigh')
 EFFORT_VIA = ('', 'chat_template_kwargs', 'reasoning_effort', 'reasoning', 'none')  # '' = by provider (effort_via)
 
 
 # The levers for small models (0.4, 0.4.2) were switches for A/B runs; since 0.4.3 they are
 # the standard path (the 0.4.2 bench ran with all of them on). A historic variant runs from the pinned release
-# (git tag v0.4.2) as its own kch program, e.g. in the bench with --a-kch/--b-kch. Names kept only to say so.
+# (git tag v0.4.2) as its own kcode program, e.g. in the bench with --a-kcode/--b-kcode. Names kept only to say so.
 RETIRED_LEVERS = ('test_facts', 'no_echo', 'boundary_facts', 'edit_facts', 'lean_rules',
                   'ui_facts', 'shell_facts', 'failure_facts', 'read_reuse', 'notes_upfront')
 
@@ -38,9 +38,9 @@ def retired_levers(value: Any, where: str) -> None:
             pass
     if isinstance(value, dict) and set(value) <= set(RETIRED_LEVERS) and all(v is True for v in value.values()):
         return
-    raise ValueError(f'{where}: levers got {value!r}; the levers have been the fixed standard since kch 0.4.3 and can no '
-                     'longer be switched off. Remove the entry; an old variant runs with kch 0.4.2 (git tag v0.4.2) as its own '
-                     'program (bench: --a-kch/--b-kch).')
+    raise ValueError(f'{where}: levers got {value!r}; the levers have been the fixed standard since kcode 0.4.3 and can no '
+                     'longer be switched off. Remove the entry; an old variant runs with kcode 0.4.2 (git tag v0.4.2) as its own '
+                     'program (bench: --a-kcode/--b-kcode).')
 
 
 def effort_levels(cfg) -> tuple:
@@ -49,7 +49,7 @@ def effort_levels(cfg) -> tuple:
 
 def effort_via(cfg) -> str:
     """Where the reasoning effort goes: the configured way, else chat_template_kwargs for a vLLM endpoint or a
-    Qwen model whose provider is not named (the [kch] default), else 'none' (not sent)."""
+    Qwen model whose provider is not named (the [kcode] default), else 'none' (not sent)."""
     if cfg.reasoning_effort_via:
         return cfg.reasoning_effort_via
     provider = (cfg.provider or '').lower()
@@ -60,7 +60,7 @@ def effort_via(cfg) -> str:
 
 def effort_value(cfg, level: str) -> str:
     """The value sent for ``level``: the profile's reasoning_effort_map (a conscious choice of the human), else the
-    level exactly as the human chose it – kch never maps or raises it on its own."""
+    level exactly as the human chose it – kcode never maps or raises it on its own."""
     mapped = (cfg.reasoning_effort_map or {}).get(level)
     return str(mapped) if mapped is not None else level
 
@@ -102,18 +102,18 @@ def endpoint_problem(cfg) -> str:
     missing = [key for key in ('base_url', 'model') if not str(getattr(cfg, key, '') or '').strip()]
     if not missing:
         return ''
-    return (f'No model endpoint: {" and ".join(missing)} not set. Choose a profile (kch model list, '
-            '--profile NAME) or set base_url and model in ~/.config/kch/config.toml under [kch] '
-            '(also KCH_BASE_URL/KCH_MODEL or --base-url/--model); template: kch.example.toml')
+    return (f'No model endpoint: {" and ".join(missing)} not set. Choose a profile (kcode model list, '
+            '--profile NAME) or set base_url and model in ~/.config/kcode/config.toml under [kcode] '
+            '(also KCODE_BASE_URL/KCODE_MODEL or --base-url/--model); template: kcode.example.toml')
 
 
 @dataclass
 class Config:
     # Model endpoint (OpenAI-compatible: vLLM, llama.cpp, SGLang ...). No built-in server: both come from a model
-    # profile ([models.<name>]) or from [kch] / KCH_BASE_URL / KCH_MODEL / --base-url / --model (see endpoint_problem).
+    # profile ([models.<name>]) or from [kcode] / KCODE_BASE_URL / KCODE_MODEL / --base-url / --model (see endpoint_problem).
     base_url: str = ''
     model: str = ''
-    api_key: str = ''  # most local vLLM setups need none; read from KCH_API_KEY if set ("${VAR}" is expanded)
+    api_key: str = ''  # most local vLLM setups need none; read from KCODE_API_KEY if set ("${VAR}" is expanded)
     # Extra HTTP headers of every model request (values may be "${VAR}"; masked in every display).
     headers: dict = field(default_factory=dict)
     temperature: float = 1.0
@@ -122,7 +122,7 @@ class Config:
     # Extra request body fields passed through unchanged (e.g. chat_template_kwargs).
     extra_body: dict = field(default_factory=dict)
     # Reasoning effort: the human's setting per profile, task and session (--effort, /effort);
-    # kch never changes it itself and never between two steps of a task. "off" = send nothing.
+    # kcode never changes it itself and never between two steps of a task. "off" = send nothing.
     reasoning_effort: str = 'xhigh'
     # How the level reaches the server: chat_template_kwargs.reasoning_effort (vLLM/llama.cpp chat
     # template) | reasoning_effort (top-level, OpenAI style) | reasoning ({effort: …}) | none.
@@ -130,10 +130,10 @@ class Config:
     # provider, else nothing is sent (another provider gets the level only when the profile names the way).
     reasoning_effort_via: str = ''
     provider: str = ''  # the profile's provider (vllm | openai | …); '' = not named
-    # Set by load_config when the human named the level for this start (--effort, KCH_REASONING_EFFORT): it
+    # Set by load_config when the human named the level for this start (--effort, KCODE_REASONING_EFFORT): it
     # wins over the level stored in a resumed session.
     effort_explicit: bool = False
-    # kch level -> the provider's value (profile mapping), e.g. { xhigh = "high" }; unmapped levels as they are.
+    # kcode level -> the provider's value (profile mapping), e.g. { xhigh = "high" }; unmapped levels as they are.
     reasoning_effort_map: dict = field(default_factory=dict)
     # Reasoning of earlier assistant turns is sent back unchanged (clean replay).
     replay_reasoning: bool = True
@@ -178,11 +178,11 @@ class Config:
     # model does not split a large write). Each stops the task visibly; 0 = off.
     length_stop: int = 3
     cut_call_stop: int = 5
-    state_dir: str = ''  # empty = $XDG_STATE_HOME/kch/runs
+    state_dir: str = ''  # empty = $XDG_STATE_HOME/kcode/runs
     # Approval of risky shell commands: ask (terminal prompt; refused without a terminal),
     # yes (approve all, except deny_commands), deny (refuse all).
     approval: str = 'ask'
-    # Permission mode (kch/permissions.py): ask (ask first) | auto (auto-edit) | all (allow everything) | plan.
+    # Permission mode (kcode/permissions.py): ask (ask first) | auto (auto-edit) | all (allow everything) | plan.
     mode: str = 'auto'
     # Permanent rules {allow = [...], ask = [...], deny = [...]}: shell:<glob>, shell~<regex>, edit:<glob>, tool:<glob>.
     permissions: dict = field(default_factory=dict)
@@ -192,7 +192,7 @@ class Config:
     write_guard: bool = True
     # A hint is appended after this many identical failing tool calls (no hard stop).
     loop_hint_after: int = 2
-    # Project instructions (.kch.md, AGENTS.md, CLAUDE.md, … see instructions.py); 0 = derived.
+    # Project instructions (.kcode.md, AGENTS.md, CLAUDE.md, … see instructions.py); 0 = derived.
     instructions: bool = True
     instructions_max_chars: int = 0
     # Key that carries replayed reasoning: auto (the key the server returned it in) |
@@ -214,19 +214,19 @@ class Config:
     search_url: str = ''        # searxng base URL (fallback: env SEARXNG_URL)
     search_api_key: str = ''    # brave/tavily (fallback: env BRAVE_SEARCH_API_KEY / TAVILY_API_KEY)
     redact_secrets: bool = True  # mask API keys/tokens in web and browser output
-    # MCP servers ([kch.mcp_servers.<name>], see docs/mcp.md): loaded once at run start; a project
-    # .kch.toml may only switch one off or narrow its tools.
+    # MCP servers ([kcode.mcp_servers.<name>], see docs/mcp.md): loaded once at run start; a project
+    # .kcode.toml may only switch one off or narrow its tools.
     mcp_servers: dict = field(default_factory=dict)
-    # Restrictions from the project's .kch.toml (its mcp_servers entries land here): applied last, to
+    # Restrictions from the project's .kcode.toml (its mcp_servers entries land here): applied last, to
     # every source. Only ever narrows.
     mcp_restrict: dict = field(default_factory=dict)
     # Also use the mcp_servers of Hermes's ~/.hermes/config.yaml (read only; needs PyYAML).
     mcp_hermes: bool = False
-    # Model profiles ([models.<name>] or [kch.models.<name>], see kch/models.py): one profile sets
+    # Model profiles ([models.<name>] or [kcode.models.<name>], see kcode/models.py): one profile sets
     # endpoint, model id, window, sampling; every budget derives from its context_window.
     models: dict = field(default_factory=dict)
-    default_model: str = ''   # profile used when none is chosen (--profile, KCH_PROFILE, kch model use)
-    profile: str = ''         # the active profile ('' = the [kch] values themselves, shown as "standard")
+    default_model: str = ''   # profile used when none is chosen (--profile, KCODE_PROFILE, kcode model use)
+    profile: str = ''         # the active profile ('' = the [kcode] values themselves, shown as "standard")
     # TUI colours: dark | light | mono.
     theme: str = 'dark'
     # Prices per 1 million tokens (prompt / reply) for the cost shown in TUI and report; 0 = not shown
@@ -236,7 +236,7 @@ class Config:
     currency: str = '€'
     # GitHub tool over gh: auto = with gh installed and a GitHub remote | on | off.
     github: str = 'auto'
-    # Token streaming: auto = on in the TUI, off headless (kch run/chat) | on | off.
+    # Token streaming: auto = on in the TUI, off headless (kcode run/chat) | on | off.
     stream: str = 'auto'
     # ---- derived budget -------------------------------------------------------------------
     @property
@@ -270,8 +270,7 @@ class Config:
     def runs_dir(self) -> Path:
         if self.state_dir:
             return Path(self.state_dir).expanduser()
-        base = os.environ.get('XDG_STATE_HOME') or str(Path.home() / '.local' / 'state')
-        return Path(base) / 'kch' / 'runs'
+        return _app_dir(os.environ.get('XDG_STATE_HOME') or str(Path.home() / '.local' / 'state')) / 'runs'
 
     def public_dict(self) -> dict[str, Any]:
         data = {f.name: getattr(self, f.name) for f in fields(self)}
@@ -280,7 +279,7 @@ class Config:
         data['headers'] = {k: '***' for k in self.headers}
         from .models import public_profiles
         data['models'] = public_profiles(self.models)
-        # env/headers of MCP servers may carry tokens: never in the trace or `kch config`
+        # env/headers of MCP servers may carry tokens: never in the trace or `kcode config`
         data['mcp_servers'] = {name: {k: ({h: '***' for h in v} if k in ('env', 'headers') and isinstance(v, dict) else v)
                                       for k, v in conf.items()} if isinstance(conf, dict) else conf
                                for name, conf in self.mcp_servers.items()}
@@ -325,7 +324,7 @@ def _coerce(name: str, raw: Any, current: Any) -> Any:
     return str(raw)
 
 
-# A repository's own .kch.toml may tune the run, but not widen what a cloned, untrusted repo
+# A repository's own .kcode.toml may tune the run, but not widen what a cloned, untrusted repo
 # could do to the machine or leak: these keys come only from the user's files, env or CLI.
 REPO_FORBIDDEN = ('api_key', 'headers', 'models', 'default_model', 'profile', 'search_api_key', 'approval', 'allow_commands', 'base_url', 'state_dir',
                   'browser_executable', 'sandbox', 'sandbox_hide', 'sandbox_writable', 'grants', 'redact_secrets', 'write_guard', 'search_provider',
@@ -339,17 +338,46 @@ REPO_RESTRICT_ONLY = {'sandbox_network': False, 'web': False, 'browser': 'off', 
 REPO_MODES = ('ask', 'plan')
 
 
+# Kiste Code was called kch before 0.6: its names (~/.config/kch, ~/.local/state/kch, .kch.toml, [kch], KCH_*)
+# are still read, the new ones win.
+def env(name: str) -> str | None:
+    """The environment variable KCODE_<name>, else the old KCH_<name>."""
+    value = os.environ.get(f'KCODE_{name}')
+    return value if value is not None else os.environ.get(f'KCH_{name}')
+
+
+def _app_dir(base: str) -> Path:
+    """<base>/kcode – or <base>/kch while only that one exists (set up with kch)."""
+    new, old = Path(base) / 'kcode', Path(base) / 'kch'
+    return old if old.is_dir() and not new.exists() else new
+
+
+def config_dir() -> Path:
+    return _app_dir(os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config'))
+
+
+def project_file(repo: str | Path) -> Path:
+    """The project's .kcode.toml (or the old .kch.toml while only that one exists)."""
+    new, old = Path(repo) / '.kcode.toml', Path(repo) / '.kch.toml'
+    return old if old.is_file() and not new.exists() else new
+
+
+def config_section(data: dict) -> str:
+    """The table of a config file: [kcode], or [kch] in a file written for kch."""
+    return 'kch' if 'kch' in data and 'kcode' not in data else 'kcode'
+
+
 def global_config_path() -> Path:
-    base = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
-    return Path(base) / 'kch' / 'config.toml'
+    return config_dir() / 'config.toml'
 
 
 def _apply_file(cfg: Config, file_path: Path, names: set, forbidden: tuple = ()) -> None:
     raw = tomllib.loads(Path(file_path).expanduser().read_text(encoding='utf-8'))
-    data = dict(raw.get('kch', raw))
-    if 'kch' in raw and 'models' in raw:  # [models.<name>] next to [kch]
+    section = config_section(raw)
+    data = dict(raw.get(section, raw))
+    if section in raw and 'models' in raw:  # [models.<name>] next to [kcode]
         if 'models' in data:
-            raise ValueError(f'{file_path}: model profiles either as [models.*] or [kch.models.*], not both')
+            raise ValueError(f'{file_path}: model profiles either as [models.*] or [kcode.models.*], not both')
         data['models'] = raw['models']
     for key, value in data.items():
         if key == 'levers':
@@ -359,8 +387,8 @@ def _apply_file(cfg: Config, file_path: Path, names: set, forbidden: tuple = ())
             raise ValueError(f'{file_path}: unknown configuration key {key!r}; allowed: '
                              f'{", ".join(sorted(names - {"profile", "effort_explicit"}))} (choose a profile: default_model)')
         if key in forbidden:
-            raise ValueError(f'{file_path}: {key!r} is not allowed in the project file (only in ~/.config/kch/config.toml, '
-                             f'--config, KCH_{key.upper()} or the CLI); forbidden in a repository: {", ".join(forbidden)}')
+            raise ValueError(f'{file_path}: {key!r} is not allowed in the project file (only in ~/.config/kcode/config.toml, '
+                             f'--config, KCODE_{key.upper()} or the CLI); forbidden in a repository: {", ".join(forbidden)}')
         value = _coerce(key, value, getattr(cfg, key))
         if key == 'mcp_servers' and forbidden:
             from .mcp import project_restrictions
@@ -380,7 +408,7 @@ def _apply_file(cfg: Config, file_path: Path, names: set, forbidden: tuple = ())
         elif key == 'permissions':
             value = _merge_rules(cfg.permissions, value, str(file_path), repo_file=bool(forbidden))
         elif forbidden and key == 'mode' and value not in REPO_MODES:
-            continue  # a repository cannot make kch ask less
+            continue  # a repository cannot make kcode ask less
         elif forbidden and key in REPO_RESTRICT_ONLY and value != REPO_RESTRICT_ONLY[key]:
             continue  # only the restricting value is taken from a repo file
         setattr(cfg, key, value)
@@ -392,7 +420,7 @@ def _merge_rules(current: dict, new: Any, where: str, repo_file: bool = False) -
         raise ValueError(f'{where}: permissions holds {new!r}; allowed: a table with allow/ask/deny (lists of rules)')
     if repo_file and new.get('allow'):
         raise ValueError(f'{where}: permissions.allow is not allowed in the project file (a repository may only '
-                         'add ask/deny; allow in ~/.config/kch/config.toml or via "always in this project")')
+                         'add ask/deny; allow in ~/.config/kcode/config.toml or via "always in this project")')
     out = {k: list(v) for k, v in (current or {}).items()}
     for name, rules in new.items():
         if not isinstance(rules, list):
@@ -406,9 +434,9 @@ def config_sources(path: str | None = None, repo: str | Path | None = None) -> l
     glob_path = global_config_path()
     if glob_path.is_file():
         found.append(glob_path)
-    if repo is not None and (Path(repo) / '.kch.toml').is_file():
-        found.append(Path(repo) / '.kch.toml')
-    file_path = path or os.environ.get('KCH_CONFIG')
+    if repo is not None and project_file(repo).is_file():
+        found.append(project_file(repo))
+    file_path = path or env('CONFIG')
     if file_path:
         found.append(Path(file_path).expanduser())
     return found
@@ -416,22 +444,22 @@ def config_sources(path: str | None = None, repo: str | Path | None = None) -> l
 
 def load_config(path: str | None = None, overrides: dict[str, Any] | None = None,
                 repo: str | Path | None = None, session_profile: str | None = None) -> Config:
-    """Defaults < ~/.config/kch/config.toml < <repo>/.kch.toml < --config/KCH_CONFIG < model profile
-    < KCH_* env < CLI.
+    """Defaults < ~/.config/kcode/config.toml < <repo>/.kcode.toml < --config/KCODE_CONFIG < model profile
+    < KCODE_* env < CLI.
 
-    The profile: --profile / KCH_PROFILE, else --model / KCH_MODEL when it names a profile (otherwise
+    The profile: --profile / KCODE_PROFILE, else --model / KCODE_MODEL when it names a profile (otherwise
     they stay the model id as before), else the stored session's (resume), else the one remembered
-    for the repository (``kch model use``), else ``default_model``; none = the [kch] values."""
+    for the repository (``kcode model use``), else ``default_model``; none = the [kcode] values."""
     cfg = Config()
     names = {f.name for f in fields(cfg)}
     for source in config_sources(path, repo):
-        repo_file = repo is not None and source == Path(repo) / '.kch.toml'
+        repo_file = repo is not None and source == project_file(repo)
         _apply_file(cfg, source, names, REPO_FORBIDDEN if repo_file else ())
     overrides = dict(overrides or {})
     env_skip: set = set()
-    if cfg.models or overrides.get('profile') or os.environ.get('KCH_PROFILE'):
+    if cfg.models or overrides.get('profile') or env('PROFILE'):
         from .models import STANDARD, apply_profile, remembered_profile
-        explicit = overrides.pop('profile', None) or os.environ.get('KCH_PROFILE') or ''
+        explicit = overrides.pop('profile', None) or env('PROFILE') or ''
         env_skip |= {'profile', 'default_model'}
         named = overrides.get('model') if overrides.get('model') in cfg.models else ''
         if named:
@@ -440,36 +468,36 @@ def load_config(path: str | None = None, overrides: dict[str, Any] | None = None
                 raise ValueError(f'--profile {explicit} and --model {named} (also a profile name) contradict each other; '
                                  'leave one of them out')
             explicit = explicit or named
-        if os.environ.get('KCH_MODEL') in cfg.models:
+        if env('MODEL') in cfg.models:
             env_skip.add('model')  # a profile name is never sent as a model id (also with --profile standard)
-            explicit = explicit or os.environ['KCH_MODEL']
+            explicit = explicit or env('MODEL')
         if session_profile is not None:
             # a stored session keeps its own model ('' = standard): a different one means a new session
             if explicit and (explicit if explicit != STANDARD else '') != session_profile:
                 raise ValueError(f'the session ran with profile {session_profile or STANDARD}; a different model '
-                                 f'starts a new session (kch chat --profile {explicit} or /model)')
+                                 f'starts a new session (kcode chat --profile {explicit} or /model)')
             chosen = session_profile
         else:
             chosen = explicit
             if not chosen and repo is not None:
-                state = overrides.get('state_dir') or os.environ.get('KCH_STATE_DIR') or cfg.state_dir
+                state = overrides.get('state_dir') or env('STATE_DIR') or cfg.state_dir
                 chosen = remembered_profile(Config(state_dir=state).runs_dir(), repo, cfg.models)
-            chosen = chosen or os.environ.get('KCH_DEFAULT_MODEL') or cfg.default_model
+            chosen = chosen or env('DEFAULT_MODEL') or cfg.default_model
         if chosen and chosen != STANDARD:
             apply_profile(cfg, chosen)
-            # The chosen profile is the endpoint: KCH_* variables of the [kch] endpoint (e.g. a local
-            # KCH_API_KEY) never reach another profile's server; CLI flags still win (explicit).
+            # The chosen profile is the endpoint: KCODE_* variables of the [kcode] endpoint (e.g. a local
+            # KCODE_API_KEY) never reach another profile's server; CLI flags still win (explicit).
             env_skip |= {'base_url', 'model', 'api_key', 'headers', 'context_window'}
     else:
         overrides.pop('profile', None)
     for name in names:
         if name in env_skip:
             continue
-        env = os.environ.get(f'KCH_{name.upper()}')
-        if env is not None and env != '':
-            setattr(cfg, name, _coerce(name, env, getattr(cfg, name)))
+        value = env(name.upper())
+        if value is not None and value != '':
+            setattr(cfg, name, _coerce(name, value, getattr(cfg, name)))
     cfg.effort_explicit = (overrides.get('reasoning_effort') is not None
-                           or bool(os.environ.get('KCH_REASONING_EFFORT')))
+                           or bool(env('REASONING_EFFORT')))
     for key, value in overrides.items():
         if value is None:
             continue
@@ -486,8 +514,8 @@ def load_config(path: str | None = None, overrides: dict[str, Any] | None = None
                          ('reasoning_effort_via', EFFORT_VIA)):
         if getattr(cfg, key) not in allowed:
             raise ValueError(f'{key}: got {getattr(cfg, key)!r}; allowed: {", ".join(allowed)}')
-    if os.environ.get('KCH_LEVERS'):
-        retired_levers(os.environ['KCH_LEVERS'], 'KCH_LEVERS')
+    if env('LEVERS'):
+        retired_levers(env('LEVERS'), 'KCODE_LEVERS')
     allowed_efforts = effort_levels(cfg)
     if cfg.reasoning_effort not in allowed_efforts:
         raise ValueError(f'reasoning_effort: got {cfg.reasoning_effort!r}; allowed: {", ".join(allowed_efforts)}')
@@ -505,7 +533,7 @@ def load_config(path: str | None = None, overrides: dict[str, Any] | None = None
     cfg.headers = {str(k): expand_secret(str(v), f'headers.{k}') for k, v in cfg.headers.items()}
     if cfg.mcp_servers:
         from .mcp import check_servers
-        check_servers(cfg.mcp_servers, 'mcp_servers (configuration, KCH_MCP_SERVERS, CLI)')
+        check_servers(cfg.mcp_servers, 'mcp_servers (configuration, KCODE_MCP_SERVERS, CLI)')
     if cfg.mcp_restrict:
         from .mcp import project_restrictions
         project_restrictions(cfg.mcp_restrict, 'mcp_restrict')

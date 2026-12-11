@@ -35,8 +35,8 @@ class Checkpoints:
 
     def _git(self, *args: str, check: bool = True, data: Optional[bytes] = None) -> subprocess.CompletedProcess:
         env = dict(os.environ, GIT_DIR=str(self.git_dir), GIT_WORK_TREE=str(self.repo),
-                   GIT_INDEX_FILE=str(self.git_dir / 'kch-index'), GIT_AUTHOR_NAME='kch', GIT_AUTHOR_EMAIL='kch@localhost',
-                   GIT_COMMITTER_NAME='kch', GIT_COMMITTER_EMAIL='kch@localhost')
+                   GIT_INDEX_FILE=str(self.git_dir / 'kcode-index'), GIT_AUTHOR_NAME='kcode', GIT_AUTHOR_EMAIL='kcode@localhost',
+                   GIT_COMMITTER_NAME='kcode', GIT_COMMITTER_EMAIL='kcode@localhost')
         argv = ['git', '-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', *args]
         if data is not None:  # binary in/out (blobs)
             proc = subprocess.run(argv, cwd=self.repo, env=env, input=data, capture_output=True)
@@ -89,7 +89,7 @@ class Checkpoints:
         full.parent.mkdir(parents=True, exist_ok=True)
         if mode is None:
             mode = self._mode(path)
-        fd, tmp = tempfile.mkstemp(prefix='.kch-undo-', dir=full.parent)
+        fd, tmp = tempfile.mkstemp(prefix='.kcode-undo-', dir=full.parent)
         try:
             with os.fdopen(fd, 'wb') as stream:
                 stream.write(content)
@@ -284,8 +284,8 @@ class Checkpoints:
         self._ensure()
         return {'GIT_DIR': str(self.git_dir), 'GIT_WORK_TREE': str(self.repo),
                 'GIT_INDEX_FILE': str(self.git_dir / 'work-index'), 'GIT_CONFIG_NOSYSTEM': '1',
-                'GIT_AUTHOR_NAME': 'kch', 'GIT_AUTHOR_EMAIL': 'kch@localhost',
-                'GIT_COMMITTER_NAME': 'kch', 'GIT_COMMITTER_EMAIL': 'kch@localhost'}
+                'GIT_AUTHOR_NAME': 'kcode', 'GIT_AUTHOR_EMAIL': 'kcode@localhost',
+                'GIT_COMMITTER_NAME': 'kcode', 'GIT_COMMITTER_EMAIL': 'kcode@localhost'}
 
     def work_reset(self, commit: str) -> bool:
         """A resumed session: its stored base commit is the folder's HEAD and index again (False when the
@@ -362,7 +362,7 @@ class Checkpoints:
 
 @dataclass
 class UndoOutcome:
-    """What an undo of one task did – the same for ``/undo`` in a session and ``kch undo`` of a stored run."""
+    """What an undo of one task did – the same for ``/undo`` in a session and ``kcode undo`` of a stored run."""
     done: list = field(default_factory=list)          # files taken back (or partly)
     kept: list = field(default_factory=list)          # overlapping stretches left in the later version
     failed: list = field(default_factory=list)        # files that could not be written (the undo entry stays)

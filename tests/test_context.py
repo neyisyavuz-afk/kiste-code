@@ -1,8 +1,8 @@
 """Context budget: offloading, notes turn, compaction with keep-recent, clean replay."""
-from kch.agent import Agent
-from kch.config import Config
-from kch.model import ContextLengthError, ScriptedModel
-from kch.prompt import NOTES_TURN
+from kiste_code.agent import Agent
+from kiste_code.config import Config
+from kiste_code.model import ContextLengthError, ScriptedModel
+from kiste_code.prompt import NOTES_TURN
 
 from conftest import call, estimate, last_user, step
 

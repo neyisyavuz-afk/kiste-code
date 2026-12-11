@@ -1,6 +1,6 @@
-# Synthetic coding bench for kch vs. OpenCode
+# Synthetic coding bench for kcode vs. OpenCode
 
-Synthetic, realistic tasks for the A/B comparison of two harnesses (or two kch versions) with the same
+Synthetic, realistic tasks for the A/B comparison of two harnesses (or two kcode versions) with the same
 local model. No real company data, no network dependency in the start projects.
 
 **Note on the public repository:** `bench/hidden/` (hidden acceptance tests and reference solutions) and
@@ -31,7 +31,7 @@ run from `bench/hidden/<ID>/` against the run copy.
 
 - Every run works in a fresh copy of `start/` outside the repo.
 - The runner creates in the copy a symlink `.venv` to a shared Python venv with pytest
-  (`/tmp/bench-venv`, without a kch repo path). Start projects contain **no** `.venv`.
+  (`/tmp/bench-venv`, without a kcode repo path). Start projects contain **no** `.venv`.
 - Python acceptance tests read `TARGET_DIR` (absolute path to the run copy or `referenz/`), set
   `sys.path` to this directory and import only the project. Call:
   `/tmp/bench-venv/bin/python -m pytest -q bench/hidden/<ID>/test_acceptance.py`.

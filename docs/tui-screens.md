@@ -1,13 +1,13 @@
-# kch TUI: screen captures (100 × 40)
+# kcode TUI: screen captures (100 × 40)
 
-Real terminal captures: prompt_toolkit writes its escape sequences into a terminal emulator (pyte); the text is what a human sees (without colors). Produced and checked by `tests/test_tui_snapshots.py` (snapshot tests; regenerate with `KCH_UPDATE_SNAPSHOTS=1`). Variable values (times, tokens, run names) are replaced.
+Real terminal captures: prompt_toolkit writes its escape sequences into a terminal emulator (pyte); the text is what a human sees (without colors). Produced and checked by `tests/test_tui_snapshots.py` (snapshot tests; regenerate with `KCODE_UPDATE_SNAPSHOTS=1`). Variable values (times, tokens, run names) are replaced.
 
 Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, input prompt and borders; green for `●` finished tools, "Tests green" and diff lines with `+`; red for errors, diff with `−` and the "Allow all" mode; blue for "Ask", violet for "Plan"; everything secondary dimmed gray.
 
 ## One task: tools, diff, Markdown answer, compact report
 
 ```text
- kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
 ● edit_file  calc.py  +1 −1
   ⎿ calc.py changed.
@@ -34,7 +34,7 @@ Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, inpu
 ── Report: completed ─────────────────────────────────────────────────────────────────────────────
   add fixed
   Files
-    Changed in this task (per kch): 1 file: calc.py
+    Changed in this task (per kcode): 1 file: calc.py
     calc.py | 2 +-
     1 file changed, 1 insertion(+), 1 deletion(-)
   Tests  green (exit 0) – 2 passed
@@ -52,7 +52,7 @@ Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, inpu
 ## Approval dialog (git push) with "always in this project"
 
 ```text
- kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
 ──── new session · profile qwen38-uncensored · qwen3.8-27b-uncensored · run YYYYMMDD-hhmmss-… ────
 
@@ -97,7 +97,7 @@ Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, inpu
 ## After Shift-Tab: Plan mode in the status line
 
 ```text
- kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
 ──── new session · profile qwen38-uncensored · qwen3.8-27b-uncensored · run YYYYMMDD-hhmmss-… ────
 

@@ -2,13 +2,13 @@
 
 Taken over from Hermes-Agent ``agent/prompt_builder.py`` / ``agent/subdirectory_hints.py`` (MIT):
 * At the start exactly one kind of project file is loaded, the first that exists in the repo
-  root: ``.kch.md``/``KCH.md``, then ``AGENTS.md`` (``AGENTS.override.md`` wins), then
+  root: ``.kcode.md``/``KCODE.md``, then ``AGENTS.md`` (``AGENTS.override.md`` wins), then
   ``CLAUDE.md``, then ``.cursorrules``. Additionally the user's own
-  ``~/.config/kch/instructions.md`` (personal preferences for every project). Both go into the
+  ``~/.config/kcode/instructions.md`` (personal preferences for every project). Both go into the
   system prompt once – it stays byte-identical for the whole run (prefix cache).
 * A file larger than ``instructions_chars`` keeps 70 % head and 20 % tail with a ``read_file``
   pointer to the middle; nothing disappears silently.
-* Subdirectory files (``AGENTS.md``/``CLAUDE.md``/``.kch.md`` below the root) are not put into
+* Subdirectory files (``AGENTS.md``/``CLAUDE.md``/``.kcode.md`` below the root) are not put into
   the system prompt; the first time a tool touches that directory, the file is appended to that
   tool result, once per directory.
 """
@@ -18,14 +18,14 @@ import os
 from pathlib import Path
 from typing import Iterable, Optional
 
-ROOT_KINDS = (('.kch.md', 'KCH.md'), ('AGENTS.override.md', 'AGENTS.md', 'agents.md'), ('CLAUDE.md', 'claude.md'),
+ROOT_KINDS = (('.kcode.md', 'KCODE.md', '.kch.md', 'KCH.md'), ('AGENTS.override.md', 'AGENTS.md', 'agents.md'), ('CLAUDE.md', 'claude.md'),
               ('.cursorrules',))
-SUBDIR_NAMES = ('.kch.md', 'AGENTS.override.md', 'AGENTS.md', 'CLAUDE.md')
+SUBDIR_NAMES = ('.kcode.md', '.kch.md', 'AGENTS.override.md', 'AGENTS.md', 'CLAUDE.md')
 
 
 def user_instructions_path() -> Path:
-    base = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
-    return Path(base) / 'kch' / 'instructions.md'
+    from .config import config_dir
+    return config_dir() / 'instructions.md'
 
 
 def _fit(text: str, limit: int, where: str, store=None) -> str:

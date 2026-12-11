@@ -424,7 +424,7 @@ def request_params(cfg: Config, effort: Optional[str] = None, max_tokens: Option
     """The request fields besides messages and tools – the one place that builds them (sent with every request, and
     recorded once in the trace's start event so a bench manifest names the effective parameters).
 
-    The reply budget is the one kch computed for this request (it never exceeds the window's room); a max_tokens in
+    The reply budget is the one kcode computed for this request (it never exceeds the window's room); a max_tokens in
     extra_body is the profile's cap on it, never a replacement. With the Denkstufe "off", a level left in extra_body
     for another wire format is not sent either."""
     from .config import effort_via
@@ -444,7 +444,7 @@ def request_params(cfg: Config, effort: Optional[str] = None, max_tokens: Option
 class OpenAIChatModel:
     """POST {base_url}/chat/completions; retries only transport errors.
 
-    Non-streaming by default (headless ``kch run``/``chat``). ``stream=True`` (the TUI) asks for
+    Non-streaming by default (headless ``kcode run``/``chat``). ``stream=True`` (the TUI) asks for
     server-sent events and reports each delta to ``on_delta(kind, text)``; the assembled reply is
     the same ``Reply`` a non-streamed request gives. ``abort()`` (another thread) ends the request
     in flight; the call then raises ``KeyboardInterrupt`` like Ctrl-C in the terminal."""
@@ -583,9 +583,9 @@ class OpenAIChatModel:
                     continue
                 if server_error:  # the 500 was the server dying; its hint matters more than the refused retries
                     raise ModelError(f'{server_error} Unreachable afterwards: {err} '
-                                     '(session stays saved: kch resume last)') from None
+                                     '(session stays saved: kcode resume last)') from None
                 raise ModelError(f'Endpoint {url} unreachable after {self.retries + 1} attempts: {err} '
-                                 '(session stays saved: kch resume last)') from None
+                                 '(session stays saved: kcode resume last)') from None
         raise ModelError('unreachable')
 
 

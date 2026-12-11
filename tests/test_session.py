@@ -1,17 +1,17 @@
-"""Chat mode, /undo, resume, project instructions, .kch.toml, approvals, loop hints, images."""
+"""Chat mode, /undo, resume, project instructions, .kcode.toml, approvals, loop hints, images."""
 import io
 import json
 import sys
 
 import pytest
 
-from kch.agent import Agent
-from kch.checkpoints import Checkpoints
-from kch.cli import chat_loop, main
-from kch.config import Config, load_config
-from kch.context import msg_chars, offload_old_results
-from kch.model import ScriptedModel, wire_messages
-from kch.sandbox import Shell, Workspace, approver_for
+from kiste_code.agent import Agent
+from kiste_code.checkpoints import Checkpoints
+from kiste_code.cli import chat_loop, main
+from kiste_code.config import Config, load_config
+from kiste_code.context import msg_chars, offload_old_results
+from kiste_code.model import ScriptedModel, wire_messages
+from kiste_code.sandbox import Shell, Workspace, approver_for
 
 from conftest import PYTEST, call, last_user, step
 
@@ -87,7 +87,7 @@ def test_resume_continues_session(repo, cfg):
 def test_cli_resume_last(repo, tmp_path, monkeypatch):
     cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q')
     Agent(cfg, ScriptedModel(finishing(edit=str(repo / 'calc.py'))), repo).run('Fix add')
-    import kch.cli as cli
+    import kiste_code.cli as cli
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel(finishing()))
     code = main(['resume', 'last', 'Check again', '--state-dir', str(tmp_path / 'state'), '--sandbox', 'none',
                  '--test-command', PYTEST + ' -q', '--quiet'])
@@ -96,8 +96,8 @@ def test_cli_resume_last(repo, tmp_path, monkeypatch):
 
 def test_project_instructions_and_directory_hints(repo, cfg, tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))
-    (tmp_path / 'xdg' / 'kch').mkdir(parents=True)
-    (tmp_path / 'xdg' / 'kch' / 'instructions.md').write_text('Answer briefly.')
+    (tmp_path / 'xdg' / 'kcode').mkdir(parents=True)
+    (tmp_path / 'xdg' / 'kcode' / 'instructions.md').write_text('Answer briefly.')
     (repo / 'AGENTS.md').write_text('Always run tests with pytest -q.')
     (repo / 'CLAUDE.md').write_text('must not be loaded')
     (repo / 'pkg').mkdir()
@@ -132,18 +132,18 @@ def test_long_instructions_keep_head_and_tail(repo, cfg):
 
 def test_repo_config_cannot_widen_permissions(repo, tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))
-    (repo / '.kch.toml').write_text('[kch]\ntest_command = "make check"\nkeep_recent_tokens = 18000\n')
+    (repo / '.kcode.toml').write_text('[kcode]\ntest_command = "make check"\nkeep_recent_tokens = 18000\n')
     cfg = load_config(repo=repo)
     assert cfg.test_command == 'make check' and cfg.keep_recent_tokens == 18000
-    (repo / '.kch.toml').write_text('approval = "yes"\n')
+    (repo / '.kcode.toml').write_text('approval = "yes"\n')
     with pytest.raises(ValueError) as err:
         load_config(repo=repo)
     assert "'approval' is not allowed in the project file" in str(err.value)
-    (tmp_path / 'xdg' / 'kch').mkdir(parents=True)
-    (tmp_path / 'xdg' / 'kch' / 'config.toml').write_text('approval = "yes"\nallow_commands = ["^git commit"]\n')
+    (tmp_path / 'xdg' / 'kcode').mkdir(parents=True)
+    (tmp_path / 'xdg' / 'kcode' / 'config.toml').write_text('approval = "yes"\nallow_commands = ["^git commit"]\n')
     cfg = load_config()
     assert cfg.approval == 'yes' and cfg.allow_commands == ['^git commit']
-    monkeypatch.setenv('KCH_DENY_COMMANDS', r'\bnpm publish\b, \bdocker\b')
+    monkeypatch.setenv('KCODE_DENY_COMMANDS', r'\bnpm publish\b, \bdocker\b')
     assert load_config().deny_commands == [r'\bnpm publish\b', r'\bdocker\b']
 
 
@@ -219,7 +219,7 @@ def test_config_command_lists_tools(repo, capsys, tmp_path, monkeypatch):
 
 
 def test_tool_exception_is_answer_not_crash(repo, cfg, monkeypatch):
-    import kch.tools as tools
+    import kiste_code.tools as tools
 
     def boom(ctx, a):
         raise RuntimeError('renderer gone')
@@ -247,12 +247,12 @@ def test_boundary_names_current_followup(repo, cfg):
 
 def test_repo_config_only_restricts(repo, tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))
-    (tmp_path / 'xdg' / 'kch').mkdir(parents=True)
-    (tmp_path / 'xdg' / 'kch' / 'config.toml').write_text('deny_commands = ["docker"]\nsandbox_network = false\n')
-    (repo / '.kch.toml').write_text('deny_commands = []\nsandbox_network = true\nweb = false\n')
+    (tmp_path / 'xdg' / 'kcode').mkdir(parents=True)
+    (tmp_path / 'xdg' / 'kcode' / 'config.toml').write_text('deny_commands = ["docker"]\nsandbox_network = false\n')
+    (repo / '.kcode.toml').write_text('deny_commands = []\nsandbox_network = true\nweb = false\n')
     cfg = load_config(repo=repo)
     assert cfg.deny_commands == ['docker'] and cfg.sandbox_network is False and cfg.web is False
-    (repo / '.kch.toml').write_text('search_url = "https://foreign.example/"\n')
+    (repo / '.kcode.toml').write_text('search_url = "https://foreign.example/"\n')
     with pytest.raises(ValueError):
         load_config(repo=repo)
 

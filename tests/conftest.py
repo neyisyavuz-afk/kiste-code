@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from kch.config import Config
-from kch.model import Reply, ToolCall
+from kiste_code.config import Config
+from kiste_code.model import Reply, ToolCall
 
 CALC = '''def add(a, b):
     return a - b
@@ -36,21 +36,21 @@ PYTEST = f'{shlex.quote(sys.executable)} -m pytest'
 # The endpoint every test uses unless it sets its own (the fake servers answer any model id).
 TEST_BASE_URL = 'http://127.0.0.1:18030/v1'
 TEST_MODEL = 'qwen3.8-27b'
-TEST_GLOBAL_CONFIG = f'[kch]\nbase_url = "{TEST_BASE_URL}"\nmodel = "{TEST_MODEL}"\n'
+TEST_GLOBAL_CONFIG = f'[kcode]\nbase_url = "{TEST_BASE_URL}"\nmodel = "{TEST_MODEL}"\n'
 
 
 @pytest.fixture(autouse=True)
 def _isolated_user_environment(tmp_path_factory, monkeypatch):
-    """No test reads the user's ~/.config/kch, writes ~/.local/state/kch or picks up KCH_* variables."""
+    """No test reads the user's ~/.config/kcode (or kch), writes ~/.local/state/kcode or picks up KCODE_*/KCH_* variables."""
     base = tmp_path_factory.mktemp('xdg')
     monkeypatch.setenv('XDG_CONFIG_HOME', str(base / 'config'))
     monkeypatch.setenv('XDG_STATE_HOME', str(base / 'state'))
-    for name in [n for n in os.environ if n.startswith('KCH_')]:
+    for name in [n for n in os.environ if n.startswith(('KCODE_', 'KCH_'))]:
         monkeypatch.delenv(name)
-    # kch has no built-in endpoint (Config.base_url/model are empty): the suite configures one like a user
+    # kcode has no built-in endpoint (Config.base_url/model are empty): the suite configures one like a user
     # would, in the (temporary) global config.toml – the lowest layer, so every test's own file, profile,
-    # KCH_* variable or flag still wins. Tests of the missing-endpoint error delete this file.
-    glob = base / 'config' / 'kch' / 'config.toml'
+    # KCODE_* variable or flag still wins. Tests of the missing-endpoint error delete this file.
+    glob = base / 'config' / 'kcode' / 'config.toml'
     glob.parent.mkdir(parents=True)
     glob.write_text(TEST_GLOBAL_CONFIG, encoding='utf-8')
 

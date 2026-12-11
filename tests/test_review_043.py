@@ -12,13 +12,13 @@ import os
 
 import pytest
 
-from kch.agent import Agent
-from kch.config import Config
-from kch.context import Meter, estimate_tokens
-from kch.finalcheck import run_checks, signature_breaks
-from kch.model import ScriptedModel
-from kch.prompt import EDIT_HINT, SYSTEM_PROMPT
-from kch.tools import Probe, ToolError, take_snapshot
+from kiste_code.agent import Agent
+from kiste_code.config import Config
+from kiste_code.context import Meter, estimate_tokens
+from kiste_code.finalcheck import run_checks, signature_breaks
+from kiste_code.model import ScriptedModel
+from kiste_code.prompt import EDIT_HINT, SYSTEM_PROMPT
+from kiste_code.tools import Probe, ToolError, take_snapshot
 
 from conftest import PYTEST, call, estimate, git, last_user, step
 from test_tools import run  # noqa: F401  (fixture-free helper: run(ctx, name, **args))
@@ -49,7 +49,7 @@ def test_apply_patch_is_all_or_nothing_also_when_a_write_fails(ctx, repo, monkey
     with pytest.raises(ToolError, match='rolled back'):
         run(ctx, 'apply_patch', patch=patch)
     assert (repo / 'calc.py').read_text() == before and (repo / 'b.py').read_text() == 'b = 1\n'
-    assert not list(repo.rglob('.kch-*'))
+    assert not list(repo.rglob('.kcode-*'))
 
 
 def test_each_mutation_is_a_trace_record(repo, cfg):
@@ -240,7 +240,7 @@ CHANGE_B = '--- a/b.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-before\n+after\n'
 
 
 def test_staging_failure_removes_partial_file_and_created_parents(ctx, repo, monkeypatch):
-    from kch import tools
+    from kiste_code import tools
 
     real_stage = tools._stage
     (repo / 'b.txt').write_text('before\n')
@@ -256,7 +256,7 @@ def test_staging_failure_removes_partial_file_and_created_parents(ctx, repo, mon
         run(ctx, 'apply_patch', patch=CHANGE_B + '--- /dev/null\n+++ b/new/deep/a.txt\n@@ -0,0 +1 @@\n+x\n')
     assert (repo / 'b.txt').read_text() == 'before\n'
     assert not (repo / 'new').exists()
-    assert not list(repo.rglob('.kch-*'))
+    assert not list(repo.rglob('.kcode-*'))
 
 
 @pytest.mark.parametrize('rollback_fails', [False, True])
@@ -281,19 +281,19 @@ def test_rollback_restores_crlf_and_mode_and_names_only_unrestored_paths(ctx, re
     assert calls == [('after', 'b.txt'), ('before', 'calc.py')]
     assert (repo / 'b.txt').read_text() == 'before\n'
     if rollback_fails:
-        backups = list(repo.rglob('.kch-*/before'))
+        backups = list(repo.rglob('.kcode-*/before'))
         assert len(backups) == 1 and backups[0].read_bytes() == before
         assert str(backups[0]) in str(exc.value)
         assert 'partial rollback, not restored: calc.py' in str(exc.value)
         assert not calc.exists()
     else:
-        assert not list(repo.rglob('.kch-*'))
+        assert not list(repo.rglob('.kcode-*'))
         assert 'rolled back' in str(exc.value)
         assert calc.read_bytes() == before and calc.stat().st_mode & 0o777 == 0o751
 
 
 def test_commit_refuses_a_competing_edit_before_touching_any_target(ctx, repo, monkeypatch):
-    from kch import tools
+    from kiste_code import tools
 
     b_file = repo / 'b.txt'
     b_file.write_text('before\n')
@@ -311,7 +311,7 @@ def test_commit_refuses_a_competing_edit_before_touching_any_target(ctx, repo, m
     with pytest.raises(ToolError, match='original state.*changed'):
         run(ctx, 'apply_patch', patch=DELETE_CALC + CHANGE_B)
     assert b_file.read_text() == 'human\n' and calc.read_bytes() == original
-    assert not list(repo.rglob('.kch-*'))
+    assert not list(repo.rglob('.kcode-*'))
 
 
 def test_patch_rename_after_edit_has_one_state_per_path_and_keeps_crlf_and_mode(ctx, repo):
@@ -384,11 +384,11 @@ def test_interrupt_rolls_back_and_propagates(ctx, repo, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         run(ctx, 'apply_patch', patch=DELETE_CALC + CHANGE_B)
     assert (repo / 'calc.py').read_bytes() == original
-    assert not list(repo.rglob('.kch-*'))
+    assert not list(repo.rglob('.kcode-*'))
 
 
 def test_cleanup_warning_records_success(ctx, repo, monkeypatch):
-    from kch import tools
+    from kiste_code import tools
     def fail(_):
         raise OSError('cleanup failed')
     monkeypatch.setattr(tools.shutil, 'rmtree', fail)
@@ -425,7 +425,7 @@ def test_interrupt_preserves_backup_if_rollback_fails(ctx, repo, monkeypatch):
     monkeypatch.setattr(os, 'replace', fail)
     with pytest.raises(KeyboardInterrupt) as exc:
         run(ctx, 'apply_patch', patch=DELETE_CALC + CHANGE_B)
-    backup, = repo.rglob('.kch-*/before')
+    backup, = repo.rglob('.kcode-*/before')
     assert backup.read_bytes() == original
     assert str(backup) in ' '.join(exc.value.__notes__)
 

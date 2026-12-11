@@ -4,13 +4,13 @@ ruff F821/F811, if installed) says an edit of a Python file introduced. K8 stays
 import os
 import stat
 
-from kch.agent import Agent
-from kch.config import Config
-from kch.model import ScriptedModel
-from kch.notepad import Notepad
-from kch.sandbox import Shell, Workspace
-from kch.storage import OutputStore
-from kch.tools import RunFacts, ToolContext, build_registry, diff_overview
+from kiste_code.agent import Agent
+from kiste_code.config import Config
+from kiste_code.model import ScriptedModel
+from kiste_code.notepad import Notepad
+from kiste_code.sandbox import Shell, Workspace
+from kiste_code.storage import OutputStore
+from kiste_code.tools import RunFacts, ToolContext, build_registry, diff_overview
 
 from conftest import call, step
 

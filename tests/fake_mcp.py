@@ -7,7 +7,7 @@ import sys
 
 from mcp.server.mcpserver import MCPServer
 
-server = MCPServer('kch-fake')
+server = MCPServer('kcode-fake')
 
 
 @server.tool(description='Returns the text unchanged.')

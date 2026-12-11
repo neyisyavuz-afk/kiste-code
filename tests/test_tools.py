@@ -1,10 +1,10 @@
 """Paging, correcting error messages, shell policy, output storage."""
 import pytest
 
-from kch.notepad import Notepad
-from kch.sandbox import Shell, Workspace, deny_all
-from kch.storage import OutputStore
-from kch.tools import RunFacts, ToolContext, ToolError, build_registry
+from kiste_code.notepad import Notepad
+from kiste_code.sandbox import Shell, Workspace, deny_all
+from kiste_code.storage import OutputStore
+from kiste_code.tools import RunFacts, ToolContext, ToolError, build_registry
 
 
 @pytest.fixture
@@ -164,7 +164,7 @@ def test_bwrap_sandbox_keeps_writes_in_repo(repo):
     shell = Shell(Workspace(repo), 'auto')
     if not shell.use_bwrap:
         pytest.skip('bwrap not usable here (e.g. a container without user namespaces)')
-    res = shell.run('echo ok > inside.txt && (echo x > /usr/kch-test 2>/dev/null || echo blocked)')
+    res = shell.run('echo ok > inside.txt && (echo x > /usr/kcode-test 2>/dev/null || echo blocked)')
     assert (repo / 'inside.txt').exists() and 'blocked' in res.output
 
 
@@ -176,7 +176,7 @@ def test_full_page_of_typical_source_stays_inline(ctx, repo):
 
 
 def test_build_artifacts_are_no_changes(ctx, repo):
-    from kch.tools import changed_files
+    from kiste_code.tools import changed_files
     (repo / '__pycache__').mkdir()
     (repo / '__pycache__' / 'calc.cpython-314.pyc').write_bytes(b'\0')
     (repo / 'x.pyc').write_bytes(b'\0')
@@ -190,7 +190,7 @@ def test_more_risky_git_forms(ctx, command):
         run(ctx, 'shell', command=command)
 
 
-@pytest.mark.parametrize('command', ['rm --force a.txt', 'git merge-base HEAD HEAD', 'rm -f /tmp/kch-x.log',
+@pytest.mark.parametrize('command', ['rm --force a.txt', 'git merge-base HEAD HEAD', 'rm -f /tmp/kcode-x.log',
                                      'git log --oneline -1', 'git checkout -b new-test-branch', 'git reset'])
 def test_harmless_commands_run_without_approval(ctx, command):
     assert run(ctx, 'shell', command=command).startswith('exit')

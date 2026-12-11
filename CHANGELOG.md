@@ -5,6 +5,12 @@ Every fix listed here comes with a regression test (`tests/test_review_04*.py`, 
 
 ## Unreleased
 
+- **New name: Kiste Code, command `kcode`** (was kch / KIste Coding Harness). Package `kiste-code`, Python module
+  `kiste_code` (`python -m kiste_code`), config `~/.config/kcode/config.toml` with a `[kcode]` table, project files
+  `.kcode.toml`, `.kcode.md` and `.kcode/commands/`, variables `KCODE_*`, runs under `~/.local/state/kcode`.
+  The old names keep working: `~/.config/kch` and `~/.local/state/kch` are used while no `kcode` directory exists,
+  `.kch.toml`, `[kch]`, `.kch.md`, `.kch/commands/` and `KCH_*` are read (the new name wins), and the `kch` command
+  is an alias. `kch.example.toml` is now `kcode.example.toml`.
 - **Everything is English now:** terminal UI, CLI messages, system prompt, tool descriptions, tool results and
   hints, report, and docs (`docs/README.de.md` is gone; `docs/hermes-vergleich.md` is `docs/hermes-comparison.md`).
   German input keeps working where kch reads it: `j`/`ja` for yes, permission sentences such as "du darfst
@@ -75,7 +81,7 @@ Fix round after an independent code review.
   level is dropped; `.kch.toml` may not set the effort or the request body.
 - Reply reserve never exceeds the free space; compaction, paging and streaming robustness fixes; the browser runs on
   its own long-lived thread per session; `sandbox = "bwrap"` / `sandbox_network = false` fail visibly at start when
-  the isolation is not available. One version source (`kch.__version__`), checked in CI.
+  the isolation is not available. One version source (`kiste_code.__version__`), checked in CI.
 - Less friction: no mandatory start note, checks "matching the task" instead of "run_tests until green", tool
   descriptions recommend instead of forbid.
 

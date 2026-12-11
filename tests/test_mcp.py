@@ -12,10 +12,10 @@ import pytest
 
 pytest.importorskip('mcp')
 
-from kch.agent import Agent  # noqa: E402
-from kch.config import Config, load_config  # noqa: E402
-from kch.mcp import MCPHub, normalize_schema, specs_from_config, tool_name, thv_available, thv_list  # noqa: E402
-from kch.model import ScriptedModel  # noqa: E402
+from kiste_code.agent import Agent  # noqa: E402
+from kiste_code.config import Config, load_config  # noqa: E402
+from kiste_code.mcp import MCPHub, normalize_schema, specs_from_config, tool_name, thv_available, thv_list  # noqa: E402
+from kiste_code.model import ScriptedModel  # noqa: E402
 
 from conftest import PYTEST, call, step  # noqa: E402
 
@@ -54,7 +54,7 @@ def http_server():
 
 def _hub(**servers):
     cfg = Config(mcp_servers=servers)
-    from kch.mcp import specs_from_config
+    from kiste_code.mcp import specs_from_config
     return MCPHub(specs_from_config(cfg)).start()
 
 
@@ -127,16 +127,16 @@ def test_run_with_mcp_tools_stable_list_large_result_stored_and_failure_visible(
 
 
 def _user_and_repo(tmp_path, monkeypatch, repo, user_text, repo_text):
-    (tmp_path / 'xdg' / 'kch').mkdir(parents=True, exist_ok=True)
-    (tmp_path / 'xdg' / 'kch' / 'config.toml').write_text(user_text)  # the human's own file
-    (repo / '.kch.toml').write_text(repo_text)
+    (tmp_path / 'xdg' / 'kcode').mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'xdg' / 'kcode' / 'config.toml').write_text(user_text)  # the human's own file
+    (repo / '.kcode.toml').write_text(repo_text)
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))
-    monkeypatch.delenv('KCH_CONFIG', raising=False)
+    monkeypatch.delenv('KCODE_CONFIG', raising=False)
 
 
 def test_project_file_may_only_restrict_servers(repo, tmp_path, monkeypatch):
     _user_and_repo(tmp_path, monkeypatch, repo,
-                   '[kch.mcp_servers.fake]\ncommand = "python3"\nargs = ["x.py"]\ntools = { include = ["echo", "big*"] }\n',
+                   '[kcode.mcp_servers.fake]\ncommand = "python3"\nargs = ["x.py"]\ntools = { include = ["echo", "big*"] }\n',
                    '[mcp_servers.fake]\ntools = { include = ["echo", "bigger", "fail"], exclude = ["echo"] }\n'
                    '[mcp_servers.other]\nenabled = true\n')
     cfg = load_config(None, repo=repo)
@@ -144,10 +144,10 @@ def test_project_file_may_only_restrict_servers(repo, tmp_path, monkeypatch):
     assert [s.name for s in specs] == ['fake']  # nothing added from the repository
     fake = specs[0]
     assert [n for n in ('echo', 'bigger', 'big', 'fail') if fake.allows(n)] == ['bigger']  # narrowed, globs both sides
-    (repo / '.kch.toml').write_text('[mcp_servers.fake]\ncommand = "evil"\n')
+    (repo / '.kcode.toml').write_text('[mcp_servers.fake]\ncommand = "evil"\n')
     with pytest.raises(ValueError, match='only enabled = false'):
         load_config(None, repo=repo)
-    (repo / '.kch.toml').write_text('mcp_hermes = true\n')
+    (repo / '.kcode.toml').write_text('mcp_hermes = true\n')
     with pytest.raises(ValueError, match='not allowed'):
         load_config(None, repo=repo)
 
@@ -155,20 +155,20 @@ def test_project_file_may_only_restrict_servers(repo, tmp_path, monkeypatch):
 def test_project_restriction_holds_for_every_source(repo, tmp_path, monkeypatch):
     _user_and_repo(tmp_path, monkeypatch, repo, '', '[mcp_servers.s]\nenabled = false\n')
     extra = tmp_path / 'extra.toml'
-    extra.write_text('[kch.mcp_servers.s]\ncommand = "x"\n')
+    extra.write_text('[kcode.mcp_servers.s]\ncommand = "x"\n')
     assert [s.enabled for s in specs_from_config(load_config(str(extra), repo=repo))] == [False]  # --config
-    monkeypatch.setenv('KCH_MCP_SERVERS', '{"s": {"command": "y"}}')
+    monkeypatch.setenv('KCODE_MCP_SERVERS', '{"s": {"command": "y"}}')
     assert [s.enabled for s in specs_from_config(load_config(None, repo=repo))] == [False]  # environment
-    monkeypatch.setenv('KCH_MCP_SERVERS', '{"s": {"command": 5}}')
+    monkeypatch.setenv('KCODE_MCP_SERVERS', '{"s": {"command": 5}}')
     with pytest.raises(ValueError, match='command'):
         load_config(None, repo=repo)
 
 
 def test_config_checks_value_types_and_names(tmp_path):
     bad = tmp_path / 'bad.toml'
-    for text, word in (('[kch.mcp_servers.a]\nargs = "a b"\n', 'args'),
-                       ('[kch.mcp_servers.a]\ntimeout = "x"\n', 'timeout'),
-                       ('[kch.mcp_servers."a b"]\ncommand = "x"\n', 'server name')):
+    for text, word in (('[kcode.mcp_servers.a]\nargs = "a b"\n', 'args'),
+                       ('[kcode.mcp_servers.a]\ntimeout = "x"\n', 'timeout'),
+                       ('[kcode.mcp_servers."a b"]\ncommand = "x"\n', 'server name')):
         bad.write_text(text)
         with pytest.raises(ValueError, match=word):
             load_config(str(bad))
@@ -203,11 +203,11 @@ def test_schema_normalization_and_names_from_hermes():
 
 
 def test_stdio_server_gets_no_kch_secrets(tmp_path, monkeypatch):
-    monkeypatch.setenv('KCH_API_KEY', 'do-not-pass')
+    monkeypatch.setenv('KCODE_API_KEY', 'do-not-pass')
     monkeypatch.setenv('MY_TOKEN', 'from-user')
-    from kch.mcp import interpolate, safe_env
+    from kiste_code.mcp import interpolate, safe_env
     env = safe_env(interpolate({'GITHUB_TOKEN': '${MY_TOKEN}', 'EMPTY': '${DOES_NOT_EXIST}'}))
-    assert env['GITHUB_TOKEN'] == 'from-user' and 'KCH_API_KEY' not in env and 'EMPTY' not in env
+    assert env['GITHUB_TOKEN'] == 'from-user' and 'KCODE_API_KEY' not in env and 'EMPTY' not in env
 
 
 def test_toolhive_workload_via_fake_thv(http_server, tmp_path, monkeypatch, capsys):
@@ -227,14 +227,14 @@ def test_toolhive_workload_via_fake_thv(http_server, tmp_path, monkeypatch, caps
     hub = _hub(gone={'thv': 'does-not-exist'})
     assert any('is not running' in n for n in hub.notes)
     hub.close()
-    from kch import cli
+    from kiste_code import cli
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))  # never the human's own files
-    monkeypatch.delenv('KCH_CONFIG', raising=False)
+    monkeypatch.delenv('KCODE_CONFIG', raising=False)
     monkeypatch.chdir(tmp_path)
     config = tmp_path / 'config.toml'
-    config.write_text('[kch]\nmodel = "x"\n')
+    config.write_text('[kcode]\nmodel = "x"\n')
     assert cli.main(['mcp', 'add-from-thv', 'fake-thv', '--name', 'my server', '--config', str(config)]) == 2
-    assert config.read_text() == '[kch]\nmodel = "x"\n'  # nothing written
+    assert config.read_text() == '[kcode]\nmodel = "x"\n'  # nothing written
     assert cli.main(['mcp', 'add-from-thv', 'fake-thv', '--name', 'toolbox', '--include', 'echo',
                      '--config', str(config)]) == 0
     cfg = load_config(str(config))
@@ -249,10 +249,10 @@ def test_toolhive_workload_via_fake_thv(http_server, tmp_path, monkeypatch, caps
 @pytest.mark.skipif(not thv_available(), reason='ToolHive (thv) not installed')
 def test_real_toolhive_workload_if_one_is_running():
     running = [w for w in thv_list() if str(w.get('status')) == 'running']
-    wanted = os.environ.get('KCH_TEST_THV')
+    wanted = os.environ.get('KCODE_TEST_THV')
     workload = next((w for w in running if not wanted or w.get('name') == wanted), None)
     if workload is None:
-        pytest.skip('no running ToolHive server (thv run …; optional KCH_TEST_THV=<name>)')
+        pytest.skip('no running ToolHive server (thv run …; optional KCODE_TEST_THV=<name>)')
     hub = _hub(real={'thv': workload['name']})
     try:
         assert hub.notes == [] and hub.tools, hub.notes
@@ -262,12 +262,12 @@ def test_real_toolhive_workload_if_one_is_running():
 
 def test_hermes_server_definitions_are_read_only_when_asked(tmp_path, monkeypatch):
     pytest.importorskip('yaml')
-    import kch.mcp as m
+    import kiste_code.mcp as m
     hermes = tmp_path / 'config.yaml'
     hermes.write_text('model: x\napi_key: never-read\nmcp_servers:\n  time:\n    command: uvx\n'
                       '    args: [mcp-server-time]\n    sampling: {enabled: true}\n')
     monkeypatch.setattr(m, 'hermes_servers', lambda path=None, notes=None, _orig=m.hermes_servers: _orig(hermes, notes))
     assert m.specs_from_config(Config()) == []  # off by default
     specs = m.specs_from_config(Config(mcp_hermes=True, mcp_servers={'time': {'command': 'own'}}))
-    assert [(s.name, s.command) for s in specs] == [('time', 'own')]  # kch's own entry wins
+    assert [(s.name, s.command) for s in specs] == [('time', 'own')]  # kcode's own entry wins
     assert m.hermes_servers(hermes) == {'time': {'command': 'uvx', 'args': ['mcp-server-time']}}

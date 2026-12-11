@@ -1,9 +1,9 @@
-# KIste Coding Harness – example configuration with recommended everyday values.
-# Location: ~/.config/kch/config.toml (all projects) or --config / KCH_CONFIG.
-# Per project additionally <repo>/.kch.toml (it can only restrict: no api_key, approval, allow_commands, base_url,
+# Kiste Code – example configuration with recommended everyday values.
+# Location: ~/.config/kcode/config.toml (all projects) or --config / KCODE_CONFIG.
+# Per project additionally <repo>/.kcode.toml (it can only restrict: no api_key, approval, allow_commands, base_url,
 # sandbox, models, reasoning_effort, extra_body, ...).
-[kch]
-# Model profile for new sessions (profiles below; choose with kch --profile NAME, KCH_PROFILE, kch model use NAME, /model).
+[kcode]
+# Model profile for new sessions (profiles below; choose with kcode --profile NAME, KCODE_PROFILE, kcode model use NAME, /model).
 default_model = "qwen4"
 # Values without a profile (shown as "standard" in the picker); a profile overrides them.
 base_url = "http://127.0.0.1:8000/v1"   # your server's port
@@ -21,7 +21,7 @@ top_k = 20
 # extra_body = { chat_template_kwargs = { enable_thinking = true } }
 # Reasoning effort (a human setting; --effort, /effort from the next task on): off | low | medium | high | xhigh.
 # Sent as chat_template_kwargs.reasoning_effort only to provider = "vllm" (or a Qwen model without a provider);
-# other providers only with reasoning_effort_via in the profile. kch never changes it on its own.
+# other providers only with reasoning_effort_via in the profile. kcode never changes it on its own.
 reasoning_effort = "xhigh"
 
 # Reasoning replay: auto = sent back in the field the server used (reasoning_content or reasoning).
@@ -34,7 +34,7 @@ sandbox_network = true          # false: no outside network; shell, servers, bro
 # shell_timeout_s = 0           # 0 = no time limit: a command runs until it ends (the model may set timeout_s)
 # shell_progress_s = 60         # "running for N min ..." for long commands; 0 = off
 # shell_background_s = 180      # still running after N s: handed over to a background process (P<n>, not ended), the model goes on; 0 = wait
-# sandbox_hide = ["~/.hermes", "~/.config/kch", "~/.ssh"]   # hidden inside the sandbox (default without ~/.ssh)
+# sandbox_hide = ["~/.hermes", "~/.config/kcode", "~/.ssh"]   # hidden inside the sandbox (default without ~/.ssh)
 # sandbox_writable: default = toolchain folders (~/.cache, ~/.local, ~/.npm, ~/.cargo, ~/go, ...)
 # grants = ["commit"]           # permissions for every session: sudo, commit, push, force-push, discard, history, outside:/path, all
 approval = "ask"                # ask: normal work without questions, only real risks ask (y/a/N) | yes | deny
@@ -43,7 +43,7 @@ approval = "ask"                # ask: normal work without questions, only real 
 write_guard = true              # write_file over an unread file: hint + old content stored (no refusal)
 loop_hint_after = 2             # hint after 2 identical failed calls
 
-# Project instructions (.kch.md, AGENTS.md, CLAUDE.md, .cursorrules) and ~/.config/kch/instructions.md
+# Project instructions (.kcode.md, AGENTS.md, CLAUDE.md, .cursorrules) and ~/.config/kcode/instructions.md
 instructions = true
 # instructions_max_chars = 0    # 0 = 6 % of the window
 
@@ -58,21 +58,21 @@ vision = false                  # true only if the served model understands imag
 web = true                      # web_fetch
 # search_provider = "searxng"   # searxng | brave | tavily – without a provider there is no web_search
 # search_url = "http://127.0.0.1:8888"
-# search_api_key: only via KCH_SEARCH_API_KEY (or BRAVE_SEARCH_API_KEY / TAVILY_API_KEY), never in repository files
+# search_api_key: only via KCODE_SEARCH_API_KEY (or BRAVE_SEARCH_API_KEY / TAVILY_API_KEY), never in repository files
 redact_secrets = true
 
-# MCP servers (extra [mcp]; see docs/mcp.md). Loaded once at start; schema cost: kch mcp test
-# [kch.mcp_servers.time]
-# thv = "time"                  # run by ToolHive (kch mcp add-from-thv time)
-# [kch.mcp_servers.sqlite]
+# MCP servers (extra [mcp]; see docs/mcp.md). Loaded once at start; schema cost: kcode mcp test
+# [kcode.mcp_servers.time]
+# thv = "time"                  # run by ToolHive (kcode mcp add-from-thv time)
+# [kcode.mcp_servers.sqlite]
 # command = "uvx"
 # args = ["mcp-server-sqlite", "--db-path", "data.db"]
 # tools = { include = ["read_query", "list_tables", "describe_table"] }
 
 # ---- Model profiles ------------------------------------------------------------------------------
 # Per profile: base_url, model (the server's model id), context_window (all budgets derive from it). Keys never
-# literally: api_key = "${VAR}" or api_key_env = "VAR". start/stop/switch are hints; kch runs them only after confirmation.
-# Status: kch model (reachable, model id, server context, loaded checkpoint).
+# literally: api_key = "${VAR}" or api_key_env = "VAR". start/stop/switch are hints; kcode runs them only after confirmation.
+# Status: kcode model (reachable, model id, server context, loaded checkpoint).
 
 # Example 1 – the tested main profile: Qwen 4 35B-A3B (MoE, ~3B active) on one 24 GB GPU, 262k context, one
 # sequence. Tested with the Strata engine (Unsloth UD-IQ4_XS, int8 KV, all experts in VRAM); serving recipe and
@@ -93,7 +93,7 @@ context_window = 262144         # = --max-context (Strata) / -c (llama-server); 
 # 262144 - 26214 - 41000 = 194 930 tokens.
 max_reply_tokens = 41000
 keep_recent_tokens = 20000      # recent tail kept on compaction, at 150k (scaled: ~35k at 262k)
-# inline_result_chars stays at its default 12000 ([kch], not a profile key); the notepad has no size limit
+# inline_result_chars stays at its default 12000 ([kcode], not a profile key); the notepad has no size limit
 # Sampling of the model card (generation_config.json): 1.0 / 0.95 / 20
 temperature = 1.0
 top_p = 0.95
@@ -103,13 +103,13 @@ top_k = 20
 reasoning_effort = "high"
 reasoning_effort_via = "chat_template_kwargs"
 reasoning_field = "auto"
-# api_key = "${KCH_API_KEY}"    # only if your server wants one
+# api_key = "${KCODE_API_KEY}"    # only if your server wants one
 # start = "cd ~/strata && terminal/.venv/bin/python terminal/serve/server.py --engine strata --config qwen4.json --port 8080"
 # start_timeout_s = 900
 
 # Example 2 – a 27B dense reasoning model (Qwen 3.8 27B, 4-bit) on vLLM with 150k context on one 24 GB GPU.
 # vLLM flags: --reasoning-parser qwen3 --enable-auto-tool-choice --tool-call-parser qwen3_coder
-# checkpoint_match: kch reads the loaded checkpoint (/v1/models -> root) and blocks the profile if it does not match;
+# checkpoint_match: kcode reads the loaded checkpoint (/v1/models -> root) and blocks the profile if it does not match;
 # useful when several checkpoints are served under the same model id on the same port.
 [models.qwen38-vllm]
 label = "Qwen 3.8 27B on vLLM (150k)"
@@ -118,10 +118,10 @@ base_url = "http://127.0.0.1:8000/v1"
 model = "qwen3.8-27b"           # --served-model-name
 context_window = 150000         # --max-model-len
 reasoning_field = "auto"
-# kch sends the level exactly as chosen. The Qwen 3.8 template knows xhigh | medium | low (no "high"), so this
-# profile maps it – a choice made here, not by kch:
+# kcode sends the level exactly as chosen. The Qwen 3.8 template knows xhigh | medium | low (no "high"), so this
+# profile maps it – a choice made here, not by kcode:
 reasoning_effort_map = { high = "xhigh" }
-api_key = "${KCH_API_KEY}"      # empty if your local server needs no key
+api_key = "${KCODE_API_KEY}"      # empty if your local server needs no key
 checkpoint_match = "*Qwen3.8-27B*"   # glob on the checkpoint name reported by the server (optional)
 # service = "vllm"              # systemd unit; named on errors
 # log = "/path/to/vllm.log"     # named on a 5xx of the server (e.g. CUDA out of memory)

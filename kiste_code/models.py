@@ -1,6 +1,6 @@
 """Model profiles: several endpoints/models in the config, one active per session.
 
-``[models.<name>]`` (or ``[kch.models.<name>]``) in ``~/.config/kch/config.toml`` holds what a
+``[models.<name>]`` (or ``[kcode.models.<name>]``) in ``~/.config/kcode/config.toml`` holds what a
 served model needs: ``base_url``, ``model`` (the served id), ``context_window`` and optionally
 sampling, ``extra_body``, ``headers``, ``reasoning_field``, timeouts. Every budget of a run derives
 from the active profile's ``context_window`` (config.py), so a profile switch recomputes all of them.
@@ -13,7 +13,7 @@ profile's window? the loaded checkpoint (vLLM ``root``; else ``checkpoint_file``
 profile's ``checkpoint_match`` (glob on the checkpoint name)? Two profiles on one port (Qwen stock/uncensored are aliases of the
 one loaded checkpoint) are never shown as the other: an unknown checkpoint is marked
 "same service – checkpoint unknown". ``start``/``stop``/``switch`` are hints for the human;
-kch runs one only after an explicit confirmation and never on its own.
+kcode runs one only after an explicit confirmation and never on its own.
 """
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ from typing import Any, Optional
 
 NAME = re.compile(r'^[A-Za-z0-9_.-]+$')
 _VAR = re.compile(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}')
-STANDARD = 'standard'  # the [kch] values themselves (configs without profiles keep working)
+STANDARD = 'standard'  # the [kcode] values themselves (configs without profiles keep working)
 
 # Profile keys that set the run's Config, and keys that only describe the profile.
 CONFIG_KEYS = ('base_url', 'model', 'context_window', 'api_key', 'headers', 'extra_body', 'reasoning_field',
@@ -100,9 +100,9 @@ def apply_profile(cfg, name: str) -> None:
         return
     if name not in cfg.models:
         known = ', '.join([STANDARD, *sorted(cfg.models)])
-        raise ValueError(f'model profile {name!r} unknown; configured: {known} (kch model list)')
+        raise ValueError(f'model profile {name!r} unknown; configured: {known} (kcode model list)')
     prof = cfg.models[name]
-    # A profile is its own endpoint: key and headers of [kch] never travel to another profile's server.
+    # A profile is its own endpoint: key and headers of [kcode] never travel to another profile's server.
     if 'api_key' not in prof and 'api_key_env' not in prof:
         cfg.api_key = ''
     if 'headers' not in prof:
@@ -151,7 +151,7 @@ class Profile:
     model: str
     context_window: int
     api_key: str = ''          # expanded; never displayed
-    key_note: str = ''         # e.g. "KCH_API_KEY not set"
+    key_note: str = ''         # e.g. "KCODE_API_KEY not set"
     headers: dict = field(default_factory=dict)
     health_url: str = ''
     checkpoint: str = ''
@@ -172,7 +172,7 @@ class Profile:
 
 
 def profiles(models: dict, standard) -> list[Profile]:
-    """Configured profiles in file order, plus "standard" (the [kch] values) at the end."""
+    """Configured profiles in file order, plus "standard" (the [kcode] values) at the end."""
     from .config import Config
     out = []
     for name, prof in (models or {}).items():
@@ -191,7 +191,7 @@ def profiles(models: dict, standard) -> list[Profile]:
             start=str(prof.get('start') or ''), stop=str(prof.get('stop') or ''),
             switch=str(prof.get('switch') or ''), note=str(prof.get('note') or ''), log=str(prof.get('log') or ''),
             start_timeout_s=int(prof.get('start_timeout_s') or START_TIMEOUT_S)))
-    out.append(Profile(name=STANDARD, label='values from [kch] (no profile)', provider='openai',
+    out.append(Profile(name=STANDARD, label='values from [kcode] (no profile)', provider='openai',
                        base_url=standard.base_url, model=standard.model, context_window=standard.context_window,
                        api_key=standard.api_key, headers=dict(standard.headers), synthetic=True))
     return out
@@ -243,7 +243,7 @@ def start_hint(profile: Profile) -> str:
     if profile.start:
         return f'start command (only after confirmation): {profile.start}'
     if profile.service:
-        return f'start the service {profile.service} (kch does not start it itself)'
+        return f'start the service {profile.service} (kcode does not start it itself)'
     return f'start the server at {profile.base_url}'
 
 
@@ -251,7 +251,7 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
     """GET /v1/models of the profile; never raises."""
     health = Health(checked_at=time.time())
     if not profile.base_url.strip() or not profile.model.strip():
-        health.summary = 'no endpoint set (base_url/model missing; choose a profile or [kch] base_url/model)'
+        health.summary = 'no endpoint set (base_url/model missing; choose a profile or [kcode] base_url/model)'
         return health
     headers = {'Accept': 'application/json', **profile.headers}
     if profile.api_key:
@@ -292,7 +292,7 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
             break
     if health.max_model_len and health.max_model_len < profile.context_window:
         health.notes.append(f'Server runs with {k(health.max_model_len)} instead of {k(profile.context_window)} – '
-                            'start the server with the full context? (until then kch uses the real value for all budgets)')
+                            'start the server with the full context? (until then kcode uses the real value for all budgets)')
     # The loaded checkpoint: the server's own word (vLLM: root = model path) first, else the file.
     root = str(entry.get('root') or entry.get('path') or '')
     if root and root != profile.model and ('/' in root or root not in health.served):
@@ -391,7 +391,7 @@ def spawn_service_command(command: str, log_dir: Path) -> tuple[Path, subprocess
 
 
 def run_service_command(command: str, log_dir: Path) -> Path:
-    """``spawn_service_command`` without waiting for anything (``kch model start``)."""
+    """``spawn_service_command`` without waiting for anything (``kcode model start``)."""
     return spawn_service_command(command, log_dir)[0]
 
 
@@ -412,7 +412,7 @@ def follow_start(proc: subprocess.Popen, log: Path, check, timeout_s: float = ST
     """Watch a confirmed start command until the server is ready, the command fails, the time is
     up or ``stop`` (threading.Event) is set. ``check()`` returns a Health. The result is honest:
     ``(True, "… ready …")`` or ``(False, "start failed: …")``, always with the command's
-    exit status and the last log lines. The process itself is never stopped by kch."""
+    exit status and the last log lines. The process itself is never stopped by kcode."""
     started = time.monotonic()
     while True:
         health = check()
@@ -449,5 +449,5 @@ def server_error_hint(cfg) -> str:
     if any(prof.get(key) for key in ('start', 'stop', 'switch')):
         log_dir = cfg.runs_dir().parent / 'dienste'
         logs = sorted(log_dir.glob('dienst-*.log'))
-        return f'last kch start log: {logs[-1]}' if logs else f'start logs of kch: {log_dir}'
+        return f'last kcode start log: {logs[-1]}' if logs else f'start logs of kcode: {log_dir}'
     return ''

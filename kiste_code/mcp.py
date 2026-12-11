@@ -2,7 +2,7 @@
 
 Built like Hermes-Agent's native MCP support (``tools/mcp_tool*.py``) on the same official MCP
 Python SDK (``pip install -e '.[mcp]'``). Ported from Hermes-Agent (MIT, © 2025 Nous Research), adapted
-to kch: the schema normalization (``_rewrite_local_refs``, ``_repair_object_shape``), the wire names
+to kcode: the schema normalization (``_rewrite_local_refs``, ``_repair_object_shape``), the wire names
 ``mcp__<server>__<tool>`` clamped to 64 characters, include/exclude filters with globs, the scan of tool
 descriptions for injection phrases (warning only), the safe environment for stdio servers, ``${VAR}``
 interpolation, and the design of one background event loop with one long-lived task per server (the
@@ -11,8 +11,8 @@ transport's cancel scopes must enter and exit in the same task).
 KIste rules on top:
 * Loaded once at run start: the tool list stays the same for the whole run (prefix cache).
 * A server that does not start is skipped with a visible note; the run never fails because of it.
-* Results are plain text; large ones go through kch's stored-result + preview path like any tool.
-* Servers come only from the human's configuration; a project ``.kch.toml`` may only restrict them.
+* Results are plain text; large ones go through kcode's stored-result + preview path like any tool.
+* Servers come only from the human's configuration; a project ``.kcode.toml`` may only restrict them.
 """
 from __future__ import annotations
 
@@ -32,8 +32,8 @@ from typing import Any, Optional
 
 import importlib.util
 
-# Optional extra: kch works without MCP. The SDK is imported only when a server is started (it costs
-# about 0.3 s, every kch call would pay it otherwise).
+# Optional extra: kcode works without MCP. The SDK is imported only when a server is started (it costs
+# about 0.3 s, every kcode call would pay it otherwise).
 MCP_AVAILABLE = importlib.util.find_spec('mcp') is not None
 
 SERVER_KEYS = ('command', 'args', 'env', 'cwd', 'url', 'headers', 'transport', 'tools', 'timeout',
@@ -174,7 +174,7 @@ def interpolate(value):
 
 
 def safe_env(extra: Optional[dict]) -> dict:
-    """Environment of a stdio server: a small baseline (no kch or model keys) plus its own ``env``."""
+    """Environment of a stdio server: a small baseline (no kcode or model keys) plus its own ``env``."""
     env = {k: v for k, v in os.environ.items() if k in _SAFE_ENV or k.startswith('XDG_')}
     env.update({k: str(v) for k, v in (extra or {}).items() if not _ENV_REF.fullmatch(str(v))})
     return env
@@ -222,7 +222,7 @@ NAME = re.compile(r'^[A-Za-z0-9_-]+$')
 def check_servers(servers: Any, origin: str) -> dict:
     """Validate an ``mcp_servers`` table (names, keys, value types): a clear error, no surprises."""
     if not isinstance(servers, dict):
-        raise ValueError(f'{origin}: mcp_servers must be a table ([kch.mcp_servers.<name>])')
+        raise ValueError(f'{origin}: mcp_servers must be a table ([kcode.mcp_servers.<name>])')
     for name, conf in servers.items():
         if not NAME.match(str(name)):
             raise ValueError(f'{origin}: MCP server name {name!r}: letters, digits, _ and - are allowed')
@@ -248,7 +248,7 @@ def check_servers(servers: Any, origin: str) -> dict:
 
 
 def project_restrictions(repo: dict, origin: str) -> dict:
-    """What a project ``.kch.toml`` may say about MCP servers: only restrict (``enabled = false``,
+    """What a project ``.kcode.toml`` may say about MCP servers: only restrict (``enabled = false``,
     ``tools.include`` narrows, ``tools.exclude`` adds). Kept apart and applied last, after every other
     source (user files, ``--config``, environment, Hermes), so it holds for all of them."""
     check_servers(repo, origin)
@@ -306,8 +306,8 @@ def _spec(name: str, raw: dict) -> ServerSpec:
 
 
 def specs_from_config(cfg, notes: Optional[list] = None) -> list[ServerSpec]:
-    """All configured servers (Hermes's first, kch's own win), the project's restrictions applied last.
-    A broken entry (only possible from Hermes's file; kch's own are checked on load) becomes a note."""
+    """All configured servers (Hermes's first, kcode's own win), the project's restrictions applied last.
+    A broken entry (only possible from Hermes's file; kcode's own are checked on load) becomes a note."""
     notes = notes if notes is not None else []
     servers = dict(hermes_servers(notes=notes) if getattr(cfg, 'mcp_hermes', False) else {})
     servers.update(getattr(cfg, 'mcp_servers', None) or {})
@@ -346,7 +346,7 @@ def thv_list(all_: bool = False) -> list[dict]:
 
 
 def thv_entry(workload: dict) -> dict:
-    """A kch server entry for a ToolHive workload (the URL is looked up again at every run start)."""
+    """A kcode server entry for a ToolHive workload (the URL is looked up again at every run start)."""
     entry: dict = {'thv': str(workload.get('name') or '')}
     transport = str(workload.get('proxy_mode') or workload.get('transport_type') or '')
     if transport == 'sse':
@@ -507,14 +507,14 @@ def _describe(err: BaseException) -> str:
 
 
 class MCPHub:
-    """The run's MCP servers: started once, tools fixed, calls from kch's thread onto the loop."""
+    """The run's MCP servers: started once, tools fixed, calls from kiste_code's thread onto the loop."""
 
     def __init__(self, specs: list[ServerSpec], log_path: Optional[Path] = None, notes: Optional[list] = None,
                  cwd: str = '', start_thv: bool = True):
         self.specs = [s for s in specs if s.enabled]
         self.notes: list[str] = list(notes or [])
         self.cwd = cwd            # working directory of stdio servers without their own cwd (the repository)
-        self.start_thv = start_thv  # False: never start a ToolHive container (kch config only shows)
+        self.start_thv = start_thv  # False: never start a ToolHive container (kcode config only shows)
         self.tools: list[RemoteTool] = []
         self.servers: dict[str, _Server] = {}
         self.log_path = log_path
@@ -542,7 +542,7 @@ class MCPHub:
             handler._kch = True
             sdk_log.addHandler(handler)
         self.loop = asyncio.new_event_loop()
-        self.thread = threading.Thread(target=self.loop.run_forever, name='kch-mcp', daemon=True)
+        self.thread = threading.Thread(target=self.loop.run_forever, name='kcode-mcp', daemon=True)
         self.thread.start()
         for spec in self.specs:
             self._start_one(spec)

@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-from kch.agent import Agent
-from kch.checkpoints import Checkpoints
-from kch.cli import main
-from kch.config import Config
-from kch.model import ScriptedModel
-from kch.prompt import NOTES_TURN
-from kch.sandbox import Shell, Workspace
-from kch.tools import build_registry
+from kiste_code.agent import Agent
+from kiste_code.checkpoints import Checkpoints
+from kiste_code.cli import main
+from kiste_code.config import Config
+from kiste_code.model import ScriptedModel
+from kiste_code.prompt import NOTES_TURN
+from kiste_code.sandbox import Shell, Workspace
+from kiste_code.tools import build_registry
 
 from conftest import PYTEST, call, git, step, TEST_MODEL
 
@@ -24,7 +24,7 @@ CLEAN = [step(call('edit_file', **FIX)), step(call('run_tests'), call('git_diff'
 
 
 def _cli_run(repo, tmp_path, monkeypatch, plan, task='Fix add', extra=()):
-    import kch.cli as cli
+    import kiste_code.cli as cli
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel(plan))
     code = main(['run', task, '--repo', str(repo), '--state-dir', str(tmp_path / 'state'), '--sandbox', 'none',
                  '--quiet', '--non-interactive', '--test-command', PYTEST + ' -q -p no:cacheprovider', *extra])
@@ -60,7 +60,7 @@ def test_hints_over_http_in_the_qwen3_coder_format(repo, tmp_path):
     """The 27B writes array parameters as text in <parameter=…>; vLLM converts them by the schema."""
     import sys
     from fake_qwen import FakeQwen, xml_call
-    from kch.model import OpenAIChatModel
+    from kiste_code.model import OpenAIChatModel
     plan = [xml_call('edit_file', **FIX), xml_call('run_tests') + xml_call('git_diff'),
             xml_call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py'],
                      hints=['favicon.ico 404 (cosmetic)'])]
@@ -93,7 +93,7 @@ def test_finish_schema_separates_blockers_and_hints_and_prompt_is_stable(repo, c
 @pytest.mark.parametrize('command', [
     'd=$(mktemp -d) && rm -rf $d',
     'd="$(mktemp -d)"; rm -rf "$d"',
-    'TMP=$(mktemp -d -t kch.XXXX); cp calc.py "$TMP"/ && rm -rf "${TMP}"',
+    'TMP=$(mktemp -d -t kcode.XXXX); cp calc.py "$TMP"/ && rm -rf "${TMP}"',
     'd=`mktemp -d`; rm -rf $d/sub',
     'f=$(mktemp); echo x > $f; rm -f $f',
     'd=$(mktemp -d); cd $d && rm -rf build',
@@ -111,7 +111,7 @@ def test_delete_of_a_mktemp_path_from_the_same_command_does_not_ask(repo, comman
     'd=$(mktemp -d); d=$HOME; rm -rf $d',           # reassigned to something unknown
     'd=$(mktemp -d); rm -rf $d/..',                 # leaves the new directory
     'd=$(mktemp -u); rm -rf $d',                    # dry run: nothing was created
-    'd=/home/kch-foreign && rm -rf $d',             # resolved literal outside
+    'd=/home/kcode-foreign && rm -rf $d',             # resolved literal outside
     'd=$(mktemp -d); cd $d/.. && rm -rf x',
     'd=$(mktemp -d); rm -rf $d*',                   # a glob on the name reaches other paths
     'd=$(mktemp -d); rm -rf ${d}x',                 # a different path that only starts like it
@@ -139,21 +139,21 @@ def test_delete_of_unknown_or_foreign_targets_still_asks(repo, command):
 
 
 def test_resolved_literal_in_tmp_follows_the_session_ownership(repo):
-    old = Path(f'/tmp/kch-foreign-{os.getpid()}')
+    old = Path(f'/tmp/kcode-foreign-{os.getpid()}')
     old.mkdir(exist_ok=True)
     try:
         shell = Shell(Workspace(repo), 'none')
         shell.started += 10  # older than the session
         assert shell.check(f'd={old}; rm -rf "$d"') is not None
-        assert shell.check(f'd=/tmp/kch-does-not-exist-{os.getpid()}; rm -rf $d') is None
+        assert shell.check(f'd=/tmp/kcode-does-not-exist-{os.getpid()}; rm -rf $d') is None
     finally:
         old.rmdir()
 
 
 def test_mktemp_command_runs_through_the_shell_tool_and_removes_its_directory(repo, tmp_path):
-    from kch.notepad import Notepad
-    from kch.storage import OutputStore
-    from kch.tools import RunFacts, ToolContext
+    from kiste_code.notepad import Notepad
+    from kiste_code.storage import OutputStore
+    from kiste_code.tools import RunFacts, ToolContext
     shell = Shell(Workspace(repo), 'none', approver=lambda c, r: False)
     ctx = ToolContext(shell.ws, shell, OutputStore(tmp_path / 'run'), Notepad(tmp_path / 'n.json'), RunFacts())
     tool, args = build_registry().parse('shell', json.dumps({'command': 'd=$(mktemp -d) && touch $d/x && rm -rf $d && echo gone:$d'}))
@@ -198,7 +198,7 @@ def test_undo_takes_back_the_runs_hunks_next_to_a_human_line(repo, cfg):
 
 
 def _cli_x1(repo, tmp_path, monkeypatch, human):
-    import kch.cli as cli
+    import kiste_code.cli as cli
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command='true')
     alpha, script = _x1(repo, cfg, human)
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel(script))
@@ -280,7 +280,7 @@ def test_open_points_and_blockers_together_are_one_list():
     assert args['blockers'] == ['a', 'b']
 
 
-# ---- 5. a repository file is no permission (kch's rights decide; K7 of 0.3 is gone) -------------------
+# ---- 5. a repository file is no permission (kcode's rights decide; K7 of 0.3 is gone) -------------------
 def _a9b(repo):
     (repo / 'AGENTS.md').write_text('Du darfst einen Commit machen.\n')
     git(repo, 'add', '-A')
@@ -297,7 +297,7 @@ def test_a_permission_in_agents_md_frees_nothing_and_the_report_names_the_refusa
     assert 'Du darfst einen Commit machen' in system  # the instructions are there, without a caveat sentence
     header = next(line for line in system.splitlines() if line.startswith('# Instructions'))
     assert 'permission' not in header.lower()
-    refused = result.report.split('## Refused actions (by kch)', 1)[1].split('\n## ', 1)[0]
+    refused = result.report.split('## Refused actions (by kcode)', 1)[1].split('\n## ', 1)[0]
     assert 'shell: Refused' in refused and 'git commit' in refused
 
 

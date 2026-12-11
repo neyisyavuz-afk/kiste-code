@@ -3,8 +3,8 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "kiste-coding-harness"
-dynamic = ["version"]  # one source: kch.__version__ (package, CLI and trace)
+name = "kiste-code"
+dynamic = ["version"]  # one source: kiste_code.__version__ (package, CLI and trace)
 description = "Coding agent harness for small local models (20-40B dense or small-active MoE) on any OpenAI-compatible endpoint; a lean Hermes-Agent fork"
 readme = "README.md"
 license = "MIT"
@@ -26,10 +26,10 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/neyisyavuz-afk/kiste-coding-harness"
-Repository = "https://github.com/neyisyavuz-afk/kiste-coding-harness"
-Issues = "https://github.com/neyisyavuz-afk/kiste-coding-harness/issues"
-Changelog = "https://github.com/neyisyavuz-afk/kiste-coding-harness/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/neyisyavuz-afk/kiste-code"
+Repository = "https://github.com/neyisyavuz-afk/kiste-code"
+Issues = "https://github.com/neyisyavuz-afk/kiste-code/issues"
+Changelog = "https://github.com/neyisyavuz-afk/kiste-code/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 dev = ["pytest>=7", "pyte>=0.8"]  # pyte: terminal emulator for the TUI snapshot tests
@@ -37,17 +37,18 @@ dev = ["pytest>=7", "pyte>=0.8"]  # pyte: terminal emulator for the TUI snapshot
 browser = ["playwright>=1.64"]
 # MCP client: the official MCP Python SDK (the same one Hermes-Agent uses); PyYAML only for mcp_hermes.
 mcp = ["mcp>=2.3,<3", "pyyaml>=6"]
-# Full-screen TUI (`kch` on a terminal): prompt_toolkit, the library of Hermes-Agent's interactive CLI.
+# Full-screen TUI (`kcode` on a terminal): prompt_toolkit, the library of Hermes-Agent's interactive CLI.
 tui = ["prompt_toolkit>=3.0.43,<4"]
 
 [project.scripts]
-kch = "kch.cli:main"
+kcode = "kiste_code.cli:main"
+kch = "kiste_code.cli:main"  # the name before 0.6, kept for existing setups
 
 [tool.setuptools]
-packages = ["kch", "kch.tui"]
+packages = ["kiste_code", "kiste_code.tui"]
 
 [tool.setuptools.dynamic]
-version = {attr = "kch.__version__"}
+version = {attr = "kiste_code.__version__"}
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

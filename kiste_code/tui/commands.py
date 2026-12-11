@@ -44,7 +44,7 @@ HELP = """Input
   ↑ / ↓            history           Tab                 complete a command
   Shift-Tab        cycle permission mode: Ask → Auto-edit → Plan → Allow all
   @file            task from a file; @path in the text attaches that file (images with vision)
-  /commit /pr /review /init  task templates; your own: .kch/commands/<name>.md, ~/.config/kch/commands/
+  /commit /pr /review /init  task templates; your own: .kcode/commands/<name>.md, ~/.config/kcode/commands/
 While a task runs
   Ctrl-C           abort only the running step (model reply or command);
                    twice quickly: quit after asking
@@ -62,7 +62,7 @@ class SlashCompleter(Completer):
                  extra: Callable[[], dict] | None = None):
         self.arguments = arguments or (lambda _cmd: [])
         self.cwd = cwd or os.getcwd
-        self.extra = extra or (lambda: {})  # template commands (/commit, /review, project .kch/commands)
+        self.extra = extra or (lambda: {})  # template commands (/commit, /review, project .kcode/commands)
 
     def get_completions(self, document, complete_event):
         text = document.text_before_cursor

@@ -2,8 +2,8 @@
 
 ``@path`` anywhere in a task attaches that file (text: its content up to a size, else name and size;
 an image: as a picture for a vision model, else named). A task that is only ``@file`` stays "the task
-is in this file" (``kch run @task.md``). Slash commands are Markdown prompt templates
-(``.kch/commands/<name>.md`` in the project, ``~/.config/kch/commands/<name>.md``, compatible with
+is in this file" (``kcode run @task.md``). Slash commands are Markdown prompt templates
+(``.kcode/commands/<name>.md`` in the project, ``~/.config/kcode/commands/<name>.md``, compatible with
 ``.claude/commands/``) plus a few built in ones; ``$ARGUMENTS`` takes the rest of the line. A template
 is the human's own text (the human chose it): permissions it names are confirmed like any other.
 """
@@ -36,7 +36,7 @@ def _resolve(word: str, repo: Path) -> Optional[Path]:
 
 
 def _hidden(full: Path, repo: Path) -> str:
-    """Why a file is never attached ('' = it may be): kch's and agents' credential stores (sandbox_hide),
+    """Why a file is never attached ('' = it may be): kcode's and agents' credential stores (sandbox_hide),
     and hidden files outside the project."""
     from .sandbox import SANDBOX_HIDE
     for raw in SANDBOX_HIDE:
@@ -152,10 +152,10 @@ def _parse(path: Path) -> tuple[str, str]:
 
 
 def command_dirs(repo: Optional[Path]) -> list[Path]:
-    base = os.environ.get('XDG_CONFIG_HOME') or str(Path.home() / '.config')
-    dirs = [Path(base) / 'kch' / 'commands']
+    from .config import config_dir
+    dirs = [config_dir() / 'commands']
     if repo is not None:
-        dirs += [Path(repo) / '.claude' / 'commands', Path(repo) / '.kch' / 'commands']
+        dirs += [Path(repo) / '.claude' / 'commands', Path(repo) / '.kch' / 'commands', Path(repo) / '.kcode' / 'commands']
     return dirs
 
 
@@ -173,7 +173,7 @@ def load_commands(repo: Optional[Path]) -> dict[str, Command]:
                 continue
             trusted = folder == user_dir
             if not trusted and name in out:
-                continue  # /review of a cloned repository is never kch's /review
+                continue  # /review of a cloned repository is never kcode's /review
             try:
                 description, template = _parse(path)
             except OSError:

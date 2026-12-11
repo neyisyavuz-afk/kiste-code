@@ -1,8 +1,8 @@
 # Live check of three rare paths (Qwen 4, 2026-12-11)
 
 Three code paths had only been covered by unit tests with a fake model. Each was run once against the real
-model – Qwen 4 35B-A3B (UD-IQ4_XS) on Strata, one RTX 3090 Ti – with kch 0.5.0, reasoning effort `high`,
-headless (`kch run --non-interactive`). A small pass-through proxy in front of the server logged each request
+model – Qwen 4 35B-A3B (UD-IQ4_XS) on Strata, one RTX 3090 Ti – with kcode 0.5.0, reasoning effort `high`,
+headless (`kcode run --non-interactive`). A small pass-through proxy in front of the server logged each request
 (`tool_choice`, `max_tokens`, how many replayed assistant messages carried reasoning) and, for scenario 3 only,
 injected one error. The proxy and the setup script are below so the runs can be repeated.
 
@@ -43,7 +43,7 @@ The task ended green (13 passed). A first try with a 32k window never reached th
 
 Same as 2, proxy started with `--refuse-notes-once`. The first notes-turn request (21 messages, 7 replayed
 reasoning blocks, named `tool_choice`) got HTTP 400 “This model's maximum context length is 262144 tokens …”.
-kch logged `notes_turn_retry` and sent the same request once more with 0 replayed reasoning blocks and the same
+kcode logged `notes_turn_retry` and sent the same request once more with 0 replayed reasoning blocks and the same
 named `tool_choice`; the model called `notes_write` (2.6k tokens, 14.3 s), the notes were saved and the
 context was compacted (14.8k → 8.6k). A later second notes turn in the same run went through on the first try.
 The task ended green (13 passed).
@@ -57,6 +57,6 @@ notes were far shorter than that. The fallback to `tool_choice = "auto"` for ser
 
 [`live-paths/setup.sh`](live-paths/setup.sh) `<dir>` builds both repositories; [`live-paths/proxy.py`](live-paths/proxy.py) `UPSTREAM PORT LOG [--refuse-notes-once]` forwards to the
 server. Point a profile at the proxy (`base_url = "http://127.0.0.1:<PORT>/v1"`) and run
-`kch run "<task>" --repo <dir>/hang|notes --non-interactive`; set `shell_background_s = 30` for scenario 1 and
+`kcode run "<task>" --repo <dir>/hang|notes --non-interactive`; set `shell_background_s = 30` for scenario 1 and
 the small window for 2 and 3. Check `trace.jsonl` in the run directory for the events named above and the proxy
 log for the requests.

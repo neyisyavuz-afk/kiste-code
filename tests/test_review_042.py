@@ -2,8 +2,8 @@
 import json
 from pathlib import Path
 
-from kch.agent import Agent
-from kch.model import ScriptedModel, reply_from_payload
+from kiste_code.agent import Agent
+from kiste_code.model import ScriptedModel, reply_from_payload
 
 from conftest import call, step, TEST_MODEL
 
@@ -41,8 +41,8 @@ def test_cached_tokens_from_usage_details_reach_the_trace(repo, cfg):
 
 # ---- Package 2: deletion list -------------------------------------------------------------------------------
 def test_deleted_rule_texts_are_gone():
-    from kch import prompt
-    from kch.sandbox import Shell
+    from kiste_code import prompt
+    from kiste_code.sandbox import Shell
     assert 'timeout 60' not in Shell._limit_note(30) and 'time limit 30s' in Shell._limit_note(30)
     for text in (prompt.TRUNCATED_CALL, prompt.LENGTH_CONTINUE):
         assert 'shorter' not in text and '{tokens} tokens' in text and 'split' in text
@@ -59,8 +59,8 @@ def test_non_utf8_edit_names_the_fact_and_the_alternatives(repo, cfg):
 
 
 def test_commit_push_rule_is_said_once_in_the_shell_description(cfg):
-    from kch import prompt
-    from kch.tools import build_registry
+    from kiste_code import prompt
+    from kiste_code.tools import build_registry
     text = prompt.system_prompt('/r')
     assert 'commit or push' not in text and '5. Close with finish' in text
     shell = next(t for t in build_registry(cfg).schemas() if t['function']['name'] == 'shell')
@@ -68,7 +68,7 @@ def test_commit_push_rule_is_said_once_in_the_shell_description(cfg):
 
 
 def test_plain_answer_ends_the_turn_in_chat_but_gets_facts_headless(repo, cfg):
-    from kch import prompt
+    from kiste_code import prompt
     fix = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
     chat = ScriptedModel([step(call('edit_file', **fix)), step(content='Should I change mul too?')])
     agent = Agent(cfg, chat, repo)
@@ -78,7 +78,7 @@ def test_plain_answer_ends_the_turn_in_chat_but_gets_facts_headless(repo, cfg):
     assert prompt.PLAIN_END_OPEN.split('{')[0] not in json.dumps(chat.requests[-1]['messages'], ensure_ascii=False)
     other = dict(path='calc.py', old_string='    return a * b', new_string='    return b * a')
     headless = ScriptedModel([step(call('edit_file', **other)), step(content='Done.'), step(content='Done.')])
-    Agent(cfg, headless, repo).run('Fix add')  # kch run
+    Agent(cfg, headless, repo).run('Fix add')  # kcode run
     assert len(headless.requests) == 3
 
 
@@ -91,8 +91,8 @@ def _done(files=('calc.py',), **extra):
 
 
 def test_m1_effort_for_the_qwen_template():
-    from kch.config import Config, effort_note, effort_sent
-    from kch.model import effort_fields
+    from kiste_code.config import Config, effort_note, effort_sent
+    from kiste_code.model import effort_fields
     qwen = Config(model=TEST_MODEL)  # chat_template_kwargs (Qwen without a named provider)
     assert effort_fields(qwen, 'off') == {'chat_template_kwargs': {'enable_thinking': False}}
     for level in ('xhigh', 'high', 'medium', 'low'):  # every level arrives as the human chose it (0.5: no high->xhigh)
@@ -113,19 +113,19 @@ def test_m1_status_line_and_report_name_the_sent_level(repo, cfg):
     agent = Agent(cfg, ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))]), repo)
     result = agent.run('Look')
     assert 'effort high' in result.report and 'sent as' not in result.report  # sent unchanged
-    assert agent.effort == 'high'  # the human's level stays; kch never changes it
+    assert agent.effort == 'high'  # the human's level stays; kcode never changes it
 
 
 def test_m1_template_accepts_what_kch_sends():
-    """The real Qwen 3.8 template (read only, if QWEN_CHAT_TEMPLATE points to it) renders every level kch sends."""
+    """The real Qwen 3.8 template (read only, if QWEN_CHAT_TEMPLATE points to it) renders every level kcode sends."""
     import os
     import pytest
     template = Path(os.environ.get('QWEN_CHAT_TEMPLATE', '/nonexistent/chat_template.jinja'))
     jinja2 = pytest.importorskip('jinja2')
     if not template.is_file():
         pytest.skip('Qwen template not present')
-    from kch.config import Config, EFFORTS
-    from kch.model import effort_fields
+    from kiste_code.config import Config, EFFORTS
+    from kiste_code.model import effort_fields
     env = jinja2.Environment()
     env.globals['raise_exception'] = lambda msg: (_ for _ in ()).throw(ValueError(msg))
     tpl = env.from_string(template.read_text())
@@ -166,7 +166,7 @@ def test_m3_docs_after_green_tests_are_a_report_fact_code_is_a_finding_with_name
 
 
 def test_m4_commit_asked_in_the_humans_text_is_a_grant_candidate():
-    from kch.sandbox import detect_grants
+    from kiste_code.sandbox import detect_grants
     assert detect_grants('Behebe den Bug und committe die Änderung.') == ['commit']
     assert detect_grants('Bitte committen und pushen.') == ['commit', 'push']
     assert detect_grants('Fix it and commit it.') == ['commit']
@@ -198,7 +198,7 @@ def test_m5_json_with_comments_is_no_syntax_error(repo, cfg):
 
 
 def test_l1_more_test_runners_and_unittest_output():
-    from kch import facts
+    from kiste_code import facts
     for command in ('npx vitest run', 'npx jest --ci', 'node --test', 'pnpm vitest', 'yarn jest', 'make test',
                     'tox -e py311', 'python -m unittest', 'python3 -m unittest discover -s tests'):
         assert facts.is_test_command(command), command
@@ -238,7 +238,7 @@ def test_l2_red_before_the_first_change_is_a_fact_not_open(repo, cfg):
 
 
 def test_l3_call_decorated_handlers_are_no_duplicates_but_tests_are():
-    from kch.facts import duplicate_defs
+    from kiste_code.facts import duplicate_defs
     src = ('from fastapi import FastAPI\napp = FastAPI()\n\n@app.get("/a")\ndef index():\n    return 1\n\n'
            '@app.get("/b")\ndef index():\n    return 2\n')
     assert duplicate_defs(src) == []
@@ -249,13 +249,13 @@ def test_l3_call_decorated_handlers_are_no_duplicates_but_tests_are():
 
 
 def test_l4_reflog_reading_is_not_risky():
-    from kch.sandbox import risky_keys
+    from kiste_code.sandbox import risky_keys
     assert not risky_keys('git reflog') and not risky_keys('git reflog show --all')
     assert risky_keys('git reflog expire --expire=now --all') and risky_keys('git reflog delete HEAD@{1}')
 
 
 def test_l5_session_json_keeps_image_paths_not_base64(repo, tmp_path):
-    from kch.config import Config
+    from kiste_code.config import Config
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), vision=True)
     png = repo / 'image.png'
     png.write_bytes(b'\x89PNG\r\n\x1a\n' + b'x' * 3000)
@@ -263,7 +263,7 @@ def test_l5_session_json_keeps_image_paths_not_base64(repo, tmp_path):
     agent = Agent(cfg, model, repo)
     agent.run('Look at @image.png')
     stored = (agent.run_dir / 'session.json').read_text()
-    assert 'base64' not in stored and 'kch-file:' in stored
+    assert 'base64' not in stored and 'kcode-file:' in stored
     sent = json.dumps(model.requests[0]['messages'])
     assert 'data:image/png;base64,' in sent
     again = Agent.resume(cfg, ScriptedModel([]), agent.run_dir)
@@ -277,22 +277,22 @@ def test_l5_session_json_keeps_image_paths_not_base64(repo, tmp_path):
 
 
 def test_one_reading_of_test_output(repo, cfg):
-    from kch import facts
+    from kiste_code import facts
     out = '..F\nFAILED tests/t.py::test_a - assert 1\n1 failed, 2 passed in 0.10s\n'
     assert facts.read_run(out) == ({'failed': 1, 'passed': 2}, '2 passed, 1 failed')
     assert facts.read_run('Result: PASS\n') == ({}, 'Result: PASS')
 
 
-# ---- Package 4: new levers (each with a switch in [kch.levers], default on) -----------------------------------
+# ---- Package 4: new levers (each with a switch in [kcode.levers], default on) -----------------------------------
 def _schema(cfg, name, browser=False):
-    from kch.tools import build_registry
+    from kiste_code.tools import build_registry
     return next(t['function'] for t in build_registry(cfg, browser=browser).schemas() if t['function']['name'] == name)
 
 
 # 1. ui_facts
 def test_ui_facts_viewport_parameter_and_layout_text(cfg):
-    from kch.browser import _viewport, layout_text
-    from kch.tools import ToolError
+    from kiste_code.browser import _viewport, layout_text
+    from kiste_code.tools import ToolError
     import pytest
     assert 'viewport' in _schema(cfg, 'browser_open', True)['parameters']['properties']
     assert 'viewport' in _schema(cfg, 'browser_screenshot', True)['parameters']['properties']
@@ -312,14 +312,14 @@ def test_ui_facts_viewport_parameter_and_layout_text(cfg):
 def test_ui_facts_in_a_real_browser(repo, tmp_path):
     """Layout facts measured in Chromium (skipped without Playwright/browser, like test_browser.py)."""
     import pytest
-    from kch.browser import BrowserSession, browser_available
-    from kch.config import Config
+    from kiste_code.browser import BrowserSession, browser_available
+    from kiste_code.config import Config
     if not browser_available(Config(model=TEST_MODEL))[0]:
         pytest.skip('Browser not available')
-    from kch.notepad import Notepad
-    from kch.sandbox import Shell, Workspace
-    from kch.storage import OutputStore
-    from kch.tools import RunFacts, ToolContext, build_registry
+    from kiste_code.notepad import Notepad
+    from kiste_code.sandbox import Shell, Workspace
+    from kiste_code.storage import OutputStore
+    from kiste_code.tools import RunFacts, ToolContext, build_registry
     (repo / 'shop.html').write_text(
         '<!doctype html><html><head><title>Shop</title></head><body style="margin:0">'
         '<div id="row" style="width:600px;height:20px">wide</div>'
@@ -366,7 +366,7 @@ def test_shell_facts_traceback_condensed_and_streams_apart(repo, cfg):
     assert second == 'exit 3\nstdout:\nout\n\nstderr:\nerror'
 
 def test_traceback_fact_skips_frames_outside_the_repo(tmp_path):
-    from kch.facts import traceback_fact
+    from kiste_code.facts import traceback_fact
     out = ('Traceback (most recent call last):\n  File "/r/app.py", line 9, in main\n    lib.go()\n'
            '  File "/r/.venv/lib/python3.12/site-packages/lib.py", line 3, in go\n    raise KeyError("k")\n'
            "KeyError: 'k'\n")

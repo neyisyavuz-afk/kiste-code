@@ -3,7 +3,7 @@
 Covers start in a repository and outside one, header/status, multiline input, history, slash
 completion, tool blocks with diff highlighting, approvals as non-blocking dialogs, Ctrl+C on a
 running command and on a streaming model step, collapsible reasoning, model switch -> new
-session, unreachable profiles and secret masking. Plus a PTY smoke of the real ``kch`` entry."""
+session, unreachable profiles and secret masking. Plus a PTY smoke of the real ``kcode`` entry."""
 import asyncio
 import json
 import os
@@ -19,11 +19,11 @@ pytest.importorskip('prompt_toolkit')
 from prompt_toolkit.input import create_pipe_input  # noqa: E402
 from prompt_toolkit.output import DummyOutput  # noqa: E402
 
-from kch import models as mp  # noqa: E402
-from kch.cli import _parser  # noqa: E402
-from kch.model import Reply, ScriptedModel  # noqa: E402
-from kch.tui.app import KchTUI, prepare  # noqa: E402
-from kch.tui.transcript import render  # noqa: E402
+from kiste_code import models as mp  # noqa: E402
+from kiste_code.cli import _parser  # noqa: E402
+from kiste_code.model import Reply, ScriptedModel  # noqa: E402
+from kiste_code.tui.app import KchTUI, prepare  # noqa: E402
+from kiste_code.tui.transcript import render  # noqa: E402
 
 from conftest import PYTEST, call, step  # noqa: E402
 from fake_qwen import FakeQwen, Raw, xml_call  # noqa: E402
@@ -31,7 +31,7 @@ from fake_qwen import FakeQwen, Raw, xml_call  # noqa: E402
 ENTER, CTRL_J, CTRL_C, CTRL_O, UP, ESC = '\r', '\n', '\x03', '\x0f', '\x1b[A', '\x1b'
 
 CONFIG = '''
-[kch]
+[kcode]
 default_model = "qwen38-uncensored"
 sandbox = "none"
 test_command = {test_command}
@@ -42,7 +42,7 @@ label = "Qwen 3.8 27B Uncensored (Long)"
 base_url = "{url}"
 model = "qwen3.8-27b-uncensored"
 context_window = 150000
-api_key = "${{KCH_TUI_KEY}}"
+api_key = "${{KCODE_TUI_KEY}}"
 
 [models.qwen38-stock]
 label = "Qwen 3.8 27B Stock (Long)"
@@ -68,13 +68,13 @@ def ok_health(profile, others=()):
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    monkeypatch.setenv('KCH_TUI_KEY', SECRET)
-    monkeypatch.delenv('KCH_PROFILE', raising=False)
-    monkeypatch.delenv('KCH_MODEL', raising=False)
+    monkeypatch.setenv('KCODE_TUI_KEY', SECRET)
+    monkeypatch.delenv('KCODE_PROFILE', raising=False)
+    monkeypatch.delenv('KCODE_MODEL', raising=False)
     monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'xdg'))
 
     def make(repo, url='http://127.0.0.1:18020/v1', extra='', args=()):
-        path = tmp_path / 'kch.toml'
+        path = tmp_path / 'kcode.toml'
         path.write_text(CONFIG.format(url=url, extra=extra, test_command=json.dumps(PYTEST + ' -q')))
         return _parser().parse_args(['tui', '--repo', str(repo), '--config', str(path),
                                      '--state-dir', str(tmp_path / 'state'), *args])
@@ -312,7 +312,7 @@ def test_short_window_warning_and_real_budget(repo, setup):
     def short(profile, others=()):
         return mp.Health(
             reachable=True, level='warning', summary='reachable', model_present=True, max_model_len=60000,
-            notes=['Server runs at 60k instead of 150k – start the server with the full context? (until then kch uses the real value)'])
+            notes=['Server runs at 60k instead of 150k – start the server with the full context? (until then kcode uses the real value)'])
 
     async def scenario(p):
         await p.until(lambda: p.tui.agent is not None)
@@ -340,8 +340,8 @@ def test_no_secret_anywhere_on_screen(repo, setup):
 
 
 def test_outside_a_repo_shows_the_session_picker(repo, setup, tmp_path):
-    from kch.agent import Agent
-    from kch.config import load_config
+    from kiste_code.agent import Agent
+    from kiste_code.config import load_config
     plain = tmp_path / 'no-repo'
     plain.mkdir()
     args = setup(plain)
@@ -365,21 +365,21 @@ def test_outside_a_repo_shows_the_session_picker(repo, setup, tmp_path):
 
 @pytest.mark.skipif(not hasattr(os, 'openpty'), reason='needs a PTY')
 def test_pty_smoke_kch_without_arguments(repo, tmp_path):
-    """The real entry: ``kch`` without arguments on a terminal opens the TUI in the repo, /exit ends."""
+    """The real entry: ``kcode`` without arguments on a terminal opens the TUI in the repo, /exit ends."""
     import fcntl
     import select
     import struct
     import termios
     server = FakeQwen(lambda b, i: Raw(xml_call('finish', summary='ok', result='keine_aenderung_noetig')))
     try:
-        config = tmp_path / 'kch.toml'
-        config.write_text(f'[kch]\nsandbox = "none"\nbase_url = "{server.url}"\nmodel = "qwen3.8-27b"\n')
+        config = tmp_path / 'kcode.toml'
+        config.write_text(f'[kcode]\nsandbox = "none"\nbase_url = "{server.url}"\nmodel = "qwen3.8-27b"\n')
         master, slave = os.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 110, 0, 0))
-        env = {**os.environ, 'KCH_CONFIG': str(config), 'XDG_STATE_HOME': str(tmp_path / 'xdg'),
+        env = {**os.environ, 'KCODE_CONFIG': str(config), 'XDG_STATE_HOME': str(tmp_path / 'xdg'),
                'TERM': 'xterm-256color', 'PROMPT_TOOLKIT_NO_CPR': '1',
                'PYTHONPATH': str(Path(__file__).resolve().parents[1])}  # the code of this tree, not an installed copy
-        proc = subprocess.Popen([sys.executable, '-m', 'kch'], cwd=repo, stdin=slave, stdout=slave, stderr=slave,
+        proc = subprocess.Popen([sys.executable, '-m', 'kiste_code'], cwd=repo, stdin=slave, stdout=slave, stderr=slave,
                                 env=env, start_new_session=True)
         os.close(slave)
         seen = b''
@@ -396,7 +396,7 @@ def test_pty_smoke_kch_without_arguments(repo, tmp_path):
                         break
             return token in seen
         assert read_until(b'new session'), seen[-2000:]
-        assert 'kch'.encode() in seen and '⎇'.encode() in seen and 'Auto-edit'.encode() in seen
+        assert 'kcode'.encode() in seen and '⎇'.encode() in seen and 'Auto-edit'.encode() in seen
         os.write(master, b'/exit\r')
         assert proc.wait(20) == 0
         read_until(b'session stored', 3)
@@ -407,9 +407,9 @@ def test_pty_smoke_kch_without_arguments(repo, tmp_path):
 
 
 def test_without_a_terminal_kch_keeps_the_classic_cli(capsys):
-    from kch.cli import main
+    from kiste_code.cli import main
     assert main([]) == 2  # pytest has no terminal: help as before, no TUI
-    assert 'usage: kch' in capsys.readouterr().err
+    assert 'usage: kcode' in capsys.readouterr().err
 
 
 def test_wrong_checkpoint_blocks_the_task_and_input_while_busy_waits(repo, setup):
@@ -547,7 +547,7 @@ def test_effort_command_and_status_line(repo, setup):
 
 def test_report_hints_not_replaced_by_a_notepad_section():
     """The report's ## Hints stays the hints even when the notepad (also in the report) has a section of that name."""
-    from kch.tui.transcript import _section, report_sections
+    from kiste_code.tui.transcript import _section, report_sections
     report = ('# Report – completed\n\n## Hints\n- final check: K3 finding\n\n'
               '## Notepad (kept by the model)\n## Hints\n- private scratch\n')
     assert _section(report_sections(report), 'hints') == '- final check: K3 finding'

@@ -29,8 +29,8 @@ outside contract (P1), never decide the status; after the second finish they are
 
 The findings are the answer to the model's first ``finish`` of a task (no correction message of its own);
 the second ``finish`` closes the task and what is still found then is an open point of the report. The
-report itself is never checked: test numbers come from the test facts (kch/facts.py), refused actions
-are listed by kch, the notepad is the model's own.
+report itself is never checked: test numbers come from the test facts (kcode/facts.py), refused actions
+are listed by kcode, the notepad is the model's own.
 """
 from __future__ import annotations
 
@@ -171,7 +171,7 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
 
 
 def plain_finding(ws: Workspace, facts: RunFacts, baseline: Optional[dict]) -> Optional[Finding]:
-    """K0 (kch run): the task ended with a plain answer instead of finish. Without any change of this task that is a
+    """K0 (kcode run): the task ended with a plain answer instead of finish. Without any change of this task that is a
     claim without evidence (blocking); with changes only the confirmation is missing (a hint)."""
     snapshot = facts.snapshot or take_snapshot(ws)
     changed = changed_since_start(snapshot, baseline)
@@ -207,7 +207,7 @@ def test_finding(facts: RunFacts, snapshot: dict, changed: list[str], command: s
     """K5: after a change of code (not only documentation) a check that fits the task holds for the current state.
     Blocking: no run, a run older than the last change, a red run (unless red only by tests red before the task).
     A hint: only a green selection (unless the suite was red before the task: then that selection is the proof), or a
-    run whose result kch cannot read."""
+    run whose result kcode cannot read."""
     code = [p for p in changed if not is_doc(p)]
     if not code or not command:
         return None
@@ -361,7 +361,7 @@ def red_known(facts: RunFacts, run) -> bool:
         return False
     counts = getattr(run, 'counts', None) or {}
     if counts and counts.get('failed', 0) + counts.get('errors', 0) != len(ids):
-        return False  # a failure kch cannot name: not known
+        return False  # a failure kcode cannot name: not known
     return set(ids) <= set(facts.red_before)
 
 

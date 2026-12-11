@@ -10,11 +10,11 @@ import time
 import pytest
 
 from conftest import TEST_MODEL
-from kch import models as mp
-from kch.config import Config
-from kch.model import ModelError, OpenAIChatModel
-from kch.prompt import system_prompt
-from kch.tools import build_registry
+from kiste_code import models as mp
+from kiste_code.config import Config
+from kiste_code.model import ModelError, OpenAIChatModel
+from kiste_code.prompt import system_prompt
+from kiste_code.tools import build_registry
 
 from test_model import FakeServer
 
@@ -60,7 +60,7 @@ def test_http_500_names_the_start_log_of_a_profile_with_a_start_command(tmp_path
     (log_dir / 'dienst-20261126-120000.log').write_text('old\n')
     (log_dir / 'dienst-20261126-130000.log').write_text('new\n')
     text, _, _ = _fail_500({'models': {'moe': prof}, 'profile': 'moe'}, tmp_path, retries=0)
-    assert f'last kch start log: {log_dir / "dienst-20261126-130000.log"}' in text
+    assert f'last kcode start log: {log_dir / "dienst-20261126-130000.log"}' in text
 
 
 def test_http_500_of_a_service_profile_points_to_its_journal(tmp_path):
@@ -144,7 +144,7 @@ def test_shell_hint_stays_out_of_the_system_prompt(cfg, repo):
 
 
 def test_http_500_of_a_remote_provider_does_not_blame_vllm():
-    from kch.model import _local
+    from kiste_code.model import _local
     assert _local('http://127.0.0.1:18020/v1') and _local('http://gpu-box:18020/v1') and _local('http://10.0.0.5:8000/v1')
     assert not _local('https://api.example.com/v1') and not _local('https://8.8.8.8/v1')
 
@@ -158,7 +158,7 @@ def test_service_journal_wins_over_a_kch_start_log(tmp_path):
 
 
 def test_result_dialog_keeps_the_error_line_of_a_long_log_tail():
-    from kch.tui.panels import choice_panel
+    from kiste_code.tui.panels import choice_panel
     body = ['Start failed: command ended with exit 1', 'Log: /x/service.log', '--- last lines ---',
             *[f'line{i}' for i in range(19)], "error: unknown model architecture: 'newarch2'"]
     text = ''.join(t for _s, t in choice_panel('moe: start failed', body, ['Close'], 0, 'h',

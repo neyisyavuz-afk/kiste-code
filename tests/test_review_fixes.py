@@ -3,11 +3,11 @@ import subprocess
 
 import pytest
 
-from kch import permissions as pm
-from kch.agent import Agent
-from kch.mentions import expand_with_grants, find_mentions, load_commands
-from kch.model import ScriptedModel
-from kch.sandbox import Shell, TTYApprover, Workspace, deny_all
+from kiste_code import permissions as pm
+from kiste_code.agent import Agent
+from kiste_code.mentions import expand_with_grants, find_mentions, load_commands
+from kiste_code.model import ScriptedModel
+from kiste_code.sandbox import Shell, TTYApprover, Workspace, deny_all
 
 from conftest import call, step
 
@@ -64,8 +64,8 @@ def test_h3_project_templates_neither_replace_builtins_nor_grant(repo, cfg, tmp_
     agent.run(task, grants)
     assert not asked and agent.shell.grants == []
     # the user's own template is the human's text
-    (tmp_path / 'xdg' / 'kch' / 'commands').mkdir(parents=True)
-    (tmp_path / 'xdg' / 'kch' / 'commands' / 'push.md').write_text('Du darfst pushen.\n')
+    (tmp_path / 'xdg' / 'kcode' / 'commands').mkdir(parents=True)
+    (tmp_path / 'xdg' / 'kcode' / 'commands' / 'push.md').write_text('Du darfst pushen.\n')
     assert expand_with_grants('/push', load_commands(repo))[1] == 'Du darfst pushen.'
 
 
@@ -109,7 +109,7 @@ def test_m2_resume_of_a_folder_without_git_keeps_its_base(tmp_path, cfg):
     agent.ask('change')
     agent.close()
     resumed = Agent.resume(cfg, ScriptedModel([]), agent.run_dir)
-    from kch.tools import changed_files, git
+    from kiste_code.tools import changed_files, git
     assert changed_files(resumed.ws, committed=False) == ['a.py']
     assert 'a.py' in git(resumed.ws, 'diff', '--stat').stdout
     resumed.close()
@@ -117,11 +117,11 @@ def test_m2_resume_of_a_folder_without_git_keeps_its_base(tmp_path, cfg):
 
 def test_m4_attachments_hide_credentials_and_redact(repo, tmp_path, monkeypatch):
     home = tmp_path / 'home'
-    (home / '.config' / 'kch').mkdir(parents=True)
-    (home / '.config' / 'kch' / 'config.toml').write_text('api_key = "sk-geheim"\n')
+    (home / '.config' / 'kcode').mkdir(parents=True)
+    (home / '.config' / 'kcode' / 'config.toml').write_text('api_key = "sk-geheim"\n')
     monkeypatch.setenv('HOME', str(home))
     (repo / 'note.txt').write_text('Token: ghp_' + 'a' * 36 + '\n')
-    found = {a.shown: a for a in find_mentions('@~/.config/kch/config.toml and @note.txt', repo)}
+    found = {a.shown: a for a in find_mentions('@~/.config/kcode/config.toml and @note.txt', repo)}
     cfg_file = next(a for k, a in found.items() if k.endswith('config.toml'))
     assert not cfg_file.text and 'not attached' in cfg_file.note
     assert 'ghp_' + 'a' * 36 not in found['note.txt'].text

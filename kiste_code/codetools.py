@@ -413,7 +413,7 @@ def _regex_outline(suffix: str, text: str) -> Optional[list[str]]:
 
 def outline_entries(text: str, suffix: str, regex: bool = True) -> tuple[Optional[list[str]], str]:
     """(symbols with lines, method) without running anything: Python by AST (on a syntax error by pattern),
-    other file types by pattern (``regex``); (None, '') when kch knows no outline for the type."""
+    other file types by pattern (``regex``); (None, '') when kcode knows no outline for the type."""
     if suffix in ('.py', '.pyi'):
         try:
             return _py_outline(text), 'Python-AST'

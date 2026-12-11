@@ -5,9 +5,9 @@ answer the model can correct, never an exception of the loop."""
 import json
 
 from conftest import TEST_MODEL
-from kch.agent import Agent
-from kch.config import Config
-from kch.model import ModelError, OpenAIChatModel, _stream_payload, reply_from_payload
+from kiste_code.agent import Agent
+from kiste_code.config import Config
+from kiste_code.model import ModelError, OpenAIChatModel, _stream_payload, reply_from_payload
 
 from test_model import FakeServer
 

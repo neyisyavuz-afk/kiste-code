@@ -1,14 +1,14 @@
 """Reasoning effort as the human's setting: per model profile (default xhigh), --effort, /effort in
-the TUI and in chat. kch sends it on every request of a task and never changes it itself – a change by the
+the TUI and in chat. kcode sends it on every request of a task and never changes it itself – a change by the
 human takes effect with the next task (never between two steps: the prefix cache stays)."""
 import json
 
 import pytest
 
-from kch.agent import Agent
-from kch.cli import main
-from kch.config import Config, load_config
-from kch.model import OpenAIChatModel, ScriptedModel, effort_fields
+from kiste_code.agent import Agent
+from kiste_code.cli import main
+from kiste_code.config import Config, load_config
+from kiste_code.model import OpenAIChatModel, ScriptedModel, effort_fields
 
 from conftest import PYTEST, call, step, TEST_MODEL
 from test_model import FakeServer, payload
@@ -35,7 +35,7 @@ def test_profile_mapping_for_other_providers():
 
 def test_profile_sets_effort_and_unknown_values_are_refused(tmp_path):
     conf = tmp_path / 'c.toml'
-    conf.write_text('[kch]\ndefault_model = "p"\n[models.p]\nbase_url = "http://x/v1"\nmodel = "m"\n'
+    conf.write_text('[kcode]\ndefault_model = "p"\n[models.p]\nbase_url = "http://x/v1"\nmodel = "m"\n'
                     'reasoning_effort = "medium"\nreasoning_effort_via = "reasoning_effort"\n'
                     'reasoning_effort_map = { xhigh = "high" }\n')
     cfg = load_config(str(conf))
@@ -103,7 +103,7 @@ def test_cli_effort_flag(repo, tmp_path, capsys):
 
 
 def test_chat_effort_command(repo, cfg, monkeypatch):
-    from kch import cli
+    from kiste_code import cli
     lines = iter(['/effort', '/effort low', '/effort turbo', None])
     out = []
 

@@ -7,12 +7,12 @@ import os
 import signal
 import time
 
-from kch.agent import Agent
-from kch.config import Config
-from kch.model import ScriptedModel
-from kch.prompt import NOTES_TURN
-from kch.sandbox import Shell, TTYApprover, Workspace
-from kch.tools import build_registry
+from kiste_code.agent import Agent
+from kiste_code.config import Config
+from kiste_code.model import ScriptedModel
+from kiste_code.prompt import NOTES_TURN
+from kiste_code.sandbox import Shell, TTYApprover, Workspace
+from kiste_code.tools import build_registry
 
 from conftest import PYTEST, call, git, step
 from test_livetest2 import CLEAN, FIX  # noqa: F401
@@ -43,17 +43,17 @@ def test_always_for_a_deletion_covers_the_same_target_in_other_quoting(repo, mon
 def test_always_for_an_absolute_target_covers_its_other_spellings(repo, monkeypatch):
     asked = _tty(monkeypatch, ['a', 'n'])
     shell = Shell(Workspace(repo), 'none', approver=TTYApprover())
-    assert shell.check('rm -rf /opt/kch-victim-not-there') is None
-    assert shell.check('rm -rf "/opt//kch-victim-not-there"') is None and asked == [1]
-    assert shell.check("rm -rf '/opt/./x/../kch-victim-not-there'") is None and asked == [1]
-    assert shell.check('rm -rf /opt/kch-other-target') is not None
+    assert shell.check('rm -rf /opt/kcode-victim-not-there') is None
+    assert shell.check('rm -rf "/opt//kcode-victim-not-there"') is None and asked == [1]
+    assert shell.check("rm -rf '/opt/./x/../kcode-victim-not-there'") is None and asked == [1]
+    assert shell.check('rm -rf /opt/kcode-other-target') is not None
     assert asked == [1, 1]  # another target asks
 
 
 def test_the_normalization_never_merges_different_targets():
-    from kch.sandbox import risky_keys
+    from kiste_code.sandbox import risky_keys
     from pathlib import Path
-    repo = Path('/tmp/kch-not-there-repo')
+    repo = Path('/tmp/kcode-not-there-repo')
 
     def key(command):
         return risky_keys(command, repo)
@@ -264,12 +264,12 @@ def test_ctrl_c_ends_only_the_command(repo, tmp_path):
 
 # ---- review of the fixes ------------------------------------------------------------------------------
 def test_shell_log_is_capped_on_disk_and_never_appended_to(repo, tmp_path, monkeypatch):
-    import kch.sandbox as sandbox
+    import kiste_code.sandbox as sandbox
     monkeypatch.setattr(sandbox, 'SHELL_LOG_MAX', 1000)
     shell = Shell(Workspace(repo), 'none')
     shell.log_dir = tmp_path / 'shell'
     (shell.log_dir).mkdir()
-    (shell.log_dir / 'shell-0001.log').write_text('from the earlier run\n')  # e.g. before kch resume
+    (shell.log_dir / 'shell-0001.log').write_text('from the earlier run\n')  # e.g. before kcode resume
     result = shell.run('head -c 5000 /dev/zero | tr "\\0" x; echo; echo end')
     assert result.exit_code == 0 and 'end' in result.output  # the pipe is read to the end
     assert result.log.endswith('shell-0002.log')
@@ -285,7 +285,7 @@ def test_a_negative_configured_timeout_means_none(repo):
 
 
 def test_run_tests_interrupted_is_not_red(repo, cfg):
-    from kch.tools import t_run_tests
+    from kiste_code.tools import t_run_tests
     agent = Agent(cfg, ScriptedModel([]), repo)
     agent.shell.progress_every = 0.2
 

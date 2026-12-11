@@ -4,12 +4,12 @@ import json
 
 import pytest
 
-from kch import permissions as pm
-from kch.agent import Agent
-from kch.cli import _overrides, _parser
-from kch.config import load_config
-from kch.model import ScriptedModel
-from kch.sandbox import Shell, TTYApprover, Workspace, approve_all, deny_all
+from kiste_code import permissions as pm
+from kiste_code.agent import Agent
+from kiste_code.cli import _overrides, _parser
+from kiste_code.config import load_config
+from kiste_code.model import ScriptedModel
+from kiste_code.sandbox import Shell, TTYApprover, Workspace, approve_all, deny_all
 
 from conftest import call, last_user, step
 
@@ -99,7 +99,7 @@ def test_ask_mode_gates_file_edits_and_project_answer_is_stored(repo, cfg):
     assert 'return a + b' in (repo / 'calc.py').read_text() and len(human.asked) == 1
     assert 'calc.py' in human.asked[0][0]
     store = pm.project_rules_path(cfg.runs_dir().parent, repo)
-    assert json.loads(store.read_text())['allow'] == ['edit:calc.py'] and not (repo / '.kch').exists()
+    assert json.loads(store.read_text())['allow'] == ['edit:calc.py'] and not (repo / '.kcode').exists()
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('a + b', 'a - b'))
     again = Answer('n')
     script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='keine_aenderung_noetig'))]
@@ -139,19 +139,19 @@ def test_mode_switch_during_a_task_reaches_the_model(repo, cfg):
 
 def test_config_and_flags(repo, tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))
-    (tmp_path / 'xdg' / 'kch').mkdir(parents=True)
-    (tmp_path / 'xdg' / 'kch' / 'config.toml').write_text(
+    (tmp_path / 'xdg' / 'kcode').mkdir(parents=True)
+    (tmp_path / 'xdg' / 'kcode' / 'config.toml').write_text(
         'mode = "ask"\n[permissions]\nallow = ["shell:make *"]\ndeny = ["edit:.env"]\n')
-    (repo / '.kch.toml').write_text('mode = "all"\n[permissions]\ndeny = ["shell:make nuke"]\nask = ["tool:mcp__*"]\n')
+    (repo / '.kcode.toml').write_text('mode = "all"\n[permissions]\ndeny = ["shell:make nuke"]\nask = ["tool:mcp__*"]\n')
     cfg = load_config(repo=repo)
-    assert cfg.mode == 'ask'  # a repository cannot make kch ask less
+    assert cfg.mode == 'ask'  # a repository cannot make kcode ask less
     assert cfg.permissions == {'allow': ['shell:make *'], 'deny': ['edit:.env', 'shell:make nuke'], 'ask': ['tool:mcp__*']}
-    (repo / '.kch.toml').write_text('[permissions]\nallow = ["shell:*"]\n')
+    (repo / '.kcode.toml').write_text('[permissions]\nallow = ["shell:*"]\n')
     with pytest.raises(ValueError, match='not allowed'):
         load_config(repo=repo)
-    (repo / '.kch.toml').write_text('mode = "plan"\n')
+    (repo / '.kcode.toml').write_text('mode = "plan"\n')
     assert load_config(repo=repo).mode == 'plan'
-    (repo / '.kch.toml').unlink()
+    (repo / '.kcode.toml').unlink()
     for argv, mode in ((['--plan'], 'plan'), (['--mode', 'all'], 'all'), (['--yes'], 'all'), ([], 'ask')):
         args = _parser().parse_args(['run', 'x', *argv])
         assert load_config(overrides=_overrides(args), repo=repo).mode == mode, argv
@@ -180,8 +180,8 @@ def test_tui_shift_tab_cycles_the_mode(repo, tmp_path, monkeypatch):
     import asyncio
     from test_tui import drive, screen, scripted, setup as _setup  # noqa: F401
     monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'xdg'))
-    path = tmp_path / 'kch.toml'
-    path.write_text('[kch]\nsandbox = "none"\nbase_url = "http://127.0.0.1:18020/v1"\n')
+    path = tmp_path / 'kcode.toml'
+    path.write_text('[kcode]\nsandbox = "none"\nbase_url = "http://127.0.0.1:18020/v1"\n')
     args = _parser().parse_args(['tui', '--repo', str(repo), '--config', str(path), '--state-dir', str(tmp_path / 's')])
 
     async def scenario(p):

@@ -62,16 +62,16 @@ FINISH_DONE = 'Completion accepted.'
 AFTER_FINISH = 'not run: after finish'
 PLAIN_END_OPEN = '[Answer without finish] {findings}'
 UNUSABLE_STOP = ('{count}× in a row no usable answer (empty or unreadable tool call) – task stopped without a result '
-                 '(session saved: kch resume).')
+                 '(session saved: kcode resume).')
 STALL_STOP = ('Stall: {count} model steps in a row without a new result (the same calls with the same answers '
-              'or errors) – task stopped, state saved (kch resume continues; stall_steps sets the threshold).')
+              'or errors) – task stopped, state saved (kcode resume continues; stall_steps sets the threshold).')
 FINISH_DONE_OPEN = 'Completion accepted; open according to the final check (in the report): {findings}'
 
 TRUNCATED_CALL = ('Cut off, not run: the reply ended at the reply limit ({tokens} tokens), this call is '
                   'probably incomplete. Repeat the call in full; split large content (write_file for the '
                   'beginning, then edit_file/apply_patch).')
 LENGTH_STOP = ('{count}× in a row cut off at the reply limit ({tokens} tokens) without a runnable tool call – '
-               'probably a repetition loop in the reasoning; task stopped (session saved: kch resume).')
+               'probably a repetition loop in the reasoning; task stopped (session saved: kcode resume).')
 EMPTY_REPLY = ('[Note] Your last answer contained neither a tool call nor text. Call the next tool '
                'or close with finish.')
 BROKEN_CALL = ('[Note] Your last answer contained a tool call in an unreadable format; nothing was run. '
@@ -105,9 +105,9 @@ IMAGE_NOTE = '[Image of {label} – file {path}]'
 
 
 WHERE_GIT = 'a Git repository'
-# A folder without its own Git: git_status/git_diff/git_log show kch's shadow copy (base = state at task start).
+# A folder without its own Git: git_status/git_diff/git_log show kcode's shadow copy (base = state at task start).
 WHERE_FOLDER = ('a project folder without Git (git_status/git_diff show your changes against the state at the '
-                'task start from kch\'s shadow copy; git commands in the shell are not available here)')
+                'task start from kiste_code\'s shadow copy; git commands in the shell are not available here)')
 
 
 def system_prompt(repo: str, instructions: str = '', shadow: bool = False) -> str:
@@ -126,7 +126,7 @@ PLAN_NOTE = ('\n\n[Plan mode, chosen by the human] Only read, search and plan �
              '(write tools and writing commands are refused). Keep the plan with notes_write (with the '
              'affected files) and close with finish: summary = the plan, '
              'result = keine_aenderung_noetig. It is implemented only after the human changes the mode.')
-MODE_CHANGED = ('[Note from kch] The human changed the permission mode: now "{label}". {detail}')
+MODE_CHANGED = ('[Note from kiste_code] The human changed the permission mode: now "{label}". {detail}')
 MODE_DETAIL = {
     'plan': 'From now on only read and plan, no changes to files; keep the plan with notes_write and close with finish.',
     'auto': 'Changes in the project are allowed again; risky commands ask the human.',

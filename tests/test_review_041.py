@@ -1,4 +1,4 @@
-"""0.4.1: findings of the review of 0.4 – each a fact kch reads, never a rule for the model."""
+"""0.4.1: findings of the review of 0.4 – each a fact kcode reads, never a rule for the model."""
 import json
 import subprocess
 import sys
@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from kch import prompt
-from kch.agent import Agent
-from kch.config import Config, effort_sent, load_config
-from kch.model import ScriptedModel, effort_fields
-from kch.tools import build_registry
+from kiste_code import prompt
+from kiste_code.agent import Agent
+from kiste_code.config import Config, effort_sent, load_config
+from kiste_code.model import ScriptedModel, effort_fields
+from kiste_code.tools import build_registry
 
 from conftest import PYTEST, call, step, TEST_MODEL
 
@@ -48,7 +48,7 @@ def test_start_count_not_run_in_ask_mode_or_plan_mode_without_sandbox(repo, cfg,
     agent.run('Look')
     task = model.requests[0]['messages'][1]['content']
     assert 'test inventory not counted (mode' in task and agent.facts.tests_at_start is None
-    assert asked == []  # the human was not asked for kch's own count
+    assert asked == []  # the human was not asked for kcode's own count
 
 
 def test_start_count_runs_in_auto_mode(repo, cfg):
@@ -94,7 +94,7 @@ def test_resume_changed_profile_level_wins(repo, cfg):
 
 def test_effort_explicit_is_no_file_key(tmp_path):
     conf = tmp_path / 'c.toml'
-    conf.write_text('[kch]\neffort_explicit = true\n')
+    conf.write_text('[kcode]\neffort_explicit = true\n')
     with pytest.raises(ValueError, match='unknown configuration key'):
         load_config(str(conf))
 
@@ -102,12 +102,12 @@ def test_effort_explicit_is_no_file_key(tmp_path):
 # ---- M3: the level goes only where the endpoint takes it ------------------------------------------------------
 def _profile_cfg(tmp_path, body):
     conf = tmp_path / 'c.toml'
-    conf.write_text('[kch]\ndefault_model = "p"\n[models.p]\nbase_url = "http://x/v1"\n' + body)
+    conf.write_text('[kcode]\ndefault_model = "p"\n[models.p]\nbase_url = "http://x/v1"\n' + body)
     return load_config(str(conf))
 
 
 def test_default_xhigh_is_sent_to_vllm_and_qwen_only(tmp_path):
-    assert effort_fields(Config(model=TEST_MODEL), None) == {'chat_template_kwargs': {'reasoning_effort': 'xhigh'}}  # [kch] Qwen
+    assert effort_fields(Config(model=TEST_MODEL), None) == {'chat_template_kwargs': {'reasoning_effort': 'xhigh'}}  # [kcode] Qwen
     vllm = _profile_cfg(tmp_path, 'model = "llama"\nprovider = "vllm"\n')
     assert vllm.reasoning_effort == 'xhigh' and effort_fields(vllm, None)['chat_template_kwargs']['reasoning_effort'] == 'xhigh'
     other = _profile_cfg(tmp_path, 'model = "gpt-x"\nprovider = "openai"\n')
@@ -126,7 +126,7 @@ def test_status_line_and_report_say_when_the_level_is_not_sent(repo, tmp_path):
     result = agent.run('Look')
     assert 'effort xhigh (not sent)' in result.report
     pytest.importorskip('prompt_toolkit')
-    from kch.tui.app import KchTUI
+    from kiste_code.tui.app import KchTUI
     tui = KchTUI.__new__(KchTUI)
     tui.agent, tui.cfg, tui.effort_choice = agent, cfg, None
     assert '(not sent)' in tui._effort_fragments()[0][1]
@@ -201,7 +201,7 @@ def test_bench_reps_hold_in_counterbalance_and_levers_are_gone(tmp_path):
                     'T01-bugfix-billing B 2', 'T01-bugfix-billing B 3', 'T01-bugfix-billing A 3']
     bad = subprocess.run([sys.executable, str(RUNNER), '--dry-run', '--tasks', 'T05-cli-csv', '--b-levers',
                           'no_echo=false'], capture_output=True, text=True, cwd=tmp_path)
-    assert bad.returncode != 0 and '--b-levers' in bad.stderr  # 0.4.3: old variants via a pinned --b-kch
+    assert bad.returncode != 0 and '--b-levers' in bad.stderr  # 0.4.3: old variants via a pinned --b-kcode
 
 
 # ---- answer without finish: the final check's facts once ----------------------------------------------------
@@ -226,7 +226,7 @@ def test_plain_answer_with_findings_may_still_finish(repo, cfg):
 
 
 def test_plain_answer_without_changes_is_asked_once_for_finish(repo, cfg):
-    """0.4.4 (Blocker 5): kch run never takes a plain answer without any change as success unasked; one correction,
+    """0.4.4 (Blocker 5): kcode run never takes a plain answer without any change as success unasked; one correction,
     then a finish with keine_aenderung_noetig ends an answer-only task cleanly."""
     model = ScriptedModel([step(content='The repository contains calc.py.'),
                            step(call('finish', summary='calc.py and tests', result='keine_aenderung_noetig'))])
@@ -239,7 +239,7 @@ def test_plain_answer_without_changes_is_asked_once_for_finish(repo, cfg):
 
 
 # ==== second review of 0.4 ====================================================================================
-# 1. collect-only at the start: plain command, kch's own time limit, bound to the permissions
+# 1. collect-only at the start: plain command, kcode's own time limit, bound to the permissions
 def test_start_count_only_for_a_plain_test_command(repo, tmp_path):
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=f'cd . && {PYTEST} -q')
     model = ScriptedModel([_finish()])
@@ -249,7 +249,7 @@ def test_start_count_only_for_a_plain_test_command(repo, tmp_path):
 
 
 def test_start_count_has_a_time_limit(repo, tmp_path, monkeypatch):
-    import kch.agent as agent_module
+    import kiste_code.agent as agent_module
     monkeypatch.setattr(agent_module, 'COLLECT_TIMEOUT_S', 1)
     slow = f'{sys.executable} -c "__import__(\'time\').sleep(30)" pytest'
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=slow)
@@ -271,7 +271,7 @@ def test_start_count_respects_deny_and_ask_rules(repo, tmp_path, rules):
 # 2. tool descriptions follow the levers (the arms of an A/B never mix)
 # 3. the runner only at the start of a part of the command; more selections
 def test_runner_only_at_the_start_of_a_command_part(repo, cfg):
-    from kch.facts import cargo_filter, is_test_command
+    from kiste_code.facts import cargo_filter, is_test_command
     for command in ('pytest -q', 'cd sub && pytest', 'uv run pytest', 'python3 -m pytest', 'ls; pytest -x',
                     'timeout 60 pytest', 'FOO=1 .venv/bin/pytest', 'cargo test', 'go test ./...'):
         assert is_test_command(command), command
@@ -290,7 +290,7 @@ def test_runner_only_at_the_start_of_a_command_part(repo, cfg):
 
 
 def test_run_tests_cargo_filter_and_last_failed_are_selections():
-    from kch.tools import is_selection
+    from kiste_code.tools import is_selection
     assert is_selection({'args': 'parse_'}, 'cargo test') and is_selection({'args': '--sw'}, 'pytest -q')
     assert not is_selection({'args': '-q'}, 'cargo test')
 
@@ -318,7 +318,7 @@ def test_calls_after_an_accepted_finish_are_not_run(repo, cfg):
 
 # 5. K2 was deleted in 0.4.2 (the test run covers it): an unread change is no finding
 def test_k2_is_gone(repo, cfg):
-    from kch.finalcheck import run_checks
+    from kiste_code.finalcheck import run_checks
     agent = Agent(cfg, ScriptedModel([]), repo)
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text() + '\n# x\n')
     assert not [f for f in run_checks(agent.ws, agent.facts, None, cfg.test_command, agent.baseline) if f.code == 'K2']
@@ -328,7 +328,7 @@ def test_k2_is_gone(repo, cfg):
 # 6. H4: the diff stat and the list of new files are bounded too
 def test_boundary_stat_and_new_files_are_bounded(repo, cfg):
     from conftest import git
-    from kch.agent import BOUNDARY_FACTS_CHARS
+    from kiste_code.agent import BOUNDARY_FACTS_CHARS
     pkg = repo / ('very_long_package_name_' * 3)
     pkg.mkdir()
     for i in range(60):
@@ -359,10 +359,10 @@ def test_old_state_call_replaces_only_its_section(repo, cfg):
 
 # 8. low
 def test_report_separates_human_refusals_from_kch_refusals(repo, cfg):
-    from kch.sandbox import deny_all
+    from kiste_code.sandbox import deny_all
     plan = [step(call('shell', command='sudo true')), step(call('shell', command='git push origin main')), _finish()]
     result = Agent(cfg, ScriptedModel(plan), repo, approver=deny_all).run('Look')
-    kch_part = result.report.split('## Refused actions (by kch)', 1)[1].split('\n## ', 1)[0]
+    kch_part = result.report.split('## Refused actions (by kcode)', 1)[1].split('\n## ', 1)[0]
     human_part = result.report.split('## Refused by the human', 1)[1].split('\n## ', 1)[0]
     assert 'did NOT agree' not in kch_part
     assert ('did NOT agree' in human_part) or human_part.strip() == 'none'
@@ -377,7 +377,7 @@ def test_human_refusal_lands_in_its_own_section(repo, cfg):
             return False
     plan = [step(call('shell', command='git push origin main')), _finish()]
     result = Agent(cfg, ScriptedModel(plan), repo, approver=No()).run('Look')
-    kch_part = result.report.split('## Refused actions (by kch)', 1)[1].split('\n## ', 1)[0]
+    kch_part = result.report.split('## Refused actions (by kcode)', 1)[1].split('\n## ', 1)[0]
     human_part = result.report.split('## Refused by the human', 1)[1].split('\n## ', 1)[0]
     assert 'git push' in human_part and kch_part.strip() == 'none', result.report
 
@@ -392,5 +392,5 @@ def test_git_diff_limit_without_offset_pages(repo, cfg):
 
 
 def test_finalcheck_names_the_real_module():
-    from kch import finalcheck
-    assert 'testfacts' not in finalcheck.__doc__ and 'kch/facts.py' in finalcheck.__doc__
+    from kiste_code import finalcheck
+    assert 'testfacts' not in finalcheck.__doc__ and 'kcode/facts.py' in finalcheck.__doc__

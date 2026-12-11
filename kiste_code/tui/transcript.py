@@ -167,7 +167,7 @@ def _report_style(status: str) -> str:
 
 def render(blocks: list[Block], show_reasoning: bool, width: int = 100) -> list:
     """The conversation as fragments. Layout like the leading terminal agents: the human's text after
-    '›', kch's answers as Markdown after '●', every tool call as one '●' line (name, argument, verdict)
+    '›', kcode's answers as Markdown after '●', every tool call as one '●' line (name, argument, verdict)
     with its result below a '⎿' gutter, reports between two rules."""
     rule_width = max(20, min(width, 120) - 2)
     out: list = []
@@ -183,7 +183,7 @@ def render(blocks: list[Block], show_reasoning: bool, width: int = 100) -> list:
             body = markdown(block.text.strip('\n'), indent='  ')
             if body and body[0] == ('', '  '):
                 body = body[1:]
-            out += [('class:kch-label', '● ')] + body + [('', '\n')]
+            out += [('class:kcode-label', '● ')] + body + [('', '\n')]
         elif block.kind == 'reasoning':
             if not block.text.strip():
                 continue
@@ -242,7 +242,7 @@ def render(blocks: list[Block], show_reasoning: bool, width: int = 100) -> list:
 
 
 def report_sections(report: str) -> dict[str, str]:
-    """The sections of a kch report (``## Title`` -> text)."""
+    """The sections of a kcode report (``## Title`` -> text)."""
     out = {}
     for part in report.split('\n## ')[1:]:
         title, _, body = part.partition('\n')

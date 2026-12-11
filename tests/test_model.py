@@ -5,9 +5,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from kch.cli import main
-from kch.config import Config
-from kch.model import ContextLengthError, OpenAIChatModel, reply_from_payload, wire_messages
+from kiste_code.cli import main
+from kiste_code.config import Config
+from kiste_code.model import ContextLengthError, OpenAIChatModel, reply_from_payload, wire_messages
 
 from conftest import PYTEST, TEST_MODEL
 
@@ -116,7 +116,7 @@ def test_cli_run_end_to_end(repo, tmp_path, capsys):
 
 
 def test_xml_string_parameters_stay_verbatim():
-    from kch.tools import build_registry
+    from kiste_code.tools import build_registry
     xml = ('<tool_call>\n<function=write_file>\n<parameter=path>\ndata.json\n</parameter>\n'
            '<parameter=content>\n{"x": 1}\n</parameter>\n</function>\n</tool_call>')
     call = reply_from_payload(payload({'content': xml})).tool_calls[0]

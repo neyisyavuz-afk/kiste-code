@@ -13,17 +13,17 @@ from pathlib import Path
 
 import pytest
 
-from kch.agent import Agent
-from kch.browser import BrowserSession, browser_available
-from kch.cli import main
-from kch.config import Config
-from kch.model import OpenAIChatModel, ScriptedModel
-from kch.notepad import Notepad
-from kch.procs import ProcessManager, wait_until
-from kch.prompt import NOTES_TURN
-from kch.sandbox import Shell, Workspace
-from kch.storage import OutputStore
-from kch.tools import RunFacts, ToolContext, ToolError, build_registry, changed_files, detect_test_command
+from kiste_code.agent import Agent
+from kiste_code.browser import BrowserSession, browser_available
+from kiste_code.cli import main
+from kiste_code.config import Config
+from kiste_code.model import OpenAIChatModel, ScriptedModel
+from kiste_code.notepad import Notepad
+from kiste_code.procs import ProcessManager, wait_until
+from kiste_code.prompt import NOTES_TURN
+from kiste_code.sandbox import Shell, Workspace
+from kiste_code.storage import OutputStore
+from kiste_code.tools import RunFacts, ToolContext, ToolError, build_registry, changed_files, detect_test_command
 
 from conftest import PYTEST, call, git, last_user, step, TEST_MODEL
 from fake_qwen import FakeQwen, xml_call
@@ -43,7 +43,7 @@ def make_ctx(repo, tmp_path, shell=None, cfg=None):
 
 
 def fake_python(path: Path, with_pytest: bool) -> None:
-    """An interpreter in a project environment (a marker file shows if kch ever executed it)."""
+    """An interpreter in a project environment (a marker file shows if kcode ever executed it)."""
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f'#!/bin/sh\ntouch "$(dirname "$0")/EXECUTED"\nexec {sys.executable} -S "$@"\n')
     path.chmod(path.stat().st_mode | stat.S_IEXEC)
@@ -81,7 +81,7 @@ def test_missing_pytest_in_venv_names_the_exact_install_command(repo, tmp_path):
 
 
 def test_missing_pytest_everywhere_names_venv_alternatives(repo, tmp_path, monkeypatch):
-    import kch.tools as tools
+    import kiste_code.tools as tools
     monkeypatch.setattr(tools, 'has_pytest', lambda python, repo: False)
     ctx = make_ctx(repo, tmp_path)
     with pytest.raises(ToolError) as err:
@@ -141,7 +141,7 @@ def test_commit_in_a_repo_without_first_commit_counts(tmp_path):
 @pytest.mark.parametrize('finish', [dict(result='keine_aenderung_noetig', open_points=['commit needs permission']),
                                     dict(result='offen')])
 def test_open_points_or_result_offen_give_status_and_exit_1(repo, tmp_path, monkeypatch, finish):
-    import kch.cli as cli
+    import kiste_code.cli as cli
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel([step(call('finish', summary='x', **finish))]))
     code = main(['run', 'Commit', '--repo', str(repo), '--state-dir', str(tmp_path / 'state'), '--sandbox', 'none',
                  '--quiet', '--non-interactive', '--test-command', 'true'])
@@ -152,15 +152,15 @@ def test_open_points_or_result_offen_give_status_and_exit_1(repo, tmp_path, monk
 
 # ---- P4: deleting below /tmp is free only for what this session created --------------------------
 def test_delete_in_tmp_asks_for_paths_older_than_the_session(repo, tmp_path):
-    old = Path(f'/tmp/kch-victim-{os.getpid()}')
+    old = Path(f'/tmp/kcode-victim-{os.getpid()}')
     old.mkdir(exist_ok=True)
     try:
         asked = []
         shell = Shell(Workspace(repo), 'none', approver=lambda c, r: asked.append(c) or False)
         shell.started += 10  # the directory is older than the session
         assert shell.check(f'rm -rf {old}') is not None and asked
-        assert shell.check(f'rm -rf /tmp/kch-victim-{os.getpid()}*') is not None  # a glob reaching it, too
-        link = Path(f'/tmp/kch-link-{os.getpid()}')
+        assert shell.check(f'rm -rf /tmp/kcode-victim-{os.getpid()}*') is not None  # a glob reaching it, too
+        link = Path(f'/tmp/kcode-link-{os.getpid()}')
         link.symlink_to(old)  # new link (session-made) to the old directory: rm -rf link/ empties it
         try:
             assert shell.check(f'rm -rf {link}/') is not None
@@ -174,9 +174,9 @@ def test_delete_in_tmp_asks_for_paths_older_than_the_session(repo, tmp_path):
 def test_delete_in_tmp_is_free_for_paths_the_session_created(repo):
     asked = []
     shell = Shell(Workspace(repo), 'none', approver=lambda c, r: asked.append(c) or False)
-    out = shell.run('d=$(mktemp -d /tmp/kch-own-XXXX); echo $d').output.strip().splitlines()[-1]
+    out = shell.run('d=$(mktemp -d /tmp/kcode-own-XXXX); echo $d').output.strip().splitlines()[-1]
     assert shell.check(f'rm -rf {out}') is None
-    assert shell.check(f'rm -rf /tmp/kch-does-not-exist-{os.getpid()}') is None
+    assert shell.check(f'rm -rf /tmp/kcode-does-not-exist-{os.getpid()}') is None
     assert shell.check('rm -rf /tmp') is not None
     shell.run(f'rm -rf {out}')
     assert not Path(out).exists() and asked == ['rm -rf /tmp']
@@ -290,7 +290,7 @@ def test_system_prompt_is_byte_stable_and_states_no_permission_rules(repo, cfg):
         Agent(cfg, model, repo).run('Look')
         prompts.append(model.requests[0]['messages'][0]['content'])
     assert prompts[0] == prompts[1]  # byte-stable across runs
-    # Rights are kch's (Shell.check, the gate): commit/push is said once, in the shell description (0.4.2).
+    # Rights are kcode's (Shell.check, the gate): commit/push is said once, in the shell description (0.4.2).
     assert 'AGENTS.md' not in prompts[0] and 'git_diff ansehen' not in prompts[0]
     assert 'commit/push' not in prompts[0] and 'stash' not in prompts[0]
     shell = next(t for t in build_registry(cfg).schemas() if t['function']['name'] == 'shell')
@@ -321,7 +321,7 @@ def test_undo_takes_back_only_the_runs_own_hunks(repo, cfg):
 
 
 def test_undo_keeps_an_overlapping_human_change_and_asks_separately(repo, tmp_path, monkeypatch):
-    import kch.cli as cli
+    import kiste_code.cli as cli
     calc = repo / 'calc.py'
 
     def script(messages, tools, i):

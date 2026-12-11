@@ -1,10 +1,10 @@
 """H4 – the compaction boundary carries structure instead of prose: the diff stat of the task, the outline of
 every changed file (symbols + lines) and the test facts (H1), within ~2k tokens; what does not fit is named
 with the call that shows it."""
-from kch.agent import Agent
-from kch.config import Config
-from kch.model import ScriptedModel
-from kch.prompt import NOTES_TURN
+from kiste_code.agent import Agent
+from kiste_code.config import Config
+from kiste_code.model import ScriptedModel
+from kiste_code.prompt import NOTES_TURN
 
 from conftest import PYTEST, call, step
 

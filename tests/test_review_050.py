@@ -10,15 +10,15 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from kch.agent import Agent
-from kch.config import Config
-from kch.model import OpenAIChatModel, Reply, ScriptedModel, ToolCall
-from kch.notepad import Notepad
-from kch.procs import ProcessManager
-from kch.prompt import NOTES_TURN
-from kch.sandbox import Shell, Workspace
-from kch.storage import OutputStore
-from kch.tools import RunFacts, ToolContext, build_registry
+from kiste_code.agent import Agent
+from kiste_code.config import Config
+from kiste_code.model import OpenAIChatModel, Reply, ScriptedModel, ToolCall
+from kiste_code.notepad import Notepad
+from kiste_code.procs import ProcessManager
+from kiste_code.prompt import NOTES_TURN
+from kiste_code.sandbox import Shell, Workspace
+from kiste_code.storage import OutputStore
+from kiste_code.tools import RunFacts, ToolContext, build_registry
 
 from conftest import call, estimate, last_user, step
 
@@ -90,7 +90,7 @@ def test_no_handover_with_an_explicit_timeout_or_when_switched_off(ctx):
     result = ctx.shell.run('sleep 1; echo done', handover=True)
     assert result.background is None and 'done' in result.output
     ctx.shell.background_after = 0.5
-    result = ctx.shell.run('sleep 1.5; echo done')  # kch's own calls (handover not asked) wait as before
+    result = ctx.shell.run('sleep 1.5; echo done')  # kcode's own calls (handover not asked) wait as before
     assert result.background is None and 'done' in result.output
     ctx.shell.timeout_s = 30  # the human's shell_timeout_s: waiting was chosen, the limit stays in force
     result = ctx.shell.run('sleep 1.5; echo done', handover=True)
@@ -120,17 +120,17 @@ def test_handover_in_the_agent_loop_is_traced_and_stopped_at_the_end(repo, tmp_p
 
 
 def test_config_rejects_a_negative_handover_time(tmp_path):
-    from kch.config import load_config
+    from kiste_code.config import load_config
     conf = tmp_path / 'c.toml'
-    conf.write_text('[kch]\nshell_background_s = -1\n')
+    conf.write_text('[kcode]\nshell_background_s = -1\n')
     with pytest.raises(ValueError, match='shell_background_s'):
         load_config(str(conf))
 
 
 # ---- 2. the reasoning effort arrives unchanged ----------------------------------------------------------------
 def test_high_is_sent_as_high_for_qwen_models_too():
-    from kch.config import effort_note
-    from kch.model import effort_fields
+    from kiste_code.config import effort_note
+    from kiste_code.model import effort_fields
     for model in ('qwen3.8-27b', 'qwen4-35b-a3b', 'Qwen/Qwen4'):
         cfg = Config(model=model, reasoning_effort_via='chat_template_kwargs')
         assert effort_fields(cfg, 'high') == {'chat_template_kwargs': {'reasoning_effort': 'high'}}
@@ -261,7 +261,7 @@ def test_named_tool_choice_on_the_wire_and_the_way_without_it(refuse):
 
 
 def test_a_400_with_another_cause_keeps_the_named_tool_choice():
-    from kch.model import ModelError
+    from kiste_code.model import ModelError
 
     server = _ToolChoiceServer(refuse=True)
     try:

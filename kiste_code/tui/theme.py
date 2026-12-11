@@ -40,7 +40,7 @@ def styles(theme: str = 'dark') -> dict[str, str]:
         'mode-ask': f'{c["info"]} bold', 'mode-auto': f'{c["ok"]} bold', 'mode-plan': f'{c["plan"]} bold',
         'mode-all': f'{c["bad"]} bold',
         # conversation
-        'user-label': f'{c["accent"]} bold', 'user': 'bold', 'kch-label': c['text'] or '', 'assistant': '',
+        'user-label': f'{c["accent"]} bold', 'user': 'bold', 'kcode-label': c['text'] or '', 'assistant': '',
         'md-heading': 'bold underline' if not c['strong'] else 'bold', 'md-bold': 'bold', 'md-code': c['code'],
         'md-block': f'{c["code"]} {c["code-bg"]}', 'md-bullet': c['accent'], 'md-quote': f'{c["dim"]} italic',
         'reasoning-head': f'{c["dim"]} italic', 'reasoning': c['dim'],

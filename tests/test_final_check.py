@@ -1,7 +1,7 @@
 """Final check: deterministic findings as the answer to the first finish (no message of their own), exactly one
 correction, honest report."""
-from kch.agent import Agent
-from kch.model import ScriptedModel
+from kiste_code.agent import Agent
+from kiste_code.model import ScriptedModel
 
 from conftest import FINDINGS, call, finish_findings, step
 
@@ -84,6 +84,6 @@ def test_plain_answer_ends_the_task_without_a_correction(repo, cfg):
     findings are open points of the report."""
     script = [step(call('edit_file', **FIX)), step(content='Done.')]
     result = Agent(cfg, ScriptedModel(script), repo).run('Fix add')
-    # 0.4.4 (kch run): a plain answer gets the same decision as finish – one correction, then the facts stay open
+    # 0.4.4 (kcode run): a plain answer gets the same decision as finish – one correction, then the facts stay open
     assert result.correction_turns == 1 and result.status == 'abgeschlossen_mit_offenen_punkten'
     assert 'ended without a finish call' in result.report and 'final check: [K5]' in result.report

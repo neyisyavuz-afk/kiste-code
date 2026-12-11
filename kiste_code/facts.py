@@ -1,9 +1,9 @@
-"""Facts at the right time (H1, H2, H5 of the review for small models): numbers and structure kch
+"""Facts at the right time (H1, H2, H5 of the review for small models): numbers and structure kcode
 can read deterministically, put into the answers where the model needs them – never a rule, never a refusal.
 
 * Test facts (H1): one test truth. A test run counts whether it came through ``run_tests`` or through the
   shell (pytest, npm/pnpm/yarn test, go test, cargo test or the project's test command – and only with a
-  summary line kch can read). The counts, the failed test ids with their first cause, the number of tests
+  summary line kcode can read). The counts, the failed test ids with their first cause, the number of tests
   at the session's start (pytest ``--collect-only``) and the test functions this task added (AST).
 * Edit facts (H5): after an edit of a Python file, what its AST says now and did not say before (a function
   or test defined twice in one scope: the first definition never runs) and, if ruff is installed, new
@@ -109,7 +109,7 @@ def _add(counts: dict, key: str, value: int) -> None:
 
 
 def parse_counts(output: str) -> dict:
-    """The counts of a test run from its summary line(s); {} = no summary kch can read (then nothing is
+    """The counts of a test run from its summary line(s); {} = no summary kcode can read (then nothing is
     recorded for a shell command). pytest, cargo, jest, vitest, mocha, node --test (TAP), go test."""
     tail = output[-20000:]
     lines = tail.splitlines()
@@ -175,7 +175,7 @@ _SUMMARY_03 = re.compile(r'passed|failed|error|ok\b|FAIL|PASS')
 
 def read_run(output: str) -> tuple[dict, str]:
     """The one reading of a test run's output: (counts, summary). The summary is the counts as text; without counts
-    (a runner kch cannot read) the runner's own last summary line."""
+    (a runner kcode cannot read) the runner's own last summary line."""
     counts = parse_counts(output)
     if counts:
         return counts, counts_text(counts)

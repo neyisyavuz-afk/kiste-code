@@ -74,7 +74,7 @@ If a presentation is evaluated (e.g. `#tag` badges), it is
 
 ## 6. Fairness and operation
 
-- Same conditions for both harnesses; order **AABB** (kch, kch,
+- Same conditions for both harnesses; order **AABB** (kcode, kcode,
   opencode, opencode), so that each harness has one cold and one warm run. For new benchmarks additionally one discarded warm-up run.
 - No forced compaction, no context padding; observe and report.
 - Time = **effective working time** up to the last agent/model step;

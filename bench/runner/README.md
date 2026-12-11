@@ -1,11 +1,14 @@
 # A/B runner
 
+The arm `kch` (`--a-kch`, `--b-harness kch`) is Kiste Code (`kcode`; called kch up to 0.5). The id stays so
+that stored results remain comparable.
+
 ## Requirements
 
 - Linux with inotify and process subreapers. Before every run the runner checks the
   pinned model: model ID (`BENCH_MODEL_ID`), checkpoint name (`BENCH_CHECKPOINT`,
   from `/v1/models` → `root`) and context window (`BENCH_CONTEXT`); endpoint
-  `BENCH_BASE_URL`, kch profile `BENCH_PROFILE`. For the server metrics it needs
+  `BENCH_BASE_URL`, kcode profile `BENCH_PROFILE`. For the server metrics it needs
   a readable vLLM log (`BENCH_VLLM_LOG`) and exclusive use of the server during the block.
 - The hidden acceptance tests under `bench/hidden/<ID>/` (not in the public
   repository; without them only `--dry-run` works).
@@ -78,6 +81,6 @@ of the respective harness; for kch this includes logged errors and
 rejections. For kch, test runs count from the persistent list of
 `record_test_run`. OpenCode has no equivalent source for this in this runner.
 `null` in the raw record appears in the summary as "not available".
-The request basis in the manifest comes from kch's start request, the historical
+The request basis in the manifest comes from kiste_code's start request, the historical
 start configuration of 0.4.2 or `opencode.json`. It describes the
 configuration at the beginning, including the initial output limit.

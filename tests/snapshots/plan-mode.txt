@@ -1,4 +1,4 @@
- kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox              ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
 ──── new session · profile qwen38-uncensored · qwen3.8-27b-uncensored · run YYYYMMDD-hhmmss-… ────
 

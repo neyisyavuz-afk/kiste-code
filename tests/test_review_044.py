@@ -16,16 +16,16 @@ from pathlib import Path
 
 import pytest
 
-import kch
-from kch.agent import Agent
-from kch.config import Config, effort_note, load_config
-from kch.finalcheck import run_checks
-from kch.model import Reply, ScriptedModel, StreamCutError, _stream_payload, request_params
-from kch.notepad import Notepad
-from kch.permissions import Permissions
-from kch.sandbox import Shell, Workspace
-from kch.storage import OutputStore
-from kch.tools import RunFacts, ToolContext, ToolError, build_registry, detect_test_command, take_snapshot
+import kiste_code
+from kiste_code.agent import Agent
+from kiste_code.config import Config, effort_note, load_config
+from kiste_code.finalcheck import run_checks
+from kiste_code.model import Reply, ScriptedModel, StreamCutError, _stream_payload, request_params
+from kiste_code.notepad import Notepad
+from kiste_code.permissions import Permissions
+from kiste_code.sandbox import Shell, Workspace
+from kiste_code.storage import OutputStore
+from kiste_code.tools import RunFacts, ToolContext, ToolError, build_registry, detect_test_command, take_snapshot
 
 from conftest import PYTEST, call, git, step, TEST_MODEL
 
@@ -171,7 +171,7 @@ def test_undo_keeps_its_entry_when_a_file_cannot_be_written_and_names_unjournale
     agent = _undo_agent(repo, tmp_path, [step(call('edit_file', **FIX))])
     agent.ask('Fix add')
     (repo / 'foreign.txt').write_text('from the watcher\n')  # changed outside any tool call of the task
-    from kch import checkpoints
+    from kiste_code import checkpoints
     real = checkpoints.Checkpoints._write
     monkeypatch.setattr(checkpoints.Checkpoints, '_write',
                         lambda self, path, content, mode=None: (_ for _ in ()).throw(OSError(30, 'Read-only')))
@@ -228,7 +228,7 @@ def test_artifacts_created_by_a_test_run_do_not_make_it_stale(repo, tmp_path):
 
 
 def test_an_own_full_command_of_another_runner_is_no_selection(repo, tmp_path):
-    from kch.tools import is_selection
+    from kiste_code.tools import is_selection
     assert not is_selection({'command': 'go test ./...'}, f'{PYTEST} -q')
     assert is_selection({'command': 'go test -run TestX ./...'}, f'{PYTEST} -q')
     assert is_selection({'command': f'{PYTEST} -q tests/test_calc.py'}, f'{PYTEST} -q')
@@ -277,15 +277,15 @@ def test_interactive_plain_answer_stays_a_legitimate_end(repo, cfg):
 def test_one_version_source_for_package_cli_and_trace():
     data = tomllib.loads((ROOT / 'pyproject.toml').read_text())
     assert 'version' not in data['project'] and 'version' in data['project']['dynamic']
-    assert data['tool']['setuptools']['dynamic']['version'] == {'attr': 'kch.__version__'}
-    assert re.fullmatch(r'\d+\.\d+\.\d+(\.dev\d+)?', kch.__version__)
+    assert data['tool']['setuptools']['dynamic']['version'] == {'attr': 'kiste_code.__version__'}
+    assert re.fullmatch(r'\d+\.\d+\.\d+(\.dev\d+)?', kiste_code.__version__)
     ci = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text()
-    assert 'kch $meta' in ci and 'GITHUB_REF_NAME' in ci
+    assert 'kcode $meta' in ci and 'GITHUB_REF_NAME' in ci
 
 
 # ---- before the release: one atomic finish, the first draft kept --------------------------------------------------
 def test_a_finish_whose_check_fails_is_never_accepted_unchecked(repo, cfg, monkeypatch):
-    import kch.agent as agent_module
+    import kiste_code.agent as agent_module
     calls = []
 
     def broken(*args, **kwargs):
@@ -378,7 +378,7 @@ def test_a_targeted_green_proof_is_enough_when_the_suite_was_red_before(repo, tm
 
 
 def test_prompt_has_no_rituals_and_names_tool_advice_as_advice(repo):
-    from kch.prompt import system_prompt
+    from kiste_code.prompt import system_prompt
     text = system_prompt(str(repo))
     assert 'Jede Antwort ruft' not in text and 'Halte zu Beginn' not in text and 'bis grün' not in text
     assert 'for longer work' in text and 'a check that fits the task' in text
@@ -422,7 +422,7 @@ def test_the_chosen_level_wins_over_inherited_switches():
 
 
 def test_a_repository_file_cannot_set_the_effort(repo):
-    (repo / '.kch.toml').write_text('reasoning_effort = "off"\n')
+    (repo / '.kcode.toml').write_text('reasoning_effort = "off"\n')
     with pytest.raises(ValueError, match='reasoning_effort'):
         load_config(repo=repo)
 
@@ -464,7 +464,7 @@ def test_continuations_keep_every_option(repo, tmp_path):
 
 
 def test_a_stored_head_cut_inside_a_line_goes_on_in_that_line(repo, tmp_path):
-    from kch.tools import stored_head
+    from kiste_code.tools import stored_head
     ctx = _ctx(repo, tmp_path)
     ctx.inline_chars = 1500
     out = stored_head(ctx, 'Head', 'B' * 5000, 'long')
@@ -503,7 +503,7 @@ def test_k10_compares_with_the_state_at_the_task_start(repo, cfg):
 # ---- before the release: background processes and an explicit sandbox ------------------------------------------
 def test_a_port_taken_before_the_start_is_no_proof(repo, tmp_path):
     import socket
-    from kch.procs import ProcessManager
+    from kiste_code.procs import ProcessManager
     ctx = _ctx(repo, tmp_path)
     ctx.procs = ProcessManager(ctx.shell, tmp_path / 'run')
     with socket.socket() as server:
@@ -516,7 +516,7 @@ def test_a_port_taken_before_the_start_is_no_proof(repo, tmp_path):
 
 
 def test_proc_start_binds_cwd_apart_from_the_checked_command(repo, tmp_path):
-    from kch.procs import ProcessManager
+    from kiste_code.procs import ProcessManager
     ctx = _ctx(repo, tmp_path)
     ctx.procs = ProcessManager(ctx.shell, tmp_path / 'run')
     out = run(ctx, 'proc_start', command='pwd', cwd='tests', wait_for='tests', timeout_s=5)
@@ -532,7 +532,7 @@ def test_an_explicit_bwrap_that_does_not_run_stops_visibly(repo, monkeypatch):
 
 
 def test_network_off_without_any_namespace_stops_visibly(repo, monkeypatch):
-    from kch import sandbox
+    from kiste_code import sandbox
     monkeypatch.setattr(sandbox.LocalNet, 'create', classmethod(lambda cls: None))
     with pytest.raises(RuntimeError, match='sandbox_network=false'):
         Shell(Workspace(repo), 'none', network=False)
@@ -560,7 +560,7 @@ def test_boundary_names_outputs_stored_while_shrinking_the_tail(repo, tmp_path):
 
 # ---- backlog: dead code gone, a misleading alias replaced by the fact, cleanup never skipped -----------------------
 def test_dead_helpers_are_gone_and_notes_read_gets_the_fact():
-    from kch import notepad, sandbox
+    from kiste_code import notepad, sandbox
     assert not hasattr(sandbox, 'risky_reason') and not hasattr(notepad.Notepad, 'is_empty')
     with pytest.raises(ToolError) as err:
         build_registry().parse('notes_read', '{}')
@@ -578,7 +578,7 @@ def test_close_goes_on_after_a_failing_resource(repo, cfg, monkeypatch):
 
 # ---- before the release: the browser lives on one thread across tasks --------------------------------------------
 def test_browser_tools_of_two_task_threads_and_shutdown_from_a_third(repo, tmp_path):
-    from kch.browser import BrowserSession, browser_available
+    from kiste_code.browser import BrowserSession, browser_available
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'))
     ok, why = browser_available(cfg)
     if not ok:
@@ -642,7 +642,7 @@ def test_undo_of_a_shell_change_keeps_the_file_mode(repo, tmp_path):
 
 
 def test_a_port_busy_only_outside_the_local_network_is_no_obstacle(repo, tmp_path, monkeypatch):
-    import kch.procs as procs
+    import kiste_code.procs as procs
     ctx = _ctx(repo, tmp_path)
     ctx.procs = procs.ProcessManager(ctx.shell, tmp_path / 'run')
 

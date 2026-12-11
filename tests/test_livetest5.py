@@ -7,10 +7,10 @@ import sys
 
 import pytest
 
-from kch.agent import Agent
-from kch.cli import main
-from kch.model import ScriptedModel
-from kch.prompt import NOTES_TURN
+from kiste_code.agent import Agent
+from kiste_code.cli import main
+from kiste_code.model import ScriptedModel
+from kiste_code.prompt import NOTES_TURN
 
 from conftest import TEST_MODEL, call, git, step
 from fake_qwen import FakeQwen, xml_call
@@ -76,10 +76,10 @@ def test_notes_facts_name_the_current_task_and_the_sessions_changes(repo, cfg, m
     assert agent.messages[0]['content'] == system  # system prompt byte-stable
 
 
-# ---- 3. N4-K1: the K1 message end to end (fake vLLM over HTTP, kch run CLI) ---------------------------
+# ---- 3. N4-K1: the K1 message end to end (fake vLLM over HTTP, kcode run CLI) ---------------------------
 @pytest.mark.parametrize('corrected', [True, False])
 def test_k1_message_end_to_end_with_inconsistent_result_and_changed_files(repo, tmp_path, monkeypatch, corrected):
-    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))  # no personal kch configuration
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))  # no personal kcode configuration
     fix = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
     wrong = xml_call('finish', summary='nothing to do', result='keine_aenderung_noetig', changed_files=['tests/x.py'])
     plan = [xml_call('edit_file', **fix), xml_call('run_tests') + xml_call('git_diff'), wrong,

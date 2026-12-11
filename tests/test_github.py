@@ -1,17 +1,17 @@
 """Package 3: GitHub bridge – the ``github`` tool over a fake ``gh`` on PATH (no network), its permission
-rules (publishing asks except in "allow everything"), gh write commands in the shell, kch mcp add-github."""
+rules (publishing asks except in "allow everything"), gh write commands in the shell, kcode mcp add-github."""
 import json
 import subprocess
 import sys
 
 import pytest
 
-from kch import cli
-from kch.agent import Agent
-from kch.config import load_config
-from kch.model import ScriptedModel
-from kch.sandbox import Shell, TTYApprover, Workspace, deny_all
-from kch import permissions as pm
+from kiste_code import cli
+from kiste_code.agent import Agent
+from kiste_code.config import load_config
+from kiste_code.model import ScriptedModel
+from kiste_code.sandbox import Shell, TTYApprover, Workspace, deny_all
+from kiste_code import permissions as pm
 
 from conftest import call, step
 
@@ -139,13 +139,13 @@ def test_gh_write_commands_in_the_shell_ask(repo):
 
 
 def test_github_grant_is_detected_in_the_human_text():
-    from kch.sandbox import detect_grants
+    from kiste_code.sandbox import detect_grants
     assert 'github' in detect_grants('Du darfst den Pull Request selbst anlegen.')
 
 
 def test_mcp_add_github_writes_a_read_only_entry(tmp_path, capsys):
     config = tmp_path / 'config.toml'
-    config.write_text('[kch]\nsandbox = "none"\n')
+    config.write_text('[kcode]\nsandbox = "none"\n')
     assert cli.main(['mcp', 'add-github', '--via', 'http', '--config', str(config)]) == 0
     cfg = load_config(str(config))
     entry = cfg.mcp_servers['github']

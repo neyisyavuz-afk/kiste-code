@@ -1,4 +1,4 @@
- kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox              ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
 ● edit_file  calc.py  +1 −1
   ⎿ calc.py changed.
@@ -25,7 +25,7 @@
 ── Report: completed ─────────────────────────────────────────────────────────────────────────────
   add fixed
   Files
-    Changed in this task (per kch): 1 file: calc.py
+    Changed in this task (per kcode): 1 file: calc.py
     calc.py | 2 +-
     1 file changed, 1 insertion(+), 1 deletion(-)
   Tests  green (exit 0) – 2 passed

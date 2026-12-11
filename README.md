@@ -1,4 +1,7 @@
-# KIste Coding Harness (`kch`)
+# Kiste Code (`kcode`)
+
+> Formerly **kch** (KIste Coding Harness). Old config files, `.kch.toml`, `[kch]` tables and `KCH_*` variables
+> still work; the `kch` command stays as an alias for now.
 
 A coding agent harness for **small models running locally**: roughly 20–40B dense models, or MoE models with
 few active parameters, served through an OpenAI-compatible endpoint (vLLM, llama.cpp, SGLang, Strata, …) on a
@@ -7,7 +10,7 @@ single consumer GPU, with a limited context window and **one request at a time**
 The tested main profile is **Qwen 4 35B-A3B** (MoE, ~3B active parameters) on one 24 GB GPU with a 262k window –
 see [Qwen 4 35B-A3B: the tested profile](#qwen-4-35b-a3b-the-tested-profile).
 
-`kch` is a fork of [Hermes-Agent](https://github.com/NousResearch/hermes-agent) by Nous Research (MIT), cut down
+`kcode` is a fork of [Hermes-Agent](https://github.com/NousResearch/hermes-agent) by Nous Research (MIT), cut down
 to the coding core and rebuilt around one question: *what does a small local model need from its harness?*
 It takes over the things small models are bad at (keeping context lean, remembering where they are, not
 drowning in tool output) and leaves the decisions to the model. It works in any project folder, with or without git.
@@ -24,7 +27,7 @@ drowning in tool output) and leaves the decisions to the model. It works in any 
 | | |
 |---|---|
 | **Model class** | ~20–40B dense or MoE with few active parameters; reasoning ("thinking") models are supported, tool calling is required |
-| **Serving** | any OpenAI-compatible `/v1/chat/completions` endpoint; vLLM, llama.cpp (`llama-server`), SGLang. One sequence at a time is enough – `kch` never sends parallel requests |
+| **Serving** | any OpenAI-compatible `/v1/chat/completions` endpoint; vLLM, llama.cpp (`llama-server`), SGLang. One sequence at a time is enough – `kcode` never sends parallel requests |
 | **Context** | every budget is derived from `context_window`; smaller windows simply compact earlier. Tested: 262k (Qwen 4 35B-A3B) and 150k (Qwen 3.8 27B on vLLM) |
 | **Hardware** | whatever runs your model; the tested setups use a single 24 GB consumer GPU |
 | **Host** | Linux, Python ≥ 3.11, `git`. Recommended: `rg` (ripgrep), `bwrap` (bubblewrap) for the shell sandbox, Chrome/Chromium for the browser tools |
@@ -36,25 +39,25 @@ The core uses only the Python standard library. Optional extras: `tui` (prompt_t
 
 ```bash
 # 1. Install (as a tool; or clone and `pip install -e '.[tui,browser]'`)
-pipx install 'kiste-coding-harness[tui,browser] @ git+https://github.com/neyisyavuz-afk/kiste-coding-harness'
+pipx install 'kiste-code[tui,browser] @ git+https://github.com/neyisyavuz-afk/kiste-code'
 
 # 2. Point it at your model server (edit base_url, model, context_window of a profile).
-#    kch has no built-in endpoint: without a profile or [kch] base_url/model it stops with a clear message.
-mkdir -p ~/.config/kch && curl -fsSL -o ~/.config/kch/config.toml \
-  https://raw.githubusercontent.com/neyisyavuz-afk/kiste-coding-harness/main/kch.example.toml
-kch model                      # checks every profile: reachable? model id? server context?
+#    kcode has no built-in endpoint: without a profile or [kcode] base_url/model it stops with a clear message.
+mkdir -p ~/.config/kcode && curl -fsSL -o ~/.config/kcode/config.toml \
+  https://raw.githubusercontent.com/neyisyavuz-afk/kiste-code/main/kcode.example.toml
+kcode model                      # checks every profile: reachable? model id? server context?
 
 # 3. Work
-cd ~/projects/my-app && kch    # full-screen TUI in this folder
-kch run "Fix the bug in calc.add and add a test" --repo ~/projects/calc   # headless, report at the end
+cd ~/projects/my-app && kcode    # full-screen TUI in this folder
+kcode run "Fix the bug in calc.add and add a test" --repo ~/projects/calc   # headless, report at the end
 ```
 
-Other entry points: `kch chat` (REPL with follow-up tasks), `kch resume last`, `kch undo last`, `kch run --json`
-(JSON lines for CI), `kch config` (effective settings, budgets, tools). Details: [`docs/installation.md`](docs/installation.md).
+Other entry points: `kcode chat` (REPL with follow-up tasks), `kcode resume last`, `kcode undo last`, `kcode run --json`
+(JSON lines for CI), `kcode config` (effective settings, budgets, tools). Details: [`docs/installation.md`](docs/installation.md).
 
 ## Configuration and profiles
 
-Configuration lives in `~/.config/kch/config.toml`; a project may add `<repo>/.kch.toml`, which can only
+Configuration lives in `~/.config/kcode/config.toml`; a project may add `<repo>/.kcode.toml`, which can only
 *restrict* (it cannot grant permissions, change the endpoint or set the reasoning effort). Each model is a profile:
 
 ```toml
@@ -63,28 +66,28 @@ provider = "openai"                      # llama.cpp / Strata / SGLang / any Ope
 base_url = "http://127.0.0.1:8080/v1"
 model = "my-model"                       # the id your server reports at /v1/models
 context_window = 65536                   # what the server really serves; all budgets derive from it
-api_key_env = "KCH_API_KEY"              # keys only from the environment, never literally in a file
+api_key_env = "KCODE_API_KEY"              # keys only from the environment, never literally in a file
 ```
 
-[`kch.example.toml`](kch.example.toml) contains commented example profiles: **Qwen 4 35B-A3B** with 262k context
+[`kcode.example.toml`](kcode.example.toml) contains commented example profiles: **Qwen 4 35B-A3B** with 262k context
 (the tested main profile, below), a 27B reasoning model on vLLM with 150k context (Qwen 3.8 27B with
-`checkpoint_match`), and a generic OpenAI-compatible endpoint. Switch with `kch --profile NAME`, `kch model use NAME` or `/model` in the
+`checkpoint_match`), and a generic OpenAI-compatible endpoint. Switch with `kcode --profile NAME`, `kcode model use NAME` or `/model` in the
 TUI; a switch always starts a new session (no mixing of two models' history). If the server reports less context
-than the profile, `kch` warns and uses the real value.
+than the profile, `kcode` warns and uses the real value.
 
 **Reasoning effort** (`off | low | medium | high | xhigh`) is a human setting per profile, session (`--effort`)
-or task (`/effort`). `kch` never changes it on its own and never per step.
+or task (`/effort`). `kcode` never changes it on its own and never per step.
 
 ## Qwen 4 35B-A3B: the tested profile
 
 Qwen 4 35B-A3B is a mixture-of-experts model with ~35B parameters, of which ~3B are active per token; it is a
-reasoning model with native tool calling. `kch` is tested with it as its main profile (`qwen4` in
-[`kch.example.toml`](kch.example.toml)).
+reasoning model with native tool calling. `kcode` is tested with it as its main profile (`qwen4` in
+[`kcode.example.toml`](kcode.example.toml)).
 
 **License.** Qwen 4 35B-A3B is released under the **Apache License 2.0** (no separate Qwen community license, no
 commercial-use restriction in the license text), see the
 [model card](https://huggingface.co/Qwen/Qwen4-35B-A3B) and its
-[LICENSE](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/LICENSE). `kch` does not ship the model; you download
+[LICENSE](https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/main/LICENSE). `kcode` does not ship the model; you download
 it yourself under its license.
 
 ### Serving recipe (tested: one RTX 3090 Ti, 24 GB, host with 128 GB RAM)
@@ -115,7 +118,7 @@ terminal/.venv/bin/python terminal/serve/server.py --engine strata --config qwen
 | | |
 |---|---|
 | Quantization | UD-IQ4_XS weights; the n-gram table (`per_layer_token_embd`, "engram") stays in host RAM (`--ple-io ram`, 11.5 GB as bundled, 21.8 GB as the separate Q8_0 file) or is read from SSD (`--ple-io direct`, decode measured ~10–20 % slower), never in VRAM |
-| Tool calls / reasoning | handled by the server's Qwen 4 chat template: OpenAI `tool_calls`, reasoning in `reasoning_content`. `undeclared_tool_calls: call` passes a call with a wrong tool name to the client, so `kch` can answer it with the nearest real name |
+| Tool calls / reasoning | handled by the server's Qwen 4 chat template: OpenAI `tool_calls`, reasoning in `reasoning_content`. `undeclared_tool_calls: call` passes a call with a wrong tool name to the client, so `kcode` can answer it with the nearest real name |
 | Context | `--max-context 262144` with int8 KV: only 10 of 40 layers keep a KV cache (~10.5 KB per token in int8, ~2.6 GiB at 256k) |
 | VRAM | ~24.0 GB of 24 GB at 262k with all 10,240 experts resident (`--expert-cache 10240`, measured 24,023–24,087 MiB with MTP drafting); with less VRAM use `--expert-cache auto` (experts partly in RAM, slower). Vision, if wanted, runs on the CPU |
 | Speed (measured on this card, 8k–246k prompts) | prefill ~2,900–3,350 tok/s; decode ~195–235 tok/s as above, ~240–300 tok/s with MTP drafting (a converted MTP pack via `--mtp …` and `--spec 4`, see Strata's docs) |
@@ -131,7 +134,7 @@ llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf -ot per_layer_token_
   --temp 1.0 --top-p 0.95 --top-k 20 --alias qwen4-35b-a3b --port 8080
 ```
 
-Set `context_window = 150000` in the profile for this variant. Without MTP drafting 262k fits with `-ub 512`. `kch`
+Set `context_window = 150000` in the profile for this variant. Without MTP drafting 262k fits with `-ub 512`. `kcode`
 itself was benchmarked on Strata only (below).
 
 **vLLM** was not tested with Qwen 4: at the time of testing no 4-bit checkpoint of it fitted into 24 GB.
@@ -158,7 +161,7 @@ reasoning_effort_via = "chat_template_kwargs"
   37,449 tokens at 262k) leaves almost no margin; 41,000 does, and moves the compaction threshold to
   262,144 − 26,214 − 41,000 = **194,930** tokens. `inline_result_chars` stays at 12,000 and the notepad has no
   size limit.
-- **`reasoning_effort = "high"`:** the human's choice (`xhigh` works too). `kch` sends the level unchanged; it never
+- **`reasoning_effort = "high"`:** the human's choice (`xhigh` works too). `kcode` sends the level unchanged; it never
   raises or lowers it on its own.
 
 ### Context size
@@ -170,9 +173,9 @@ T13 solved at both sizes (215 s with one compaction vs. 320 s with none), T15 21
 The largest prompt of any task at 262k was 153k tokens. So: 262k if it fits (no compaction for tasks of this
 size), 131k is enough; the sample is too small to claim one is better.
 
-### Measured with kch
+### Measured with kcode
 
-One run per task, 2026-12-11. Hardware: one RTX 3090 Ti (24 GB), Ryzen 9 5900X, 128 GB RAM. `kch` 0.5.0,
+One run per task, 2026-12-11. Hardware: one RTX 3090 Ti (24 GB), Ryzen 9 5900X, 128 GB RAM. `kcode` 0.5.0,
 profile `qwen4` above (262k, `max_reply_tokens = 41000`, reasoning effort `high`, sandbox on), Qwen 4 35B-A3B
 UD-IQ4_XS on Strata. Tasks: the 18 tasks of [`bench/tasks`](bench/tasks) that can be scored here (T06 and T12 could not be scored on
 this host at first; see below); scored by hidden acceptance tests that are not part of this
@@ -226,36 +229,36 @@ above). n = 3 per task: this shows how much one run can differ, it is not a rate
 
 8 of 12 runs solved their task, 3 solved it in part (1–3 hidden tests open), 1 did not; time per task varies by a
 factor of up to 2.7 between runs. The one outlier, T15 run 3, stopped after 9 requests: three replies in a row consisted only of
-reasoning (15–30k tokens each, no text and no tool call), and kch ended the task visibly after the third
+reasoning (15–30k tokens each, no text and no tool call), and kcode ended the task visibly after the third
 (“3× in a row no usable answer”, exit 3, session resumable) instead of looping. In run 2 of T05 a test script that waited
-for stdin hung; after `shell_background_s` (180 s) kch handed it over as background process `P1`, and the model
+for stdin hung; after `shell_background_s` (180 s) kcode handed it over as background process `P1`, and the model
 stopped it with `proc_stop` in the next step and went on.
 
 All numbers above were measured with 0.5.0, whose prompts and tool texts were still German. A first sample with
 the English texts (one run each, same profile): T01 solved 22/22 (40 s), T09 6/6 (55 s), T10 41/41 (30 s),
 T12 21/21 (140 s). That is too few runs for a comparison; the full set has not been rerun in English yet.
 
-## Known quirks of small local models (seen with Qwen 4) and what kch does about them
+## Known quirks of small local models (seen with Qwen 4) and what kcode does about them
 
 Each point names the code that handles it.
 
-| Quirk | What kch does | Code |
+| Quirk | What kcode does | Code |
 |---|---|---|
-| **Tool calls written as text** instead of OpenAI `tool_calls`: `<tool_call>{json}</tool_call>`, the Qwen XML form `<function=…><parameter=…>`, or that XML without the wrapper at the end of a reply | parsed into real calls; XML parameter values stay text and are converted by the tool's schema type | [`kch/model.py`](kch/model.py) `parse_text_tool_calls`, `reply_from_payload`; [`kch/tools.py`](kch/tools.py) `_coerce_arg` |
-| **Tool-call markup that cannot be parsed** (broken format left in the text) | not taken as the final answer: the model gets a format hint (up to 2 times); headless runs stop visibly if replies stay unusable | `kch/model.py` `has_tool_markup`; [`kch/agent.py`](kch/agent.py) `_work` (`NUDGES`) |
-| **Calls cut off at the token limit** (`finish_reason = length`) | a cut call is never executed (it could be half a file); the model is told to split the write. 5 cut replies in a row (`cut_call_stop`) stop the task visibly | `kch/agent.py` `_work`, `_run_tools(truncated=True)` |
-| **Reasoning that never ends** (replies cut at the limit without any call) | the model gets "[Reply cut off: reply limit of N tokens reached] Continue and call the next tool; split large content." (`LENGTH_CONTINUE`); after 3 cut replies in a row (`length_stop`) the task stops visibly instead of looping | `kch/agent.py` `_work` |
-| **Broken JSON arguments** (raw newlines inside strings, a list instead of an object) | tolerant parse; anything unusable is stored as `{}` so the replayed history never makes the server reject the next request (HTTP 400), and the model gets the exact JSON error position | `kch/model.py` `normalize_arguments`, `load_arguments`; `kch/tools.py` `Registry.parse` |
-| **Invented tool or parameter names** (`file_path` for `path`, `todo_write`, …) | common aliases are mapped; otherwise the error names the allowed values and the nearest match ("Did you mean …?") | `kch/tools.py` `Registry.parse`, `PARAM_ALIASES`, `TOOL_SUGGESTIONS`, `_suggest` |
-| **Reasoning in different places**: `reasoning_content`, `reasoning`, or `<think>…</think>` inside the content | all three are read; reasoning is replayed unchanged in the field the server itself used (`reasoning_field = "auto"`) | `kch/model.py` `reply_from_payload`, `wire_messages` |
-| **Empty or reasoning-only replies** | answered with a short hint (up to 2 times) instead of being taken as the result | `kch/agent.py` `_work` (`NUDGES`) |
-| **Repeating the same failing call** | after 2 identical failures a hint; 30 steps in a row without any new result (`stall_steps`) stop the task visibly and resumable | `kch/agent.py` `_run_tools` (`loop_hint_after`), `_work` (`stall_steps`) |
-| **Long context**: small models lose track and the window fills with tool output | budgets derive from `context_window`; large results are stored with a `read_output` pointer; near the threshold old tool output is offloaded first, then the model rewrites its notepad and the context is rebuilt (no helper model) | [`kch/context.py`](kch/context.py) `offload_old_results`; `kch/agent.py` `_manage_context`, `_make_room`, `_notes_turn`; [`kch/config.py`](kch/config.py) `trigger_tokens` |
-| **Long notes turn** (Qwen 4: up to ~32k tokens before a compaction) | the reply budget is a profile setting (`max_reply_tokens`, see above); a notes turn cut at the limit is not applied (it could overwrite the notepad with half a text); cut because the window had less room than the budget, it is retried once without the stored reasoning | `kch/config.py` `reply_tokens`; `kch/agent.py` `_notes_turn` |
-| **Text instead of the notes call** | the notes turn asks for `notes_write` by name (named `tool_choice`); an endpoint that refuses it (HTTP 400) gets `auto` | `kch/model.py` `OpenAIChatModel.complete`; `kch/agent.py` `_notes_turn` |
-| **Commands that hang** (a test whose subprocess waits for output that never comes) | not killed: after `shell_background_s` (180 s) the command keeps running as background process `P<n>`, the model gets the output so far, the log and `proc_logs`/`proc_stop` | [`kch/sandbox.py`](kch/sandbox.py) `Shell._wait`; [`kch/procs.py`](kch/procs.py) `adopt`, `handed_over` |
-| **Server serves less context than configured** / request refused for its length | kch switches to the served window for all budgets, makes room once and sends a smaller request – never the same one again | `kch/agent.py` `_call_recovering`, `use_window` |
-| **Streamed tool-call parts without `index`** (some servers) | parts are assigned to the right call without merging two calls | `kch/model.py` `_call_index` |
+| **Tool calls written as text** instead of OpenAI `tool_calls`: `<tool_call>{json}</tool_call>`, the Qwen XML form `<function=…><parameter=…>`, or that XML without the wrapper at the end of a reply | parsed into real calls; XML parameter values stay text and are converted by the tool's schema type | [`kcode/model.py`](kcode/model.py) `parse_text_tool_calls`, `reply_from_payload`; [`kcode/tools.py`](kcode/tools.py) `_coerce_arg` |
+| **Tool-call markup that cannot be parsed** (broken format left in the text) | not taken as the final answer: the model gets a format hint (up to 2 times); headless runs stop visibly if replies stay unusable | `kcode/model.py` `has_tool_markup`; [`kcode/agent.py`](kcode/agent.py) `_work` (`NUDGES`) |
+| **Calls cut off at the token limit** (`finish_reason = length`) | a cut call is never executed (it could be half a file); the model is told to split the write. 5 cut replies in a row (`cut_call_stop`) stop the task visibly | `kcode/agent.py` `_work`, `_run_tools(truncated=True)` |
+| **Reasoning that never ends** (replies cut at the limit without any call) | the model gets "[Reply cut off: reply limit of N tokens reached] Continue and call the next tool; split large content." (`LENGTH_CONTINUE`); after 3 cut replies in a row (`length_stop`) the task stops visibly instead of looping | `kcode/agent.py` `_work` |
+| **Broken JSON arguments** (raw newlines inside strings, a list instead of an object) | tolerant parse; anything unusable is stored as `{}` so the replayed history never makes the server reject the next request (HTTP 400), and the model gets the exact JSON error position | `kcode/model.py` `normalize_arguments`, `load_arguments`; `kcode/tools.py` `Registry.parse` |
+| **Invented tool or parameter names** (`file_path` for `path`, `todo_write`, …) | common aliases are mapped; otherwise the error names the allowed values and the nearest match ("Did you mean …?") | `kcode/tools.py` `Registry.parse`, `PARAM_ALIASES`, `TOOL_SUGGESTIONS`, `_suggest` |
+| **Reasoning in different places**: `reasoning_content`, `reasoning`, or `<think>…</think>` inside the content | all three are read; reasoning is replayed unchanged in the field the server itself used (`reasoning_field = "auto"`) | `kcode/model.py` `reply_from_payload`, `wire_messages` |
+| **Empty or reasoning-only replies** | answered with a short hint (up to 2 times) instead of being taken as the result | `kcode/agent.py` `_work` (`NUDGES`) |
+| **Repeating the same failing call** | after 2 identical failures a hint; 30 steps in a row without any new result (`stall_steps`) stop the task visibly and resumable | `kcode/agent.py` `_run_tools` (`loop_hint_after`), `_work` (`stall_steps`) |
+| **Long context**: small models lose track and the window fills with tool output | budgets derive from `context_window`; large results are stored with a `read_output` pointer; near the threshold old tool output is offloaded first, then the model rewrites its notepad and the context is rebuilt (no helper model) | [`kcode/context.py`](kcode/context.py) `offload_old_results`; `kcode/agent.py` `_manage_context`, `_make_room`, `_notes_turn`; [`kcode/config.py`](kcode/config.py) `trigger_tokens` |
+| **Long notes turn** (Qwen 4: up to ~32k tokens before a compaction) | the reply budget is a profile setting (`max_reply_tokens`, see above); a notes turn cut at the limit is not applied (it could overwrite the notepad with half a text); cut because the window had less room than the budget, it is retried once without the stored reasoning | `kcode/config.py` `reply_tokens`; `kcode/agent.py` `_notes_turn` |
+| **Text instead of the notes call** | the notes turn asks for `notes_write` by name (named `tool_choice`); an endpoint that refuses it (HTTP 400) gets `auto` | `kcode/model.py` `OpenAIChatModel.complete`; `kcode/agent.py` `_notes_turn` |
+| **Commands that hang** (a test whose subprocess waits for output that never comes) | not killed: after `shell_background_s` (180 s) the command keeps running as background process `P<n>`, the model gets the output so far, the log and `proc_logs`/`proc_stop` | [`kcode/sandbox.py`](kcode/sandbox.py) `Shell._wait`; [`kcode/procs.py`](kcode/procs.py) `adopt`, `handed_over` |
+| **Server serves less context than configured** / request refused for its length | kcode switches to the served window for all budgets, makes room once and sends a smaller request – never the same one again | `kcode/agent.py` `_call_recovering`, `use_window` |
+| **Streamed tool-call parts without `index`** (some servers) | parts are assigned to the right call without merging two calls | `kcode/model.py` `_call_index` |
 
 ## Tools (fixed for the whole run)
 
@@ -270,11 +273,11 @@ Each point names the code that handles it.
 | Working state | `notes_write`, `read_output` (paged, or `pattern=` for matching lines), `finish` |
 | MCP | tools of configured MCP servers, loaded once at start ([`docs/mcp.md`](docs/mcp.md)) |
 
-## What kch does for small models
+## What kcode does for small models
 
 - **Lean context.** Large tool results are stored and shown as a head plus an exact `read_output(id, offset)`
   pointer; nothing is silently cut. Reading, searching and diffs are paged. New files are not echoed back.
-- **Self-written notepad.** The model keeps its own Markdown working state (`notes_write`); `kch` puts system
+- **Self-written notepad.** The model keeps its own Markdown working state (`notes_write`); `kcode` puts system
   facts next to it (task, changed files, test results). The notepad survives every compaction verbatim.
 - **Self-compaction, no helper model.** Near the threshold (derived from the window) old tool output is
   offloaded first; only if that is not enough, the model updates its notepad and the context is rebuilt from
@@ -293,7 +296,7 @@ Each point names the code that handles it.
   arguments are repaired or stored as `{}` so the server does not reject the next request; reasoning is sent
   back in whatever field the server used.
 
-## What kch deliberately does not do
+## What kcode deliberately does not do
 
 - **No hard step limits, no shell timeout by default.** Only an observed stall (many steps without any new
   result) stops a run – visibly and resumable. A command that hangs is not killed either: after
@@ -307,11 +310,11 @@ Each point names the code that handles it.
 - **No helper models, no subagents, no skills, no long-term memory tool.** One GPU, one request at a time.
 - **No dynamic tool sets, no per-step changes of sampling or reasoning effort** (prefix cache).
 - **No automatic commits or pushes.** Changes stay in the working tree; every task has a shadow checkpoint and
-  `kch undo` reverts only what the task wrote, hunk by hunk, keeping human edits.
+  `kcode undo` reverts only what the task wrote, hunk by hunk, keeping human edits.
 
 ## Differences to Hermes
 
-`kch` keeps Hermes' agent loop, tool registry, tool-result storage, approval patterns, MCP client, checkpoints,
+`kcode` keeps Hermes' agent loop, tool registry, tool-result storage, approval patterns, MCP client, checkpoints,
 project-context files and its prompt_toolkit TUI, and drops everything a local single-GPU coding agent does not
 need (gateway, cron, skills, subagents, auxiliary models, provider adapters). The full comparison – adopted,
 configurable, deliberately dropped, and why – is in [`docs/hermes-comparison.md`](docs/hermes-comparison.md).
@@ -331,5 +334,5 @@ More documentation: [`docs/installation.md`](docs/installation.md), [`docs/mcp.m
 ## License
 
 MIT, see [`LICENSE`](LICENSE).
-Copyright © 2025 Nous Research (Hermes-Agent, the upstream basis) and © 2026 neyisyavuz-afk (KIste Coding Harness).
+Copyright © 2025 Nous Research (Hermes-Agent, the upstream basis) and © 2026 neyisyavuz-afk (Kiste Code).
 Ported parts name their Hermes origin in the source file header.

@@ -8,14 +8,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from kch.config import Config
-from kch.notepad import Notepad
-from kch.procs import ProcessManager
-from kch.redact import redact
-from kch.sandbox import Shell, Workspace
-from kch.storage import OutputStore
-from kch.tools import RunFacts, ToolContext, ToolError, build_registry
-from kch.web import html_to_markdown, search_available
+from kiste_code.config import Config
+from kiste_code.notepad import Notepad
+from kiste_code.procs import ProcessManager
+from kiste_code.redact import redact
+from kiste_code.sandbox import Shell, Workspace
+from kiste_code.storage import OutputStore
+from kiste_code.tools import RunFacts, ToolContext, ToolError, build_registry
+from kiste_code.web import html_to_markdown, search_available
 
 
 @pytest.fixture
@@ -120,8 +120,8 @@ def test_web_search_only_with_provider(ctx, site):
     assert search_available(cfg) == (True, 'searxng')
     assert search_available(Config(search_provider='brave'))[0] is False
     ctx.cfg = cfg
-    out = run(ctx, 'web_search', search=True, query='kch test')
-    assert '1. Result A' in out and 'http://a.example/' in out and any(h.startswith('/search?q=kch') for h in site.hits)
+    out = run(ctx, 'web_search', search=True, query='kcode test')
+    assert '1. Result A' in out and 'http://a.example/' in out and any(h.startswith('/search?q=kcode') for h in site.hits)
     assert 'web_fetch' not in [t['function']['name'] for t in build_registry(Config(web=False)).schemas()]
 
 

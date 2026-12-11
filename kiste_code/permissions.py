@@ -4,23 +4,23 @@ Modes (switchable while a session runs, Shift-Tab in the TUI; ``--mode`` / ``mod
 
 * ``ask``  – **Ask**: every file change, every MCP call and every shell command that is not read-only
   asks the human first.
-* ``auto`` – **Auto-edit** (default, the behaviour of kch 0.2): normal repository work runs without
+* ``auto`` – **Auto-edit** (default, the behaviour of kcode 0.2): normal repository work runs without
   asking; only risky commands ask (catalogue in ``sandbox.RISKY_PATTERNS``).
 * ``all``  – **Allow all**: nothing asks – except privilege escalation (sudo, doas, pkexec, su), which
   needs a human in every mode. The hard block list and ``deny`` rules stay.
 * ``plan`` – **Plan**: read and plan only. File tools refuse, shell commands run with the repository mounted
   read-only (bwrap) or – without the sandbox – only when they are known read-only commands.
 
-Rules (``[kch.permissions]`` with ``allow`` / ``ask`` / ``deny`` lists; precedence deny > ask > allow > mode):
+Rules (``[kcode.permissions]`` with ``allow`` / ``ask`` / ``deny`` lists; precedence deny > ask > allow > mode):
 
 * ``shell:<glob>`` – a shell command (fnmatch over the whole command), ``shell~<regex>`` a regex
   (``allow_commands`` / ``deny_commands`` of 0.2 become these), ``shell=<command>`` exactly this command.
 * ``edit:<glob>`` – a file path relative to the project (``edit:docs/**``, ``edit:.env``).
 * ``tool:<glob>`` – a tool name (``tool:mcp__github__*``); the GitHub tool is ``tool:github.<action>``.
 
-Sources: the user's config file (global), the project rules kch stores for "always in this project"
-(state directory, never inside the repository), and the project's ``.kch.toml`` which may only add ``ask``
-and ``deny`` rules (a cloned repository cannot widen what kch may do).
+Sources: the user's config file (global), the project rules kcode stores for "always in this project"
+(state directory, never inside the repository), and the project's ``.kcode.toml`` which may only add ``ask``
+and ``deny`` rules (a cloned repository cannot widen what kcode may do).
 """
 from __future__ import annotations
 

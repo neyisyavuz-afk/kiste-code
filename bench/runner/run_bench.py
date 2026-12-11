@@ -212,8 +212,9 @@ def run_cmd(cmd, cwd, log_path, extra_env=None, idle_s=WATCHDOG_IDLE_S, poll_s=1
     """One observable progress signal for both arms: new bytes in the agent log."""
     log_path.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
-    env.update(KCH_API_KEY=key(), PWD=str(cwd))
+    env.update(KCH_API_KEY=key(), PWD=str(cwd))  # the old name: read by kcode and by kch arms of earlier versions
     env.pop('KCH_LEVERS', None)
+    env.pop('KCODE_LEVERS', None)
     env.update(node_types_env())
     env.update(extra_env or {})
     payload = json.dumps(dict(cmd=cmd, log_path=str(log_path.resolve()), idle_s=idle_s,
@@ -274,7 +275,7 @@ def identify_arm(arm):
     binary = Path(arm['binary'])
     version = subprocess.run([str(binary), '--version'], capture_output=True, text=True, timeout=60, check=True)
     lines = (version.stdout or version.stderr).splitlines()
-    actual = lines[0].strip().removeprefix('kch ').removeprefix('opencode ') if lines else ''
+    actual = lines[0].strip().removeprefix('kcode ').removeprefix('kch ').removeprefix('opencode ') if lines else ''
     if actual != arm['version']:
         raise ValueError(f"{binary}: version {actual!r}, expected {arm['version']!r}")
     digest = hashlib.sha256(binary.read_bytes())
@@ -282,7 +283,7 @@ def identify_arm(arm):
     if arm['harness'] == 'kch' and (binary.parent / 'python').is_file():
         source = subprocess.check_output(
             [str(binary.parent / 'python'), '-I', '-c',
-             'import kch; print(kch.__path__[0])'], text=True, timeout=30).strip()
+             'import kiste_code; print(kch.__path__[0])'], text=True, timeout=30).strip()
         digest.update(tree_hash(source).encode())
     return {**arm, 'binary_hash': digest.hexdigest()}
 

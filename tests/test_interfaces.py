@@ -1,5 +1,5 @@
-"""Package 6: interfaces and comfort – kch run --json (JSON lines for CI), @file in the task text (text and
-images), slash command templates (built in and from .kch/commands), kch resume --fork, kch --version and a
+"""Package 6: interfaces and comfort – kcode run --json (JSON lines for CI), @file in the task text (text and
+images), slash command templates (built in and from .kcode/commands), kcode resume --fork, kcode --version and a
 start without importing the MCP SDK."""
 import json
 import subprocess
@@ -7,11 +7,11 @@ import sys
 
 import pytest
 
-from kch import __version__
-from kch.agent import Agent
-from kch.cli import main
-from kch.mentions import expand_command, find_mentions, load_commands
-from kch.model import ScriptedModel
+from kiste_code import __version__
+from kiste_code.agent import Agent
+from kiste_code.cli import main
+from kiste_code.mentions import expand_command, find_mentions, load_commands
+from kiste_code.model import ScriptedModel
 
 from conftest import PYTEST, call, step
 
@@ -25,7 +25,7 @@ def fixing(calls):
 def test_run_json_streams_events_and_ends_with_a_result(repo, cfg, monkeypatch, capsys):
     calls = iter([step(call('edit_file', **FIX)), step(call('run_tests'), call('git_diff')),
                   step(call('finish', summary='ok', result='geaendert', changed_files=['calc.py']))])
-    monkeypatch.setattr('kch.cli.OpenAIChatModel', fixing(calls))
+    monkeypatch.setattr('kiste_code.cli.OpenAIChatModel', fixing(calls))
     code = main(['run', 'Fix add', '--json', '--repo', str(repo), '--sandbox', 'none', '--quiet',
                  '--state-dir', cfg.state_dir, '--test-command', PYTEST + ' -q'])
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -66,15 +66,15 @@ def test_attached_file_text_never_grants(repo, cfg):
 
 def test_slash_command_templates(repo, cfg, tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))
-    (repo / '.kch' / 'commands').mkdir(parents=True)
-    (repo / '.kch' / 'commands' / 'docs.md').write_text('---\ndescription: Update docs\n---\nUpdate the '
+    (repo / '.kcode' / 'commands').mkdir(parents=True)
+    (repo / '.kcode' / 'commands' / 'docs.md').write_text('---\ndescription: Update docs\n---\nUpdate the '
                                                          'docs for $ARGUMENTS.\n')
     commands = load_commands(repo)
     assert {'commit', 'pr', 'review', 'init', 'docs'} <= set(commands)
     assert commands['docs'].description == 'Update docs'
     assert expand_command('/docs calc.add', commands) == 'Update the docs for calc.add.'
     assert expand_command('/doesnotexist', commands) is None
-    from kch.sandbox import detect_grants
+    from kiste_code.sandbox import detect_grants
     assert set(detect_grants(expand_command('/pr', commands))) >= {'commit', 'push', 'github'}
     assert detect_grants(expand_command('/commit', commands)) == ['commit']  # "Do not push" grants nothing
     assert detect_grants(expand_command('/review 7', commands)) == []
@@ -88,7 +88,7 @@ def test_run_accepts_a_slash_command(repo, cfg, monkeypatch, capsys):
             seen['task'] = messages[1]['content']
             return step(call('finish', summary='no findings', result='keine_aenderung_noetig'))
         return ScriptedModel(script)
-    monkeypatch.setattr('kch.cli.OpenAIChatModel', model)
+    monkeypatch.setattr('kiste_code.cli.OpenAIChatModel', model)
     assert main(['run', '/review', '--repo', str(repo), '--sandbox', 'none', '--quiet', '--state-dir', cfg.state_dir]) == 0
     assert 'like a careful reviewer' in seen['task']
 
@@ -97,7 +97,7 @@ def test_resume_fork_keeps_the_original(repo, cfg, monkeypatch, capsys):
     calls = iter([step(call('notes_write', state={'ziel': 'one'})),
                   step(call('finish', summary='a', result='keine_aenderung_noetig')),
                   step(call('finish', summary='b', result='keine_aenderung_noetig'))])
-    monkeypatch.setattr('kch.cli.OpenAIChatModel', fixing(calls))
+    monkeypatch.setattr('kiste_code.cli.OpenAIChatModel', fixing(calls))
     base = ['--sandbox', 'none', '--quiet', '--state-dir', cfg.state_dir]
     assert main(['run', 'First', '--repo', str(repo), *base]) == 0
     original = sorted(p for p in cfg.runs_dir().iterdir() if (p / 'session.json').is_file())[0]
@@ -112,16 +112,16 @@ def test_resume_fork_keeps_the_original(repo, cfg, monkeypatch, capsys):
 
 
 def test_version_and_lean_start():
-    out = subprocess.run([sys.executable, '-m', 'kch', '--version'], capture_output=True, text=True)
-    assert out.stdout.strip() == f'kch {__version__}'
-    probe = subprocess.run([sys.executable, '-c', 'import sys, kch.cli; print("mcp" in sys.modules)'],
+    out = subprocess.run([sys.executable, '-m', 'kiste_code', '--version'], capture_output=True, text=True)
+    assert out.stdout.strip() == f'kcode {__version__}'
+    probe = subprocess.run([sys.executable, '-c', 'import sys, kiste_code.cli; print("mcp" in sys.modules)'],
                            capture_output=True, text=True)
     assert probe.stdout.strip() == 'False'  # the MCP SDK loads only when a server starts
 
 
 @pytest.mark.parametrize('text', ['@task.md'])
 def test_single_mention_is_still_the_task_file(repo, text):
-    from kch.cli import _task_text
+    from kiste_code.cli import _task_text
     (repo / 'task.md').write_text('Fix add\n')
     import os
     old = os.getcwd()

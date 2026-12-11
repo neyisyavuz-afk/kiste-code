@@ -1,6 +1,6 @@
 """TUI snapshots: the real escape sequences prompt_toolkit writes, interpreted by a terminal emulator (pyte)
 at 100×40 – what a human sees, as text. Golden files under tests/snapshots/; refresh them with
-KCH_UPDATE_SNAPSHOTS=1 (the same screens are in docs/tui-screens.md)."""
+KCODE_UPDATE_SNAPSHOTS=1 (the same screens are in docs/tui-screens.md)."""
 import asyncio
 import os
 import re
@@ -16,8 +16,8 @@ from prompt_toolkit.input import create_pipe_input  # noqa: E402
 from prompt_toolkit.output.color_depth import ColorDepth  # noqa: E402
 from prompt_toolkit.output.vt100 import Vt100_Output  # noqa: E402
 
-from kch.cli import _parser  # noqa: E402
-from kch.tui.app import KchTUI, prepare  # noqa: E402
+from kiste_code.cli import _parser  # noqa: E402
+from kiste_code.tui.app import KchTUI, prepare  # noqa: E402
 
 from conftest import call, step  # noqa: E402
 from test_tui import CONFIG, FIX, PYTEST, ok_health, scripted  # noqa: E402
@@ -60,10 +60,10 @@ def normalize(text: str, repo: Path) -> str:
 
 def snapshot(name: str, text: str) -> None:
     path = SNAPSHOTS / f'{name}.txt'
-    if os.environ.get('KCH_UPDATE_SNAPSHOTS') or not path.exists():
+    if os.environ.get('KCODE_UPDATE_SNAPSHOTS') or not path.exists():
         SNAPSHOTS.mkdir(exist_ok=True)
         path.write_text(text, encoding='utf-8')
-    assert text == path.read_text(encoding='utf-8'), f'Snapshot {name} differs (KCH_UPDATE_SNAPSHOTS=1 refreshes)'
+    assert text == path.read_text(encoding='utf-8'), f'Snapshot {name} differs (KCODE_UPDATE_SNAPSHOTS=1 refreshes)'
 
 
 def run(args, script, scenario):
@@ -95,8 +95,8 @@ def run(args, script, scenario):
 @pytest.fixture
 def args(repo, tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'xdg'))
-    monkeypatch.setenv('KCH_TUI_KEY', 'x')
-    path = tmp_path / 'kch.toml'
+    monkeypatch.setenv('KCODE_TUI_KEY', 'x')
+    path = tmp_path / 'kcode.toml'
     path.write_text(CONFIG.format(url='http://127.0.0.1:18020/v1', extra='', test_command=f'"{PYTEST} -q"'))
     return _parser().parse_args(['tui', '--repo', str(repo), '--config', str(path), '--state-dir', str(tmp_path / 'state')])
 

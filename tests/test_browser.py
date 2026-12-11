@@ -7,12 +7,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from kch.browser import BrowserSession, browser_available, find_browser
-from kch.config import Config
-from kch.notepad import Notepad
-from kch.sandbox import Shell, Workspace
-from kch.storage import OutputStore
-from kch.tools import RunFacts, ToolContext, ToolError, build_registry
+from kiste_code.browser import BrowserSession, browser_available, find_browser
+from kiste_code.config import Config
+from kiste_code.notepad import Notepad
+from kiste_code.sandbox import Shell, Workspace
+from kiste_code.storage import OutputStore
+from kiste_code.tools import RunFacts, ToolContext, ToolError, build_registry
 
 from conftest import PYTEST
 
@@ -150,8 +150,8 @@ def test_session_closes(ctx, site):
 
 
 def test_agent_run_uses_and_closes_browser(repo, tmp_path, site):
-    from kch.agent import Agent
-    from kch.model import ScriptedModel
+    from kiste_code.agent import Agent
+    from kiste_code.model import ScriptedModel
     from conftest import call, step
     cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q')
 

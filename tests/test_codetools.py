@@ -4,12 +4,12 @@ import shutil
 
 import pytest
 
-from kch.config import Config
-from kch.finalcheck import run_checks
-from kch.notepad import Notepad
-from kch.sandbox import Shell, Workspace
-from kch.storage import OutputStore
-from kch.tools import RunFacts, ToolContext, ToolError, build_registry, take_snapshot, with_selection
+from kiste_code.config import Config
+from kiste_code.finalcheck import run_checks
+from kiste_code.notepad import Notepad
+from kiste_code.sandbox import Shell, Workspace
+from kiste_code.storage import OutputStore
+from kiste_code.tools import RunFacts, ToolContext, ToolError, build_registry, take_snapshot, with_selection
 
 from conftest import PYTEST, git
 

@@ -6,9 +6,9 @@ import json
 
 import pytest
 
-from kch.agent import Agent
-from kch.model import ScriptedModel
-from kch.prompt import NOTES_TURN
+from kiste_code.agent import Agent
+from kiste_code.model import ScriptedModel
+from kiste_code.prompt import NOTES_TURN
 
 from conftest import call, git, step
 from test_livetest2 import CLEAN, _cli_x1, _human_overlap
@@ -115,6 +115,6 @@ def test_ctrl_c_during_the_overlap_question_says_what_happened(repo, tmp_path, m
         raise KeyboardInterrupt
     assert cli.undo_run(args, confirm_conflicts=interrupt) == 130
     err = capsys.readouterr().err
-    assert 'Aborted' in err and 'stored' in err and 'kch undo again' in err
+    assert 'Aborted' in err and 'stored' in err and 'kcode undo again' in err
     assert cli.undo_run(args, confirm_conflicts=lambda p, t: False) == 0  # the rest goes back afterwards
     assert not (repo / 'beta.py').exists()
