@@ -71,7 +71,7 @@ def test_a_shell_test_run_counts_for_the_final_check_and_the_facts(repo, cfg):
     assert 'recorded as test run: 2 passed' in shell_answer.splitlines()[0]
     run = agent.facts.tests[-1]
     assert (run.source, run.counts, run.partial) == ('shell', {'passed': 2}, False)
-    assert '2 passed (über die Shell)' in result.report or 'über die Shell' in result.report
+    assert '2 passed (via the shell)' in result.report or 'via the shell' in result.report
 
 
 def test_shell_runs_without_summary_or_with_a_selection(repo, cfg):
@@ -91,7 +91,7 @@ def test_start_inventory_and_run_tests_puts_numbers_and_failures_on_top(repo, cf
     agent = Agent(cfg, model, repo)
     agent.run('Repariere add, mit Tests')
     task = model.requests[0]['messages'][1]['content']
-    assert 'Testbestand beim Start: 2 Tests (pytest --collect-only)' in task
+    assert 'test inventory at start: 2 tests (pytest --collect-only)' in task
     answers = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool' and m['content'].startswith('Tests')]
     red, green = answers
     head = red.split('\n\nOutput:', 1)[0]
@@ -110,4 +110,4 @@ def test_notes_write_answer_carries_the_test_facts(repo, cfg):
     answer = next(m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool'
                   and m['content'].startswith('Notepad saved'))
     assert 'Tests: red (exit 1)' in answer and '1 passed, 1 failed' in answer
-    assert 'Testbestand beim Start: 2 Tests' in answer and 'new test functions ±0' in answer
+    assert 'test inventory at start: 2 tests' in answer and 'new test functions ±0' in answer

@@ -29,8 +29,8 @@ def shell(repo, mode='auto', approver=deny_all, **rules):
 @pytest.mark.parametrize('command', ['time sudo ls', 'nohup sudo ls', 'xargs sudo ls', 'command sudo x',
                                      'nice -n 5 sudo x', '/usr/bin/sudo x', 'bash -c "sudo x"', 'su root -c x'])
 def test_h1_escalation_asks_in_every_spelling(repo, command):
-    assert 'Freigabe' in shell(repo, 'all').check(command)
-    assert 'Freigabe' in shell(repo, 'auto', allow=['shell:*']).check(command)
+    assert 'human approval' in shell(repo, 'all').check(command)
+    assert 'human approval' in shell(repo, 'auto', allow=['shell:*']).check(command)
 
 
 def test_h1_mentioning_sudo_is_no_escalation(repo):
@@ -42,7 +42,7 @@ def test_h1_mentioning_sudo_is_no_escalation(repo):
                                      'git tag -l -a v1', 'sed -n w/tmp/x a', 'tree -o f'])
 def test_h2_writing_commands_are_not_readonly(repo, command):
     assert not pm.is_readonly(command)
-    assert 'Plan-Modus' in shell(repo, 'plan').check(command)
+    assert 'plan mode' in shell(repo, 'plan').check(command)
 
 
 def test_h2_harmless_redirects_stay_readonly():
@@ -75,7 +75,7 @@ def test_h4_plan_mode_refuses_edits_even_with_an_allow_rule(repo, cfg):
                            step(call('finish', summary='-', result='keine_aenderung_noetig'))])
     Agent(cfg, model, repo).run('Plane')
     tool = next(m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')
-    assert 'Plan-Modus' in tool and not (repo / 'neu.md').exists()
+    assert 'plan mode' in tool and not (repo / 'neu.md').exists()
 
 
 def test_h5_plan_mode_mounts_worktree_git_dirs_readonly(repo, tmp_path):
@@ -90,7 +90,7 @@ def test_h5_plan_mode_mounts_worktree_git_dirs_readonly(repo, tmp_path):
 @pytest.mark.parametrize('command', ['rm -rf ~/*', 'rm -rf "$HOME"', 'rm --recursive --force ~', 'find ~ -delete',
                                      'rm -rf /usr', 'cd /tmp && rm -rf /'])
 def test_m1_hard_list_covers_home_and_system(repo, command):
-    assert 'harte Sperrliste' in shell(repo, 'all').check(command)
+    assert 'hard blocklist' in shell(repo, 'all').check(command)
 
 
 def test_m1_normal_deletions_are_not_blocked(repo):

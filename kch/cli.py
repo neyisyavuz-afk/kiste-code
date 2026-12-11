@@ -487,7 +487,7 @@ def model_command(args, out=None, ask=None) -> int:
 
 def _brief(result: RunResult) -> str:
     """Chat view of a report: everything before the notepad section."""
-    text = result.report.split('\n## Notizblock', 1)[0].rstrip()
+    text = result.report.split('\n## Notepad', 1)[0].rstrip()
     return f'{text}\n\nBericht: {result.report_path}'
 
 

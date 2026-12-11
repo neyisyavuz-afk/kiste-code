@@ -1,7 +1,7 @@
  kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ ohne Sandbox                   ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
 ● edit_file  calc.py  +1 −1
-  ⎿ calc.py changed.
+  ⎿ calc.py geändert.
     --- a/calc.py
     +++ b/calc.py
     @@ -1,4 +1,4 @@
@@ -11,10 +11,10 @@
 
     … 1 weitere Zeilen (/trace, Bericht)
 ● run_tests
-  ⎿ Tests green (exit 0, N.NNs): python -m pytest -q
-    Facts: 2 passed · 2 tests at start · new test functions ±0
+  ⎿ Tests grün (exit 0, N.NNs): python -m pytest -q
+    Fakten: 2 passed · beim Start 2 Tests · neue Testfunktionen ±0
 
-    Output:
+    Ausgabe:
     ..                                                                       [100%]
     2 passed in N.NNs
 ● Ergebnis
@@ -25,10 +25,10 @@
 ── Bericht: abgeschlossen ────────────────────────────────────────────────────────────────────────
   add repariert
   Dateien
-    In diesem Auftrag geändert (laut kch): 1 file: calc.py
+    Changed in this task (per kch): 1 Datei: calc.py
     calc.py | 2 +-
     1 file changed, 1 insertion(+), 1 deletion(-)
-  Tests  green (exit 0) – 2 passed
+  Tests  grün (exit 0) – 2 passed
   /report zeigt den ganzen Bericht (Endkontrolle, Notizblock, Laufdaten)
 ──────────────────────────────────────────────────────────────────────────────────────────────────
 

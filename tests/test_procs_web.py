@@ -94,7 +94,7 @@ def test_web_fetch_html_to_markdown(ctx, site):
     assert 'Menü' not in out and 'Impressum' not in out and 'versteckt' not in out and 'var x' not in out
     assert 'sk-abcdefghijklmnop1234' not in out and 'sk-a…[redacted]' in out
     again = run(ctx, 'web_fetch', url=site.url + '/doc')
-    assert again.startswith('(aus dem Lauf-Cache') and site.hits.count('/doc') == 1
+    assert again.startswith('(from the run cache') and site.hits.count('/doc') == 1
 
 
 def test_web_fetch_json_long_and_errors(ctx, site):
@@ -105,11 +105,11 @@ def test_web_fetch_json_long_and_errors(ctx, site):
     assert 'HTTP 404' in run(ctx, 'web_fetch', url=site.url + '/fehlt')
     with pytest.raises(ToolError) as err:
         run(ctx, 'web_fetch', url='file:///etc/passwd')
-    assert 'erlaubt: http://' in str(err.value)
+    assert 'allowed: http://' in str(err.value)
     ctx.cfg.sandbox_network = False
     with pytest.raises(ToolError) as err:
         run(ctx, 'web_fetch', url='https://example.com/')
-    assert 'Netzwerk ist abgeschaltet' in str(err.value)
+    assert 'network is off' in str(err.value)
     assert 'HTTP 200' in run(ctx, 'web_fetch', url=site.url + '/api', refresh=True)  # local stays reachable
 
 
@@ -143,15 +143,15 @@ def test_proc_start_wait_logs_stop(ctx, repo):
     script.write_text('import time, sys\nprint("starte", flush=True)\ntime.sleep(0.5)\nprint("bereit auf 8000", flush=True)\n'
                       'while True:\n    time.sleep(1)\n')
     out = run(ctx, 'proc_start', command=f'{sys.executable} srv.py', wait_for='bereit', timeout_s=20)
-    assert out.startswith('P1 gestartet') and "Log enthält 'bereit'" in out and 'starte' in out
+    assert out.startswith('P1 started') and "log contains 'bereit'" in out and 'starte' in out
     proc = ctx.procs.get('P1')
     assert proc.popen.poll() is None
     listing = run(ctx, 'proc_logs')
-    assert 'P1: läuft' in listing
+    assert 'P1: running' in listing
     logs = run(ctx, 'proc_logs', id='P1', offset=1)
-    assert 'Zeilen 1–2 von 2' in logs
+    assert 'log lines 1–2 of 2' in logs
     stopped = run(ctx, 'proc_stop', id='P1')
-    assert 'beendet' in stopped and proc.popen.poll() is not None
+    assert 'exited' in stopped and proc.popen.poll() is not None
     with pytest.raises(ToolError) as err:
         run(ctx, 'proc_logs', id='P7')
     assert 'P1' in str(err.value)
@@ -160,7 +160,7 @@ def test_proc_start_wait_logs_stop(ctx, repo):
 def test_proc_port_wait_and_stop_all_kills_group(ctx, repo):
     out = run(ctx, 'proc_start', command=f'{sys.executable} -m http.server 0 --bind 127.0.0.1 & sleep 300',
               wait_for='Serving', timeout_s=20)
-    assert 'P1 gestartet' in out
+    assert 'P1 started' in out
     proc = ctx.procs.get('P1')
     pgid = proc.popen.pid
     stopped = ctx.procs.stop_all()
@@ -173,10 +173,10 @@ def test_proc_port_wait_and_stop_all_kills_group(ctx, repo):
 def test_proc_start_risky_needs_approval(ctx):
     with pytest.raises(ToolError) as err:
         run(ctx, 'proc_start', command='sudo python3 -m http.server')
-    assert 'Vordergrund' in str(err.value)  # 0.4.4: said before any question (no background use of sudo)
+    assert 'foreground' in str(err.value)  # 0.4.4: said before any question (no background use of sudo)
     with pytest.raises(ToolError) as err:
         run(ctx, 'proc_start', command='git reset --hard && python3 -m http.server')
-    assert 'Freigabe' in str(err.value)
+    assert 'human approval' in str(err.value)
 
 
 def test_html_whole_page_in_form_and_head_without_end_tag():
@@ -193,6 +193,6 @@ def test_stop_kills_group_after_leader_exited(ctx):
     out = run(ctx, 'proc_start', command=f'{sys.executable} -c "import time; time.sleep(300)" &', timeout_s=5)
     proc = ctx.procs.get('P1')
     proc.popen.wait(5)  # bash returns at once, the child keeps the group alive
-    assert ctx.procs.group_alive(proc) and 'Kindprozesse laufen noch' in proc.state()
+    assert ctx.procs.group_alive(proc) and 'child processes still running' in proc.state()
     assert ctx.procs.stop_all()
     assert not ctx.procs.group_alive(proc)

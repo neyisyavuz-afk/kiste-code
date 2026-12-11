@@ -37,7 +37,7 @@ def test_folder_without_git_runs_checks_reports_and_undoes(folder, cfg):
     agent = Agent(cfg, model, folder)
     result = agent.ask('Repariere add')
     assert result.status == 'abgeschlossen', result.report
-    assert 'calc.py' in result.report and 'Schattenkopie' in result.report
+    assert 'calc.py' in result.report and 'shadow copy' in result.report
     # the model saw its diff through git_diff although the folder has no Git
     diff = next(m['content'] for r in model.requests for m in r['messages']
                 if m['role'] == 'tool' and '+    return a + b' in str(m['content']))
@@ -71,7 +71,7 @@ def test_cli_run_in_folder_without_git(folder, cfg, monkeypatch, capsys):
                  '--state-dir', cfg.state_dir, '--test-command', PYTEST + ' -q'])
     out = capsys.readouterr()
     assert code == 0, out.err
-    assert 'abgeschlossen' in out.out
+    assert 'completed' in out.out
     # kch undo also works for the folder
     assert main(['undo', 'last', '--repo', str(folder), '--yes', '--state-dir', cfg.state_dir]) == 0
     assert 'return a - b' in (folder / 'calc.py').read_text()
@@ -85,7 +85,7 @@ def test_project_config_loads_without_git(folder, cfg):
 
 def test_home_and_root_are_refused(cfg, tmp_path, monkeypatch):
     monkeypatch.setenv('HOME', str(tmp_path))
-    with pytest.raises(RuntimeError, match='Unterordner'):
+    with pytest.raises(RuntimeError, match='subfolder'):
         Agent(cfg, ScriptedModel([]), tmp_path)
 
 

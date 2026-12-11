@@ -119,8 +119,8 @@ def test_k10_is_a_hint_of_the_first_finish_and_never_opens_the_task(repo, cfg):
     answer = [m['content'] for m in model.requests[3]['messages'] if m['role'] == 'tool'][-1]
     assert '[K10, hint]' in answer and 'add(a, b) → add(a, c=0, b=0)' in answer
     assert result.status != 'abgebrochen' and not any(f.blocking for f in result.findings_after)
-    hints = result.report.split('## Hinweise', 1)[1].split('##', 1)[0]
-    assert 'K10' in hints and 'K10' not in result.report.split('## Offene Punkte', 1)[1].split('##', 1)[0]
+    hints = result.report.split('## Notes', 1)[1].split('##', 1)[0]
+    assert 'K10' in hints and 'K10' not in result.report.split('## Open points', 1)[1].split('##', 1)[0]
 
 
 def test_k11_ui_change_needs_a_narrow_browser_check_of_its_current_state(repo, cfg):
@@ -151,7 +151,7 @@ def test_probes_are_in_report_facts_and_session(repo, cfg):
     agent.facts.probes.append(Probe(0, 'browser', 'http://127.0.0.1:8000/', '390x844', 'kein Überlauf', {}))
     assert 'Browser 390x844' in agent.facts_text()
     result = agent.run('Schau')
-    assert '## Weitere Nachweise' in result.report and 'Browser 390x844: http://127.0.0.1:8000/' in result.report
+    assert '## Further checks' in result.report and 'Browser 390x844: http://127.0.0.1:8000/' in result.report
     stored = json.loads((agent.run_dir / 'session.json').read_text())['facts']['probes']
     assert stored[0]['scope'] == '390x844'
 

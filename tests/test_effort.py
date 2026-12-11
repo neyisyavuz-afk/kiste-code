@@ -83,7 +83,7 @@ def test_agent_keeps_the_effort_for_the_whole_task_and_a_change_waits_for_the_ne
     resumed = Agent.resume(cfg, ScriptedModel([]), agent.run_dir)
     assert resumed.effort == 'medium'   # the human's choice survives resume
     resumed.close()
-    assert 'Denkstufe medium' in (agent.run_dir / 'report.md').read_text()
+    assert 'effort medium' in (agent.run_dir / 'report.md').read_text()
     with pytest.raises(ValueError):
         agent.set_effort('turbo')
 

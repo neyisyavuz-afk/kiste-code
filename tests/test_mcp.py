@@ -122,7 +122,7 @@ def test_run_with_mcp_tools_stable_list_large_result_stored_and_failure_visible(
     tool_msgs = [m for m in model.requests[-1]['messages'] if m['role'] == 'tool']
     assert tool_msgs[0]['content'] == 'hi'
     assert 'read_output' in tool_msgs[1]['content'] and len(tool_msgs[1]['content']) < 20000  # stored + preview
-    assert tool_msgs[2]['content'].startswith('Fehler: ')
+    assert tool_msgs[2]['content'].startswith('Error: ')
     assert 'MCP kaputt: übersprungen' in result.report and result.status == 'abgeschlossen'
 
 

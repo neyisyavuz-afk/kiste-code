@@ -81,7 +81,7 @@ class TUIApprover(TTYApprover):
 
     def ask(self, command: str, reason: str) -> Optional[str]:
         answer = self.tui.ask_modal(Modal(
-            'approval', 'Freigabe nötig', [command if command.startswith('Werkzeug: ') else f'$ {command}', '', reason],
+            'approval', 'Freigabe nötig', [command if command.startswith(('Werkzeug: ', 'Tool: ')) else f'$ {command}', '', reason],
             ['j', 'a', 'p', 'n'],
             ['Ja, einmal', 'Immer (diese Sitzung)', 'Immer in diesem Projekt (dauerhafte Regel)',
              'Nein (Modell arbeitet ohne weiter)'],
@@ -295,7 +295,7 @@ class KchTUI:
         if agent is None:
             return []
         try:
-            procs = sum(1 for p in list(agent.ctx.procs.procs.values()) if p.state().startswith('läuft'))
+            procs = sum(1 for p in list(agent.ctx.procs.procs.values()) if p.state().startswith(('läuft', 'running')))
         except Exception:  # the worker changed the table meanwhile: shown on the next frame
             procs = 0
         out = []
@@ -610,9 +610,9 @@ class KchTUI:
             text = str(data.get('text') or '')
             if text.startswith('[') and '] ~' in text[:16]:
                 return  # the step line of kch chat; the TUI shows the step itself
-            if text.startswith('WARNUNG: Shell läuft ohne Sandbox'):
+            if text.startswith(('WARNUNG: Shell läuft ohne Sandbox', 'WARNING: shell runs without the sandbox')):
                 return  # the header says it (⚠ ohne Sandbox)
-            self._note('warn' if text.startswith(('WARNUNG', 'ACHTUNG')) else 'info', text.strip())
+            self._note('warn' if text.startswith(('WARNUNG', 'ACHTUNG', 'WARNING', 'ATTENTION')) else 'info', text.strip())
             return
         self.invalidate()
 

@@ -76,7 +76,7 @@ def test_invalid_json_names_position():
 def test_path_outside_repo_refused(ctx):
     with pytest.raises(ValueError) as err:
         run(ctx, 'read_file', path='../../etc/passwd')
-    assert 'außerhalb des Repositorys' in str(err.value) and 'erlaubt' in str(err.value)
+    assert 'outside the repository' in str(err.value) and 'allowed' in str(err.value)
     with pytest.raises(ValueError):
         run(ctx, 'write_file', path='.git/config', content='x')
 
@@ -106,7 +106,7 @@ def test_edit_tolerates_indentation_drift_and_reports_syntax(ctx, repo):
 def test_risky_commands_need_human_approval(ctx, command):
     with pytest.raises(ToolError) as err:
         run(ctx, 'shell', command=command)
-    assert 'Abgelehnt ohne menschliche Freigabe' in str(err.value) and 'Alternative' in str(err.value)
+    assert 'Refused without human approval' in str(err.value) and 'Alternative' in str(err.value)
 
 
 def test_approved_command_runs(repo, tmp_path):
@@ -133,7 +133,7 @@ def test_shell_timeout_is_visible(repo, tmp_path):
     ws = Workspace(repo)
     ctx = ToolContext(ws, Shell(ws, 'none', timeout_s=1), OutputStore(tmp_path / 'r'), Notepad(), RunFacts())
     out = run(ctx, 'shell', command='sleep 5')
-    assert out.startswith('exit 124') and 'Zeitlimit 1s' in out
+    assert out.startswith('exit 124') and 'time limit 1s' in out
 
 
 def test_notepad_is_free_markdown_and_never_refuses(tmp_path):

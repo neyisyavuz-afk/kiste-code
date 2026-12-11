@@ -34,7 +34,7 @@ def page_lines(text: str, offset: int, limit: int, max_chars: int,
             break
         if len(line) > max_chars:
             more = rest.format(line=number, col=max_chars + 1) if rest else ''
-            line = line[:max_chars] + f' …[Zeile gekürzt, {len(line)} Zeichen{more}]'
+            line = line[:max_chars] + f' …[line shortened, {len(line)} chars{more}]'
         out.append(line)
         used += len(line) + 1 + line_overhead
         last = number
@@ -68,7 +68,7 @@ class OutputStore:
                 size = (self.root / f'{ident}.txt').stat().st_size
             except OSError:
                 continue
-            rows.append(f'{ident}: {label or "Werkzeugausgabe"} ({size} Zeichen)')
+            rows.append(f'{ident}: {label or "tool output"} ({size} characters)')
         return rows
 
     @staticmethod
@@ -78,7 +78,7 @@ class OutputStore:
         text = str(ident).strip()
         m = _IDENT.fullmatch(text.upper())
         if not m:
-            raise KeyError(f'Ausgabe-ID {text[:40]!r} ungültig; erlaubt: T<Zahl>, z. B. "T3"')
+            raise KeyError(f'output id {text[:40]!r} invalid; allowed: T<number>, e.g. "T3"')
         return f'T{m.group(1)}'
 
     def get(self, ident: str) -> str:
@@ -86,8 +86,8 @@ class OutputStore:
         path = self.root / f'{ident}.txt'
         if not path.is_file():
             known = self.ids()
-            shown = ', '.join(known[-20:]) if known else 'keine'
-            raise KeyError(f'Ausgabe {ident!r} gibt es nicht; vorhanden: {shown}')
+            shown = ', '.join(known[-20:]) if known else 'none'
+            raise KeyError(f'output {ident!r} does not exist; available: {shown}')
         return path.read_text(encoding='utf-8')
 
     def label(self, ident: str) -> str:
@@ -100,8 +100,8 @@ class OutputStore:
 
     def reference(self, ident: str, text: str, reason: str) -> str:
         lines = text.count('\n') + 1
-        return (f'[{reason}: {ident} – {len(text)} Zeichen, {lines} Zeilen, {self.label(ident)}. '
-                f"Lesen mit read_output(id='{ident}', offset=1, limit=200)]")
+        return (f'[{reason}: {ident} – {len(text)} chars, {lines} lines, {self.label(ident)}. '
+                f"Read with read_output(id='{ident}', offset=1, limit=200)]")
 
     def preview(self, ident: str, text: str, head_chars: int, tail_chars: int) -> str:
         """Head and tail of a stored output plus the reference (for shell/test output)."""
@@ -110,5 +110,5 @@ class OutputStore:
         head = text[:head_chars]
         tail = text[-tail_chars:]
         skipped = len(text) - head_chars - tail_chars
-        return (f'{head}\n…[{skipped} Zeichen ausgelassen; vollständig in {ident}: '
-                f"read_output(id='{ident}', offset=<zeile>, limit=200)]…\n{tail}")
+        return (f'{head}\n…[{skipped} characters omitted; complete in {ident}: '
+                f"read_output(id='{ident}', offset=<line>, limit=200)]…\n{tail}")

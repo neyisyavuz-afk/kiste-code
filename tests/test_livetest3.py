@@ -28,7 +28,7 @@ def test_report_test_line_is_the_last_full_run_and_selections_are_listed_apart(r
     tests = _section(result.report, 'Tests').strip()
     first = tests.splitlines()[0]
     assert first.startswith('green (exit 0)') and 'test_gibt_es_nicht' not in first, tests
-    assert 'Teilauswahl' in tests and 'red' in tests and 'test_gibt_es_nicht' in tests, tests
+    assert 'partial selection' in tests and 'red' in tests and 'test_gibt_es_nicht' in tests, tests
 
 
 def test_report_with_only_selections_says_no_full_run(repo, cfg):
@@ -37,7 +37,7 @@ def test_report_with_only_selections_says_no_full_run(repo, cfg):
             step(call('finish', summary='x', result='geaendert', changed_files=['calc.py']))]
     result = Agent(cfg, ScriptedModel(plan), repo).run('Repariere add')
     tests = _section(result.report, 'Tests')
-    assert 'kein ganzer Testlauf' in tests and 'Teilauswahl' in tests, tests
+    assert 'no full test run' in tests and 'partial selection' in tests, tests
     # 0.4.4: a green selection for the current state is a targeted proof; the missing full run is a hint (asked once)
     assert result.status == 'abgeschlossen' and '[K5, hint] Only a selection' in result.report
 
@@ -65,7 +65,7 @@ def test_notes_turn_progress_is_its_own_trace_event_and_the_system_prompt_stays(
     notes = [e for e in events if e['kind'] == 'notes_turn']
     assert len(notes) == 1, [e['kind'] for e in events]
     assert 'System facts' in notes[0]['text'] and 'Changed in this task: 1 file: werte.py' in notes[0]['text']
-    assert 'Tests: noch keiner' in notes[0]['text']
+    assert 'Tests: none yet' in notes[0]['text']
     kinds = [e['kind'] for e in events]
     assert kinds.index('notes_turn') < kinds.index('compaction')
 
@@ -100,7 +100,7 @@ def test_undo_with_an_overlap_without_terminal_changes_nothing_and_names_it(repo
     assert cli.undo_run(args) == 1
     assert alpha.read_text() == before and (repo / 'beta.py').exists()
     err = capsys.readouterr().err
-    assert 'alpha.py Zeilen' in err and '--yes' in err and 'Terminal' in err, err
+    assert 'alpha.py lines' in err and '--yes' in err and 'Terminal' in err, err
 
 
 # ---- 6. (superseded by livefix 4: like Hermes, a "no" is not remembered; see test_livetest4.py) ----

@@ -60,8 +60,8 @@ def shadow_size_note(root: Path) -> str:
         dirs[:] = [d for d in dirs if d not in SHADOW_EXCLUDE]
         count += len(files)
         if count > SHADOW_WARN_FILES:
-            return (f'Ordner ohne Git mit über {SHADOW_WARN_FILES} Dateien: die Schattenkopie vor jedem Auftrag dauert '
-                    'und belegt Platz im Zustandsordner – Unterordner wählen, .gitignore anlegen oder git init.')
+            return (f'folder without Git with more than {SHADOW_WARN_FILES} files: the shadow copy before every task takes '
+                    'time and uses space in the state directory – choose a subfolder, add a .gitignore or run git init.')
     return ''
 
 
@@ -72,7 +72,7 @@ COLLECT_TIMEOUT_S = 120  # kch's own count at the start (pytest --collect-only),
 
 def _by_human(refusal: str) -> bool:
     """A refusal the human gave (answered no to a question), not one of kch's permission checks."""
-    return 'Abgelehnt: Der Mensch hat NICHT zugestimmt' in refusal
+    return 'Refused: the human did NOT agree' in refusal
 
 IMAGE_REF = 'kch-file:'  # session.json keeps the image's path, not its bytes (L5); resume reads the file again
 
@@ -105,7 +105,7 @@ def loaded_messages(messages: list[dict]) -> list[dict]:
                 try:
                     part['image_url']['url'] = _data_url(url[len(IMAGE_REF):])
                 except OSError:
-                    msg['content'] = f'[Bild nicht mehr vorhanden: {msg["_image"]}]'
+                    msg['content'] = f'[image no longer present: {msg["_image"]}]'
                     break
     return messages
 
@@ -115,9 +115,13 @@ class ReplyLoopError(ModelError):
     result, replies that stay unusable); the session stays resumable."""
 
 
+STATUS_LABELS = {'abgeschlossen': 'completed', 'abgeschlossen_mit_offenen_punkten': 'completed with open points',
+                 'abgebrochen': 'aborted'}
+
+
 @dataclass
 class RunResult:
-    status: str  # abgeschlossen | abgeschlossen_mit_offenen_punkten | abgebrochen
+    status: str  # abgeschlossen | abgeschlossen_mit_offenen_punkten | abgebrochen (stored values, kept stable)
     report_path: Path
     report: str
     findings_before: list = field(default_factory=list)
@@ -140,15 +144,15 @@ class Agent:
         self.listener = listener
         self.ws = Workspace(Path(repo))
         if not self.ws.repo.is_dir():
-            raise RuntimeError(f'{self.ws.repo} ist kein Ordner; erlaubt: ein vorhandener Projektordner')
+            raise RuntimeError(f'{self.ws.repo} is not a folder; allowed: an existing project folder')
         # Undo: a shadow-Git snapshot before every task (kch run and chat alike), never git stash.
         self.checkpoints = Checkpoints(self.ws.repo, cfg.runs_dir().parent / 'checkpoints')
         if git(self.ws, 'rev-parse', '--is-inside-work-tree').returncode:
             # Any folder works: without its own Git, kch's shadow copy is its Git for diff, final check and
             # undo. Not the home directory or / as a whole (a copy of everything, never a project).
             if self.ws.repo in (Path.home().resolve(), Path('/')):
-                raise RuntimeError(f'{self.ws.repo} ist das Home-Verzeichnis bzw. / und kein Projekt; erlaubt: ein '
-                                   'Projektordner (Unterordner wählen oder dort git init)')
+                raise RuntimeError(f'{self.ws.repo} is the home directory or / and no project; allowed: a '
+                                   'project folder (choose a subfolder or run git init there)')
             self.ws.git_env = self.checkpoints.work_env()
             self.shadow_note = shadow_size_note(self.ws.repo)
         stamp = datetime.now().strftime('%Y%m%d-%H%M%S')
@@ -166,7 +170,7 @@ class Agent:
                     continue
         self.log = log
         if getattr(self, 'shadow_note', ''):
-            self._say('Hinweis: ' + self.shadow_note)
+            self._say('Note: ' + self.shadow_note)
         self.browser_ok, self.browser_note = browser_available(cfg)
         self.search_ok, self.search_note = search_available(cfg)
         # MCP servers: started once, their tools are part of the fixed list (a failing one is skipped).
@@ -190,7 +194,7 @@ class Agent:
         self.store = OutputStore(self.run_dir)
         self.facts = RunFacts()
         if self.ws.shadow:
-            self.checkpoints.work_base('kch: Stand beim Start')
+            self.checkpoints.work_base('kch: state at start')
         self.ws.base_commit = self._head()
         self.facts.snapshot = take_snapshot(self.ws)
         self.baseline = dict(self.facts.snapshot)  # changes present before the task are not its own
@@ -240,7 +244,7 @@ class Agent:
         self.window_note = ''
         self.last_budget = cfg.reply_tokens
         self.tool_choice_noted = False
-        # Denkstufe: the human's setting (profile, --effort, /effort). It holds for a whole task; a change
+        # Reasoning effort: the human's setting (profile, --effort, /effort). It holds for a whole task; a change
         # (set_effort) takes effect with the next task. kch itself never changes it.
         self.effort = self.next_effort = cfg.reasoning_effort
         self.undo_stack: list[list] = []  # [commit, label, journal] per task, newest last
@@ -279,23 +283,23 @@ class Agent:
 
     def _announce_mcp(self) -> None:
         if self.github_ok:
-            self._say('GitHub: Werkzeug github (gh)')
+            self._say('GitHub: tool github (gh)')
         for note in self.mcp.notes:
-            self._say('Hinweis: ' + note)
+            self._say('Note: ' + note)
         if self.mcp.tools:
-            self._say('MCP-Werkzeuge: ' + ', '.join(t.wire for t in self.mcp.tools))
+            self._say('MCP tools: ' + ', '.join(t.wire for t in self.mcp.tools))
 
     def _shell_progress(self, command: str, seconds: float, last: str, log: str) -> None:
         """A long command is still running: tell the human (terminal and trace), never stop it."""
         minutes, rest = divmod(int(seconds), 60)
         since = f'{minutes} min' + (f' {rest} s' if rest and minutes < 10 else '') if minutes else f'{rest} s'
-        line = f'    läuft seit {since}: {command[:80]}' + (f' – letzte Ausgabe: {last}' if last else '')
-        self._say(line + (f' (Log: {log}; Strg-C beendet nur diesen Befehl)' if log else ''))
+        line = f'    running for {since}: {command[:80]}' + (f' – last output: {last}' if last else '')
+        self._say(line + (f' (log: {log}; Ctrl-C ends only this command)' if log else ''))
         self._event('shell_progress', command=command[:300], seconds=round(seconds), last=last, log=log)
 
     def _handed_over(self, proc, seconds: float) -> None:
         """A command still running at the handover time now runs as a background process (not ended)."""
-        self._say(f'    nach {seconds:.0f} s im Hintergrund weiter als {proc.ident}: {proc.command[:80]} (Log: {proc.log})')
+        self._say(f'    after {seconds:.0f} s continuing in the background as {proc.ident}: {proc.command[:80]} (log: {proc.log})')
         self._event('shell_background', id=proc.ident, command=proc.command[:300], seconds=round(seconds),
                     log=str(proc.log))
 
@@ -375,11 +379,11 @@ class Agent:
                     text += self._repeat_hint(call, tool, text)
                 except Exception as err:  # any tool failure is a correctable answer, never the end of the run
                     if isinstance(err, (ToolError, ValueError)):
-                        text = f'Fehler: {err}'
-                        if str(err).startswith('Abgelehnt'):  # a fact of the report (the rights are kch's)
+                        text = f'Error: {err}'
+                        if str(err).startswith('Refused'):  # a fact of the report (the rights are kch's)
                             self.facts.refused.append(f'{call.name}: {str(err)[:300]}')
                     else:
-                        text = f'Fehler: {call.name}: {type(err).__name__}: {str(err)[:500]}'
+                        text = f'Error: {call.name}: {type(err).__name__}: {str(err)[:500]}'
                         self._event('tool_exception', name=call.name, error=repr(err)[:500])
                     self._note_progress(call, text)
                     key = (call.name, call.arguments)
@@ -450,8 +454,8 @@ class Agent:
         name = f'github.{args.get("action")}' if tool.name == 'github' else tool.name
         verdict, rule = perms.verdict('tool', name)
         if verdict == 'deny':
-            return (f'Abgelehnt durch die Regel {rule!r} (deny): {name}. Diese Regel gilt in jedem Modus; nicht umgehen, '
-                    'sondern in finish unter blockers nennen.')
+            return (f'Refused by rule {rule!r} (deny): {name}. This rule applies in every mode; do not work around it, '
+                    'name it in finish under blockers.')
         publishing = tool.name == 'github' and args.get('action') in WRITE_ACTIONS
         if tool.name in pm.EDIT_TOOLS:
             kind, subjects = 'edit', []
@@ -460,13 +464,13 @@ class Agent:
                     subjects.append(self.ws.rel(self.ws.resolve(raw)))
                 except ValueError:
                     return None  # the tool itself names the bad path
-            what = 'Datei ändern'
+            what = 'change a file'
         elif tool.name.startswith('mcp__'):
-            kind, subjects, what = 'tool', [tool.name], 'MCP-Werkzeug aufrufen'
+            kind, subjects, what = 'tool', [tool.name], 'call an MCP tool'
         elif publishing:
-            kind, subjects, what = 'tool', [name], 'auf GitHub veröffentlichen'
+            kind, subjects, what = 'tool', [name], 'publish on GitHub'
         elif verdict == 'ask':  # any other tool with an ask rule (e.g. tool:web_fetch)
-            return self._ask_tool(tool, args, 'tool', [name], f'Regel {rule!r} verlangt eine Rückfrage')
+            return self._ask_tool(tool, args, 'tool', [name], f'rule {rule!r} requires asking')
         else:
             return None
         verdicts = [perms.verdict(kind, s) for s in subjects] if kind == 'edit' else [(verdict, rule)]
@@ -477,38 +481,38 @@ class Agent:
             verdicts = [(verdict, rule)]  # tool:edit_file allowed and no path rule: allowed
         denied = next((r for v, r in verdicts if v == 'deny'), '')
         if denied:
-            return (f'Abgelehnt durch die Regel {denied!r} (deny): {tool.name} {", ".join(subjects)}. Diese Regel gilt in '
-                    'jedem Modus; nicht umgehen, sondern in finish unter blockers nennen.')
+            return (f'Refused by rule {denied!r} (deny): {tool.name} {", ".join(subjects)}. This rule applies in '
+                    'every mode; do not work around it, name it in finish under blockers.')
         if perms.mode == 'plan' and (kind == 'edit' or publishing or not getattr(tool, 'readonly', False)):
-            return (f'Abgelehnt im Plan-Modus: {tool.name} ({what}). Im Plan-Modus nur lesen und planen; den Plan mit '
-                    'notes_write festhalten und mit finish abschließen. Umsetzen erst nach einem Moduswechsel durch den Menschen.')
+            return (f'Refused in plan mode: {tool.name} ({what}). In plan mode read and plan only; record the plan with '
+                    'notes_write and finish with finish. Implement only after the human switches the mode.')
         allowed = all(v == 'allow' for v, _ in verdicts) or (kind == 'tool' and getattr(tool, 'readonly', False)
                                                              and not any(v for v, _ in verdicts))
         if publishing:
             asked = verdict == 'ask'
             if not asked and (allowed or perms.mode == 'all' or {'github', 'all'} & set(self.shell.grants)):
                 return None
-            reason = (f'Regel {rule!r} verlangt eine Rückfrage' if asked else
-                      'Veröffentlichen auf GitHub im Namen des Menschen (PR/Kommentar)')
+            reason = (f'rule {rule!r} requires asking' if asked else
+                      'publishing on GitHub in the human\'s name (PR/comment)')
             return self._ask_tool(tool, args, 'tool', subjects, reason)
         asked = next((rule for v, rule in verdicts if v == 'ask'), '')
         if not asked and (allowed or perms.mode != 'ask'):
             return None
-        reason = f'Regel {asked!r} verlangt eine Rückfrage' if asked else f'Modus „Fragen“: {what}'
+        reason = f'rule {asked!r} requires asking' if asked else f'mode "Ask": {what}'
         return self._ask_tool(tool, args, kind, subjects, reason)
 
     def _ask_tool(self, tool, args: dict, kind: str, subjects: list, reason: str) -> Optional[str]:
         detail = json.dumps(args, ensure_ascii=False)
-        text = f'Werkzeug: {tool.name} {", ".join(subjects)}'
+        text = f'Tool: {tool.name} {", ".join(subjects)}'
         question = reason + '\n' + detail[:600] + (' …' if len(detail) > 600 else '')
         if self.shell.ask_human(text, question, {f'{kind}|{s}' for s in subjects}, [(kind, s) for s in subjects]):
             return None
         if getattr(self.shell.approver, 'denied', False):
-            return (f'Abgelehnt: Der Mensch hat NICHT zugestimmt ({reason}): {tool.name} {", ".join(subjects)}. Nicht '
-                    'wiederholen und nicht auf anderem Weg versuchen; ohne diesen Schritt weiterarbeiten oder in finish unter '
-                    'blockers nennen.')
-        return (f'Abgelehnt ohne menschliche Freigabe ({reason}): {tool.name} {", ".join(subjects)}. Der Mensch kann das '
-                'erlauben (Modus Auto-Bearbeiten oder Regel allow) – in finish unter blockers nennen, nicht umgehen.')
+            return (f'Refused: the human did NOT agree ({reason}): {tool.name} {", ".join(subjects)}. Do not '
+                    'repeat it and do not try another way; continue without this step or name it in finish under '
+                    'blockers.')
+        return (f'Refused without human approval ({reason}): {tool.name} {", ".join(subjects)}. The human can '
+                'permit it (mode Auto-edit or an allow rule) – name it in finish under blockers, do not work around it.')
 
     def _mode_note(self) -> None:
         """The human switched the mode (TUI): the model hears it before its next step."""
@@ -681,12 +685,12 @@ class Agent:
         if len(text) <= room:
             return text, None
         if name == 'read_output':
-            return ('[Turn-Budget dieses Schritts erschöpft – read_output im nächsten Schritt erneut '
-                    'aufrufen (gleiche Argumente).]'), None
+            return ('[step turn budget exhausted – call read_output again in the next step '
+                    '(same arguments).]'), None
         ident = self.store.put(text, label)
         self.facts.stored += 1
         if room < 1500:
-            return self.store.reference(ident, text, 'gespeichert (Turn-Budget erschöpft)'), ident
+            return self.store.reference(ident, text, 'stored (turn budget exhausted)'), ident
         return self.store.preview(ident, text, room // 3, room // 2), ident
 
     # ---- context budget -------------------------------------------------------------------
@@ -701,7 +705,7 @@ class Agent:
             self.meter.shrink(removed)
             after = self.meter.tokens(self.messages)
             self._event('offload', count=count, before=tokens, after=after)
-            self._say(f'    Auslagerung: {count} alte Werkzeugausgaben, ~{tokens} -> ~{after} Tok')
+            self._say(f'    offload: {count} old tool outputs, ~{tokens} -> ~{after} tok')
             tokens = after
             if tokens < self.cfg.low_water_tokens:
                 return
@@ -710,7 +714,7 @@ class Agent:
             # Nothing new since the last compaction, or it could not get below the low-water mark
             # (notepad + newest group too large): compacting again right away would loop.
             self._event('compaction_skipped', tokens=tokens)
-            self._say('    Hinweis: Kontext direkt nach Kompaktierung noch über der Schwelle (Notizblock/Tail groß)')
+            self._say('    Note: context still above the threshold right after compaction (notepad/tail large)')
             return
         self._compact(tokens)
 
@@ -724,8 +728,8 @@ class Agent:
         self._event('notes_turn', text=text)
         if self._room(self.meter.tokens(self.messages) + len(prompt.NOTES_TURN + text) // 3) < min(
                 self.cfg.reply_tokens, MIN_REPLY_TOKENS):
-            self._event('notes_turn_done', ok=False, saved=False, seconds=0, reason='kein Platz')
-            return '\nHinweis: Kein Platz für den Notes-Turn; Notizblock auf letztem Stand.'
+            self._event('notes_turn_done', ok=False, saved=False, seconds=0, reason='no room')
+            return '\nNote: no room for the notes turn; notepad unchanged.'
         self.messages.append({'role': 'user', 'content': prompt.NOTES_TURN + text, '_notes_turn': True})
         started = time.time()
         replayed = self.cfg.replay_reasoning and any(m.get('reasoning_content') for m in self.messages)
@@ -739,11 +743,11 @@ class Agent:
                 if reply.finish_reason == 'length' and self.last_budget < self.cfg.reply_tokens and replayed:
                     # cut because the window had no more room (not the configured budget): once without the
                     # stored reasoning, whose room the reply then gets
-                    self._event('notes_turn_retry', error=f'abgeschnitten bei {self.last_budget} Tokens (Platz)')
+                    self._event('notes_turn_retry', error=f'cut at {self.last_budget} tokens (room)')
                     reply = self._call(strip_reasoning=True, tool_choice='notes_write')
         except ModelError as err:
             self._event('notes_turn_done', ok=False, saved=False, seconds=round(time.time() - started, 1))
-            return f'\nHinweis: Notes-Turn fehlgeschlagen ({str(err)[:200]}); Notizblock auf letztem Stand.'
+            return f'\nNote: notes turn failed ({str(err)[:200]}); notepad unchanged.'
         refused = getattr(self.model, 'tool_choice_refused', '')
         if refused and not self.tool_choice_noted:
             self.tool_choice_noted = True  # once: the endpoint has no named tool_choice, the notes turn asks with 'auto'
@@ -763,16 +767,16 @@ class Agent:
                     cached_tokens=reply.cached_tokens,
                     notes_chars=sum(len(c.arguments or '') for c in reply.tool_calls if c.name == 'notes_write'))
         if cut:
-            return '\nHinweis: Notes-Turn am Antwortlimit abgeschnitten, nicht ausgeführt; Notizblock auf letztem Stand.'
+            return '\nNote: notes turn cut at the reply limit, not run; notepad unchanged.'
         if not any(c.name == 'notes_write' for c in reply.tool_calls):
-            return '\nHinweis: Im Notes-Turn wurde notes_write nicht aufgerufen; Notizblock auf letztem Stand.'
+            return '\nNote: the notes turn did not call notes_write; notepad unchanged.'
         if not saved:
-            return '\nHinweis: notes_write im Notes-Turn nicht gespeichert (leer oder fehlerhaft); Notizblock auf letztem Stand.'
+            return '\nNote: notes_write in the notes turn not saved (empty or invalid); notepad unchanged.'
         return ''
 
     def _test_lines(self, snapshot: dict, code: str = '') -> list[str]:
         """The test state as the final check counts it (K5): the task's last FULL run; selective runs after
-        it (``run_tests select=…``) are listed apart as Teilauswahl and never stand for the whole state."""
+        it (``run_tests select=…``) are listed apart as a partial selection and never stand for the whole state."""
         from .facts import STATUS_TEXT, counts_text
 
         def line(t) -> str:
@@ -780,32 +784,32 @@ class Agent:
             state = t.state if hasattr(t, 'state') else ('gruen' if t.exit_code == 0 else 'rot')
             return (f'{STATUS_TEXT.get(state, state)} (exit {t.exit_code}) – {code}{t.command}{code}'
                     + (f' – {t.summary}' if t.summary and code else f' – {counted}' if counted else '')
-                    + (' (über die Shell)' if getattr(t, 'source', '') == 'shell' else '')
-                    + (' (zusammengesetzter Befehl, Umfang unbekannt)' if getattr(t, 'scope_unknown', False) else '')
-                    + ('' if t.snapshot == snapshot else (' – **Stand danach geändert**' if code else
-                                                          '; seitdem Dateien geändert')))
+                    + (' (via the shell)' if getattr(t, 'source', '') == 'shell' else '')
+                    + (' (compound command, scope unknown)' if getattr(t, 'scope_unknown', False) else '')
+                    + ('' if t.snapshot == snapshot else (' – **state changed since**' if code else
+                                                          '; files changed since')))
         tests = self.facts.task_tests()
         full = [i for i, t in enumerate(tests) if not getattr(t, 'partial', False)]
-        lines = [line(tests[full[-1]])] if full else (['kein ganzer Testlauf (nur Teilauswahl)'] if tests else [])
-        lines += [f'{"- " if code else ""}Teilauswahl: {line(t)}' for t in tests[(full[-1] + 1 if full else 0):]]
+        lines = [line(tests[full[-1]])] if full else (['no full test run (only a partial selection)'] if tests else [])
+        lines += [f'{"- " if code else ""}partial selection: {line(t)}' for t in tests[(full[-1] + 1 if full else 0):]]
         return lines
 
     def _probe_lines(self, snapshot: dict) -> list[str]:
         """The verification entries beside the tests (P1), e.g. browser layout checks, newest last."""
-        return [f'Browser {p.scope}: {p.target} – {p.result}' + ('' if p.snapshot == snapshot else '; seitdem Dateien geändert')
+        return [f'Browser {p.scope}: {p.target} – {p.result}' + ('' if p.snapshot == snapshot else '; files changed since')
                 for p in self.facts.probes]
 
     def _last_test_text(self) -> str:
         snapshot = take_snapshot(self.ws)
-        text = '; '.join(self._test_lines(snapshot)) or 'noch keiner'
+        text = '; '.join(self._test_lines(snapshot)) or 'none yet'
         probes = self._probe_lines(snapshot)
         if probes:
-            text += f' · letzter weiterer Nachweis: {probes[-1]}'
+            text += f' · last further check: {probes[-1]}'
         # H1: the test inventory next to the last run
         from .facts import added_tests, added_text
         start = self.facts.tests_at_start
-        text += (f' · Testbestand beim Start: {start} Tests' if start is not None else '') + \
-            f' · in diesem Auftrag {added_text(added_tests(self.ws, changed_files(self.ws)))}'
+        text += (f' · test inventory at start: {start} tests' if start is not None else '') + \
+            f' · in this task {added_text(added_tests(self.ws, changed_files(self.ws)))}'
         return text
 
     def count_tests_at_start(self) -> str:
@@ -820,25 +824,25 @@ class Agent:
         if re.search(r'[;&|]', base):  # kch's own command: only a plain test command gets --collect-only
             return ''
         command = f'{base} --collect-only -q'
-        # Bound to the permissions, never a question to the human: no deny/ask rule, not in plan mode or "Fragen".
+        # Bound to the permissions, never a question to the human: no deny/ask rule, not in plan mode or "Ask".
         if self.permissions.mode in ('plan', 'ask'):
-            return f'Testbestand nicht gezählt (Modus {self.permissions.label})'
+            return f'test inventory not counted (mode {self.permissions.label})'
         if not self.shell.allowed_without_question(command):
-            return 'Testbestand nicht gezählt (Berechtigungsregel)'
+            return 'test inventory not counted (permission rule)'
         try:
             result = self.shell.run(command, COLLECT_TIMEOUT_S)
         except (KeyboardInterrupt, OSError):  # Ctrl-C ends only this count, never the task
-            return 'Testbestand beim Start: nicht gezählt (abgebrochen)'
+            return 'test inventory at start: not counted (aborted)'
         if result.timed_out:
             self.facts.tests_count_tried = True
-            return 'Testbestand beim Start: nicht gezählt (Zeitgrenze)'
+            return 'test inventory at start: not counted (time limit)'
         count = None if result.interrupted else parse_collected(result.output)
         if count is None:
             self.facts.tests_count_tried = not result.interrupted  # not again on every resume
-            return 'Testbestand beim Start: nicht lesbar (pytest --collect-only)'
+            return 'test inventory at start: not readable (pytest --collect-only)'
         self.facts.tests_at_start = count
-        errors = ' – Sammelfehler, siehe run_tests' if result.exit_code not in (0, 5) else ''
-        return f'Testbestand beim Start: {count} Tests (pytest --collect-only){errors}'
+        errors = ' – collection errors, see run_tests' if result.exit_code not in (0, 5) else ''
+        return f'test inventory at start: {count} tests (pytest --collect-only){errors}'
 
     def _changes_since(self, base: dict, commit: str, now: Optional[dict] = None) -> list[str]:
         """Files whose content differs from the snapshot ``base`` (taken at ``commit``), commits in
@@ -874,7 +878,7 @@ class Agent:
         task = self._changes_since(self.baseline, '', now)  # the task's own commits are in its snapshot
         session_line = (prompt.FACTS_SESSION.format(session=path_list(self.session_changes(now)))
                         if len(self.tasks) > 1 else '')
-        return prompt.FACTS.format(task=f'Nr. {max(len(self.tasks), 1)}: {self._task_title()}',
+        return prompt.FACTS.format(task=f'No. {max(len(self.tasks), 1)}: {self._task_title()}',
                                    changed=path_list(task), session_line=session_line, tests=self._last_test_text())
 
     def boundary_structure(self) -> str:
@@ -889,7 +893,7 @@ class Agent:
         stat = git(self.ws, 'diff', '--stat=100', f'--stat-count={BOUNDARY_STAT_FILES}', '--no-color', base, '--',
                    *ENV_PATHSPEC).stdout.rstrip()
         tracked = {p for p in git(self.ws, 'diff', '--name-only', '-z', base, '--', *ENV_PATHSPEC).stdout.split('\0') if p}
-        more = ([f' … {len(tracked) - BOUNDARY_STAT_FILES} weitere geänderte Datei(en): git_diff zeigt sie']
+        more = ([f' … {len(tracked) - BOUNDARY_STAT_FILES} more changed file(s): git_diff shows them']
                 if len(tracked) > BOUNDARY_STAT_FILES else [])
         texts: dict[str, str] = {}
         for rel in changed:
@@ -897,27 +901,27 @@ class Agent:
                 texts[rel] = (self.ws.repo / rel).read_text(encoding='utf-8')
             except (OSError, UnicodeDecodeError):
                 texts[rel] = ''
-        new = [f' neu: {rel} ({texts[rel].count(chr(10))} Zeilen)' for rel in changed if rel not in tracked]
+        new = [f' new: {rel} ({texts[rel].count(chr(10))} lines)' for rel in changed if rel not in tracked]
         if len(new) > BOUNDARY_STAT_FILES:
-            more.append(f' … {len(new) - BOUNDARY_STAT_FILES} weitere neue Datei(en): git_status zeigt sie')
+            more.append(f' … {len(new) - BOUNDARY_STAT_FILES} more new file(s): git_status shows them')
             new = new[:BOUNDARY_STAT_FILES]
-        stat = '\n'.join([stat] * bool(stat) + new) or '(keine)'
+        stat = '\n'.join([stat] * bool(stat) + new) or '(none)'
         if len(stat) > BOUNDARY_FACTS_CHARS // 2:  # very long paths: the limit of the boundary holds anyway
-            stat = stat[:BOUNDARY_FACTS_CHARS // 2].rsplit('\n', 1)[0] + '\n … gekürzt: git_status/git_diff zeigen alles'
+            stat = stat[:BOUNDARY_FACTS_CHARS // 2].rsplit('\n', 1)[0] + '\n … shortened: git_status/git_diff show everything'
         stat = '\n'.join([stat, *more])
         blocks, room = [], BOUNDARY_FACTS_CHARS - len(stat)
         for i, rel in enumerate(changed):
             entries, _method = outline_entries(texts[rel], Path(rel).suffix.lower())
             lines = texts[rel].count('\n')
-            block = f'## {rel} ({lines} Zeilen)' + ('\n' + '\n'.join(entries) if entries else '')
+            block = f'## {rel} ({lines} lines)' + ('\n' + '\n'.join(entries) if entries else '')
             if len(block) > room:
                 top = [e for e in entries or [] if not e[12:].startswith(' ')]  # top level only
-                block = f'## {rel} ({lines} Zeilen)' + ('\n' + '\n'.join(top) if top else '')
+                block = f'## {rel} ({lines} lines)' + ('\n' + '\n'.join(top) if top else '')
                 if len(block) > room:
                     rest = len(changed) - i
-                    blocks.append(f'… {rest} weitere Datei(en) ohne Gliederung: outline(path=…) zeigt sie')
+                    blocks.append(f'… {rest} more file(s) without outline: outline(path=…) shows them')
                     break
-                block += f'\n  … weitere Symbole: outline(path={rel!r})'
+                block += f'\n  … more symbols: outline(path={rel!r})'
             blocks.append(block)
             room -= len(block)
         return prompt.STRUCTURE.format(stat=stat, outlines='\n'.join(blocks))
@@ -936,7 +940,7 @@ class Agent:
         def boundary() -> dict:
             self._store_dropped(tail)  # what leaves the context is in the store, before the boundary names it
             ids = self.store.ids()
-            outputs = f'{ids[0]}–{ids[-1]}' if len(ids) > 1 else (ids[0] if ids else 'keine')
+            outputs = f'{ids[0]}–{ids[-1]}' if len(ids) > 1 else (ids[0] if ids else 'none')
             rows = self.store.index(OUTPUT_INDEX_ROWS)
             index = (prompt.OUTPUT_INDEX.format(count=len(rows), rows='\n'.join(rows)) if rows else '')
             return {'role': 'user', '_boundary': True, 'content': prompt.BOUNDARY.format(
@@ -962,11 +966,11 @@ class Agent:
         self.compaction_estimate = after
         self._event('compaction', number=self.facts.compactions, before=tokens, after=after, tail=len(tail),
                     ratio=round(self.meter.ratio, 3))
-        self._say(f'    Kompaktierung #{self.facts.compactions}: ~{tokens} -> ~{after} Tok, Tail {len(tail)} Nachrichten')
+        self._say(f'    compaction #{self.facts.compactions}: ~{tokens} -> ~{after} tok, tail {len(tail)} messages')
 
     def _store_dropped(self, tail: list[dict]) -> None:
         """Every tool result that leaves the context at a boundary is in the store, so the boundary's
-        "Werkzeugausgaben liegen gespeichert (T…)" names what read_output really holds (P3)."""
+        "tool outputs are stored (T…)" names what read_output really holds (P3)."""
         kept = {id(m) for m in tail}
         from .context import OFFLOAD_MARK
         for msg in self.messages[HEADER_MESSAGES:]:
@@ -974,7 +978,7 @@ class Agent:
             if (id(msg) in kept or msg.get('role') != 'tool' or msg.get('_stored') or not isinstance(content, str)
                     or content.startswith(OFFLOAD_MARK) or msg.get('_notes_turn')):
                 continue
-            msg['_stored'] = self.store.put(content, msg.get('_label', 'Werkzeugausgabe'))
+            msg['_stored'] = self.store.put(content, msg.get('_label', 'tool output'))
             self.facts.stored += 1
 
     # ---- main loop ------------------------------------------------------------------------
@@ -996,15 +1000,15 @@ class Agent:
 
     def _no_room(self) -> ModelError:
         tokens = self.meter.tokens(self.messages)
-        return ModelError(f'Kein Platz für eine Antwort: Prompt ~{tokens} Tokens bei {self.cfg.context_window} Kontext '
-                          '– auch nach Auslagern und Kompaktieren zu groß (Systemprompt, Vorgaben, Notizblock oder der '
-                          'jüngste Schritt). Größeres context_window, kürzere Vorgaben (instructions_max_chars) oder '
-                          'einen kleineren Notizblock wählen; Sitzung gespeichert (kch resume).')
+        return ModelError(f'No room for a reply: prompt ~{tokens} tokens in a {self.cfg.context_window} context '
+                          '– too large even after offloading and compaction (system prompt, instructions, notepad or the '
+                          'newest step). Choose a larger context_window, shorter instructions (instructions_max_chars) or '
+                          'a smaller notepad; session saved (kch resume).')
 
     def _call_recovering(self) -> Reply:
         """One model step. Too little room for a reply is made before the request; a request refused for its length
         (served window smaller than configured, or an estimate that was too low) makes room once and is sent again –
-        never the same request unchanged. The Denkstufe stays as the human chose it."""
+        never the same request unchanged. The reasoning effort stays as the human chose it."""
         floor = min(self.cfg.reply_tokens, MIN_REPLY_TOKENS)
         if self._room(self.meter.tokens(self.messages)) < floor:
             self._make_room()
@@ -1016,8 +1020,8 @@ class Agent:
             self._event('context_length_error', error=str(err)[:300])
             served = err.window
             if served and served < self.cfg.context_window:
-                self.use_window(served, f'Server bedient nur {served} Tokens Kontext (konfiguriert: '
-                                f'{self.cfg.context_window}); Lauf mit {served} fortgesetzt – context_window anpassen.')
+                self.use_window(served, f'server serves only {served} tokens of context (configured: '
+                                f'{self.cfg.context_window}); run continued with {served} – adjust context_window.')
                 tokens = self.meter.tokens(self.messages)
                 if tokens < self.cfg.trigger_tokens and self._room(tokens) >= floor:
                     return self._call()  # a smaller max_tokens is enough; the history (prefix cache) stays
@@ -1033,7 +1037,7 @@ class Agent:
     def use_window(self, served: int, note: str) -> None:
         """The server serves a smaller window than configured: every budget derives from the real one."""
         self.window_note = note
-        self._say('WARNUNG: ' + note)
+        self._say('WARNING: ' + note)
         self.cfg = replace(self.cfg, context_window=served)
         self.ctx.cfg = self.cfg
         if hasattr(self.model, 'cfg'):
@@ -1106,7 +1110,7 @@ class Agent:
                     if self.headless:  # nobody reads it: no success after replies that stayed unusable
                         self._event('unusable_replies', broken=broken, count=nudges + 1)
                         raise ReplyLoopError(prompt.UNUSABLE_STOP.format(count=nudges + 1))
-                    return {'summary': content or '(keine Antwort des Modells)', '_plain': True}
+                    return {'summary': content or '(no reply from the model)', '_plain': True}
                 if self.headless:
                     # kch run: an answer without finish gets the same decision as finish (one correction per task)
                     args = {'summary': content, '_plain': True}
@@ -1163,8 +1167,8 @@ class Agent:
                                   task=self.tasks[-1] if self.tasks else '', start_text=self._start_text)
         except Exception as err:  # noqa: BLE001 – reported, the run goes on
             self._event('check_error', error=repr(err)[:500])
-            return [Finding('K0', f'Endkontrolle nicht ausführbar ({type(err).__name__}: {str(err)[:200]}) – '
-                                  'Prüfzustand unbekannt.')]
+            return [Finding('K0', f'final check could not run ({type(err).__name__}: {str(err)[:200]}) – '
+                                  'check state unknown.')]
         if finish is not None and finish.get('_plain') and self.headless:
             found = plain_finding(self.ws, self.facts, self.baseline)
             if found is not None:
@@ -1186,7 +1190,7 @@ class Agent:
                 self.correction_step = self.facts.step
                 self.ctx.finish_request = None
                 self._event('correction_turn', findings=lines)
-                self._say('    Endkontrolle: ' + '; '.join(f.code for f in findings) + ' -> Antwort auf finish')
+                self._say('    final check: ' + '; '.join(f.code for f in findings) + ' -> answer to finish')
                 return prompt.FINISH_FINDINGS.format(findings='\n'.join(f'- {line}' for line in lines))
         self.findings_after = findings
         self.ctx.finish_request = merged
@@ -1204,7 +1208,7 @@ class Agent:
         """A few facts the model would otherwise spend its first steps on (branch, start state,
         test command, top-level layout). Part of the task message, so the system prompt stays
         byte-identical across runs and the whole prefix stays stable within the run."""
-        head = git(self.ws, 'log', '-1', '--format=%h %s').stdout.strip() or '(noch kein Commit)'
+        head = git(self.ws, 'log', '-1', '--format=%h %s').stdout.strip() or '(no commit yet)'
         branch = git(self.ws, 'rev-parse', '--abbrev-ref', 'HEAD').stdout.strip() or '?'
         files = [p for p in git(self.ws, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *ENV_PATHSPEC
                                 ).stdout.split('\0') if p]
@@ -1213,22 +1217,22 @@ class Agent:
             first, sep, _ = path.partition('/')
             key = first + '/' if sep else first
             top[key] = top.get(key, 0) + 1
-        entries = [f'{k} ({n} Dateien)' if k.endswith('/') else k for k, n in sorted(top.items())]
-        shown = ', '.join(entries[:60]) + (f', … {len(entries) - 60} weitere' if len(entries) > 60 else '')
+        entries = [f'{k} ({n} files)' if k.endswith('/') else k for k, n in sorted(top.items())]
+        shown = ', '.join(entries[:60]) + (f', … {len(entries) - 60} more' if len(entries) > 60 else '')
         changes = self.initial_changes
-        test = self.cfg.test_command or detect_test_command(self.ws.repo) or 'keiner erkannt (run_tests command=...)'
+        test = self.cfg.test_command or detect_test_command(self.ws.repo) or 'none detected (run_tests command=...)'
         if not self.cfg.test_command and ' -m pytest' in test:
             test += f' ({project_python(self.ws.repo)[1]})'
             problem = missing_test_setup(self.ws.repo)
             if problem:
-                test += f' – ACHTUNG: {problem}'
+                test += f' – ATTENTION: {problem}'
         counted = self.count_tests_at_start()
-        lines = ['Ordner ohne Git (Diff/Rücknahme über kchs Schattenkopie)' if self.ws.shadow else
-                 f'Branch {branch}, letzter Commit {head}',
-                 'Vor dem Start geändert (nicht von dir): ' + (', '.join(changes[:20]) + (' …' if len(changes) > 20 else '')
-                                                              if changes else 'nichts'),
-                 f'Testbefehl für run_tests: {test}', *([counted] if counted else []),
-                 f'Oberste Ebene ({len(files)} Dateien): {shown or "leer"}']
+        lines = ['folder without Git (diff/undo via kch\'s shadow copy)' if self.ws.shadow else
+                 f'branch {branch}, last commit {head}',
+                 'changed before the start (not by you): ' + (', '.join(changes[:20]) + (' …' if len(changes) > 20 else '')
+                                                             if changes else 'nothing'),
+                 f'test command for run_tests: {test}', *([counted] if counted else []),
+                 f'top level ({len(files)} files): {shown or "empty"}']
         return '\n'.join(lines)
 
     def start_messages(self, task: str) -> None:
@@ -1243,10 +1247,10 @@ class Agent:
                     mcp=[{'server': t.server, 'tool': t.wire} for t in self.mcp.tools], mcp_notes=self.mcp.notes)
         self._announce_mcp()
         if not self.shell.use_bwrap:
-            self._say('WARNUNG: Shell läuft ohne Sandbox (bwrap fehlt/nicht nutzbar oder sandbox=none); '
-                      'nur die Befehlsprüfung schützt.')
+            self._say('WARNING: shell runs without the sandbox (bwrap missing/unusable or sandbox=none); '
+                      'only the command check protects.')
         if self.instruction_files:
-            self._say('Vorgaben: ' + ', '.join(self.instruction_files))
+            self._say('instructions: ' + ', '.join(self.instruction_files))
 
     def ask(self, task: str, grant_text: Optional[str] = None) -> RunResult:
         """The first task or a follow-up in the same session: work, final check (one correction
@@ -1259,7 +1263,7 @@ class Agent:
             # A new task: only what it changes counts (earlier tasks' uncommitted work is no change of
             # this one). After an interrupted task the follow-up continues it: its baseline stays.
             if self.ws.shadow:  # without Git: the folder as it is now is the task's base commit
-                self.checkpoints.work_base(f'kch: vor Auftrag {len(self.tasks) + 1}')
+                self.checkpoints.work_base(f'kch: before task {len(self.tasks) + 1}')
             self.ws.base_commit = self._head()
             self.baseline = take_snapshot(self.ws)
             self.facts.snapshot = dict(self.baseline)
@@ -1270,7 +1274,7 @@ class Agent:
                 self.session_baseline = dict(self.baseline)
                 self.session_commit = self.ws.base_commit
         self.ctx.baseline = self.baseline
-        self._checkpoint(f'vor Auftrag {len(self.tasks) + 1}: {task.strip()[:60]}')
+        self._checkpoint(f'before task {len(self.tasks) + 1}: {task.strip()[:60]}')
         self.permissions.changed = False  # the task message names the mode itself
         from .mentions import attachment_text, find_mentions
         attached = find_mentions(task, self.ws.repo)  # @datei in the human's text (grants come from the text only)
@@ -1285,7 +1289,7 @@ class Agent:
         if attached:
             self._event('attachments', files=[a.shown for a in attached])
             if self.cfg.vision:
-                self.ctx.images += [(str(a.path), f'Anhang {a.shown}') for a in attached if a.image]
+                self.ctx.images += [(str(a.path), f'attachment {a.shown}') for a in attached if a.image]
                 self._attach_images()
         self.tasks.append(task)
         self.refused_from = len(self.facts.refused)  # the report names this task's refusals
@@ -1301,21 +1305,21 @@ class Agent:
         except ReplyLoopError as err:
             finish, status_note = None, str(err)
         except ModelError as err:
-            finish, status_note = None, f'Modellfehler: {err}'
+            finish, status_note = None, f'model error: {err}'
         except KeyboardInterrupt:
-            finish, status_note = None, 'Vom Menschen abgebrochen (Strg-C).'
+            finish, status_note = None, 'aborted by the human (Ctrl-C).'
             self.repair_dangling()
             self._event('interrupted')
         except Exception as err:  # a bug must not lose the run: report written, session resumable
             import traceback
-            finish, status_note = None, f'Interner Fehler: {type(err).__name__}: {str(err)[:300]}'
+            finish, status_note = None, f'internal error: {type(err).__name__}: {str(err)[:300]}'
             self.repair_dangling()
             self._event('internal_error', error=traceback.format_exc()[-2000:])
         if finish is None and not status_note:
-            status_note = (f'Korrekturbudget von {self.cfg.correction_steps} Schritten (correction_steps) ohne finish '
-                           'aufgebraucht.' if self.correction_exhausted else
-                           f'Schrittbudget von {self.cfg.max_steps} Modellschritten (max_steps) erreicht.')
-            status_note += ' Fortsetzen: kch resume ' + self.run_dir.name
+            status_note = (f'correction budget of {self.cfg.correction_steps} steps (correction_steps) used up without finish.'
+                           if self.correction_exhausted else
+                           f'step budget of {self.cfg.max_steps} model steps (max_steps) reached.')
+            status_note += ' Continue: kch resume ' + self.run_dir.name
         first = self.first_finish
         if finish is None:
             finish = dict(first) if first is not None else None
@@ -1365,7 +1369,7 @@ class Agent:
             stopped.extend(self.ctx.procs.stop_all())
             if stopped:
                 self._event('procs_stopped', procs=stopped)
-                self._say('Hintergrundprozesse beendet: ' + ', '.join(stopped))
+                self._say('background processes stopped: ' + ', '.join(stopped))
 
         def guard() -> None:
             found = git_guard(self.ws.repo).check()  # nothing planted for the human's next git command
@@ -1377,11 +1381,11 @@ class Agent:
                 self.ctx.browser.close()
                 self._event('browser_closed')
         try:
-            for name, action in (('Hintergrundprozesse', procs), ('Git-Schutz', guard), ('Browser', browser),
-                                 ('MCP', self.mcp.close), ('Netz', self.shell.close), ('Sitzung', self.save_session)):
+            for name, action in (('background processes', procs), ('Git protection', guard), ('browser', browser),
+                                 ('MCP', self.mcp.close), ('network', self.shell.close), ('session', self.save_session)):
                 step(name, action)
             if problems:
-                self._say('Aufräumen unvollständig: ' + '; '.join(problems))
+                self._say('cleanup incomplete: ' + '; '.join(problems))
                 step('Trace', lambda: self._event('close_problems', problems=problems))
         finally:
             self.closed = True
@@ -1397,11 +1401,11 @@ class Agent:
         return level + effort_note(self.cfg, level)
 
     def set_effort(self, level: str) -> None:
-        """The human's choice of the Denkstufe (TUI /effort, chat /effort): from the next task on."""
+        """The human's choice of the reasoning effort (TUI /effort, chat /effort): from the next task on."""
         from .config import effort_levels
         level = str(level).strip().lower()
         if level not in effort_levels(self.cfg):
-            raise ValueError(f'Denkstufe {level!r} unbekannt; erlaubt: {", ".join(effort_levels(self.cfg))}')
+            raise ValueError(f'effort {level!r} unknown; allowed: {", ".join(effort_levels(self.cfg))}')
         self.next_effort = level
 
     def cost(self) -> Optional[str]:
@@ -1419,14 +1423,14 @@ class Agent:
         for grant in detect_grants(task):
             if grant in self.shell.grants:
                 continue
-            label = GRANTS.get(grant, f'Schreiben/Löschen in {grant[len("outside:"):]}' if grant.startswith('outside:') else grant)
-            if self.confirm(f'Erlaubnis erkannt: {grant} ({label}) für diese Sitzung'):
+            label = GRANTS.get(grant, f'write/delete in {grant[len("outside:"):]}' if grant.startswith('outside:') else grant)
+            if self.confirm(f'permission detected: {grant} ({label}) for this session'):
                 self.shell.grant(grant)
                 self._event('grant', grant=grant, source='auftrag')
-                self._say(f'Erlaubnis für diese Sitzung: {grant}')
+                self._say(f'permission for this session: {grant}')
             else:
                 self._event('grant_declined', grant=grant)
-                self._say(f'Erlaubnis {grant} nicht übernommen (nicht bestätigt; ohne Terminal: --allow {grant}).')
+                self._say(f'permission {grant} not taken over (not confirmed; without a terminal: --allow {grant}).')
 
     # ---- undo -----------------------------------------------------------------------------
     def _checkpoint(self, label: str) -> None:
@@ -1436,8 +1440,8 @@ class Agent:
         try:
             entry[0] = self.checkpoints.snapshot(label)
         except (RuntimeError, OSError, subprocess.SubprocessError) as err:
-            self._say(f'Hinweis: Schattenkopie für die Rücknahme fehlgeschlagen ({err}); /undo nimmt nur die vom Journal '
-                      'erfassten Schreibvorgänge dieses Auftrags zurück.')
+            self._say(f'Note: shadow copy for undo failed ({err}); /undo takes back only the journaled '
+                      'writes of this task.')
         self.undo_stack.append(entry)
         self.journal_entry = entry
 
@@ -1451,13 +1455,13 @@ class Agent:
         entry = self.undo_stack[-1]
         label = entry[1]
         try:
-            self.checkpoints.snapshot(f'vor /undo von {label}')  # the current state stays recoverable
+            self.checkpoints.snapshot(f'before /undo of {label}')  # the current state stays recoverable
         except (RuntimeError, OSError, subprocess.SubprocessError):
             pass
         try:
             outcome = undo_entry(self.checkpoints, entry)  # overlaps keep the later version (named in done)
         except (RuntimeError, OSError, subprocess.SubprocessError) as err:
-            return label, [f'FEHLER: Rücknahme nicht möglich ({str(err)[:200]}); nichts geändert, Eintrag bleibt']
+            return label, [f'ERROR: undo not possible ({str(err)[:200]}); nothing changed, entry kept']
         if outcome.ok:
             self.undo_stack.pop()
             if self.journal_entry is entry:
@@ -1480,7 +1484,7 @@ class Agent:
             for call in msg.get('tool_calls') or []:
                 if call['id'] not in answered:
                     self.messages.append({'role': 'tool', 'tool_call_id': call['id'],
-                                          'content': '[abgebrochen durch den Menschen – nicht (vollständig) ausgeführt]'})
+                                          'content': '[aborted by the human – not (fully) run]'})
             break
 
     def save_session(self) -> None:
@@ -1517,7 +1521,7 @@ class Agent:
         agent = cls(cfg, model, data['repo'], approver=approver, log=log, run_dir=run_dir, confirm=confirm,
                     listener=listener)
         for grant in data.get('grants') or []:  # a stored file is no human message: confirm again
-            if grant in agent.shell.grants or agent.confirm(f'Erlaubnis aus der gespeicherten Sitzung: {grant}'):
+            if grant in agent.shell.grants or agent.confirm(f'permission from the stored session: {grant}'):
                 agent.shell.grant(grant)
         agent.messages = loaded_messages(data['messages'])
         agent.tasks = data['tasks']
@@ -1529,7 +1533,7 @@ class Agent:
             agent.pending_note = prompt.NOTEPAD_MIGRATED + agent.pending_note
         agent.ws.base_commit = data.get('base_commit', agent.ws.base_commit)
         if agent.ws.shadow and agent.ws.base_commit and not agent.checkpoints.work_reset(agent.ws.base_commit):
-            agent._say('Hinweis: Basis der Schattenkopie nicht mehr vorhanden; Änderungen zählen ab jetzt.')
+            agent._say('Note: base of the shadow copy no longer present; changes count from now on.')
         agent.last_status = data.get('last_status', '')
         agent.session_baseline = (data['session_baseline'] if 'session_baseline' in data  # {} = clean start
                                   else dict(agent.baseline))
@@ -1586,61 +1590,61 @@ class Agent:
         commits, _ = committed_since(self.ws)
         if commits:
             log = git(self.ws, 'log', '--oneline', '--no-color', commit_range(self.ws)).stdout.strip()
-            stat = (stat + '\n' if stat else '') + f'Commits dieses Auftrags ({commits}):\n{log}'
+            stat = (stat + '\n' if stat else '') + f'Commits of this task ({commits}):\n{log}'
         open_points = [note] if note else []
         refused = list(dict.fromkeys(self.facts.refused[self.refused_from:]))
         open_points += [str(p) for p in finish.get('blockers') or [] if str(p).strip()]
-        open_points += [f'Endkontrolle: {f.line()}' for f in after if f.blocking]
+        open_points += [f'final check: {f.line()}' for f in after if f.blocking]
         hints = [str(p) for p in finish.get('hints') or [] if str(p).strip()]
-        hints += [f'Endkontrolle: {f.line()}' for f in after if not f.blocking]
+        hints += [f'final check: {f.line()}' for f in after if not f.blocking]
         hints += info_points(self.ws, self.facts, self.cfg.test_command, self.browser_ok)
         if self.window_note:
             hints.append(self.window_note)
         lines = [
-            f'# Bericht – {status.replace("_", " ")}', '',
-            f'**Auftrag:** {task.strip()}', '',
-            '## Bericht des Modells',
-            (finish.get('summary') or '(kein Bericht)') + (' *(ohne finish-Aufruf beendet)*' if finish.get('_plain') else ''), '',
-            *(['### Erster Bericht (vor dem Korrekturturn)', finish['_first_summary'], '']
+            f'# Report – {STATUS_LABELS.get(status, status)}', '',
+            f'**Task:** {task.strip()}', '',
+            '## Model report',
+            (finish.get('summary') or '(no report)') + (' *(ended without a finish call)*' if finish.get('_plain') else ''), '',
+            *(['### First report (before the correction turn)', finish['_first_summary'], '']
               if finish.get('_first_summary') else []),
-            '## Geänderte Dateien (Schattenkopie, Ordner ohne Git)' if self.ws.shadow else '## Geänderte Dateien (git)',
-            f'In diesem Auftrag geändert (laut kch): {path_list(own, 50)}',
-            '```', (stat or '(keine Änderungen an versionierten Dateien)')
-            + (('\nneu: ' + ', '.join(untracked)) if untracked else ''), '```', '',
+            '## Changed files (shadow copy, folder without Git)' if self.ws.shadow else '## Changed files (git)',
+            f'Changed in this task (per kch): {path_list(own, 50)}',
+            '```', (stat or '(no changes to versioned files)')
+            + (('\nnew: ' + ', '.join(untracked)) if untracked else ''), '```', '',
             '## Tests',
-            '\n'.join(self._test_lines(self.facts.snapshot, '`')) or 'keine Tests ausgeführt', '',
-            '## Weitere Nachweise (von kch erfasst)',
-            '\n'.join(f'- {line}' for line in self._probe_lines(self.facts.snapshot)) or 'keine', '',
-            '## Endkontrolle',
-            ('Erster Durchlauf: ' + ('; '.join(f.line() for f in before) if before else 'ohne Befund')),
-            (f'Korrekturturn: {corrections}' + (' – danach: ' + ('; '.join(f.line() for f in after) if after
-                                                               else 'ohne Befund') if corrections else '')), '',
-            '## Offene Punkte',
-            '\n'.join(f'- {p}' for p in open_points) if open_points else 'keine', '',
-            '## Hinweise',
-            '\n'.join(f'- {p}' for p in hints) if hints else 'keine', '',
-            '## Abgelehnte Aktionen (von kch)',
-            '\n'.join(f'- {r}' for r in refused if not _by_human(r)) or 'keine', '',
-            '## Vom Menschen abgelehnt',
-            '\n'.join(f'- {r}' for r in refused if _by_human(r)) or 'keine', '',
-            '## Notizblock (vom Modell geführt)',
+            '\n'.join(self._test_lines(self.facts.snapshot, '`')) or 'no tests run', '',
+            '## Further checks (recorded by kch)',
+            '\n'.join(f'- {line}' for line in self._probe_lines(self.facts.snapshot)) or 'none', '',
+            '## Final check',
+            ('First pass: ' + ('; '.join(f.line() for f in before) if before else 'without findings')),
+            (f'Correction turn: {corrections}' + (' – afterwards: ' + ('; '.join(f.line() for f in after) if after
+                                                               else 'without findings') if corrections else '')), '',
+            '## Open points',
+            '\n'.join(f'- {p}' for p in open_points) if open_points else 'none', '',
+            '## Notes',
+            '\n'.join(f'- {p}' for p in hints) if hints else 'none', '',
+            '## Refused actions (by kch)',
+            '\n'.join(f'- {r}' for r in refused if not _by_human(r)) or 'none', '',
+            '## Refused by the human',
+            '\n'.join(f'- {r}' for r in refused if _by_human(r)) or 'none', '',
+            '## Notepad (kept by the model)',
             self.notepad.render(), '',
-            '## Laufdaten',
-            f'Modellschritte {self.facts.step}, Kompaktierungen {self.facts.compactions}, '
-            f'ausgelagerte Ausgaben {self.facts.offloaded}, gespeicherte Ausgaben {self.facts.stored}, '
-            f'Dauer {seconds:.0f}s, Denkstufe {self.effort_label(self.effort)}, Sandbox {"bwrap" if self.shell.use_bwrap else "aus"}, '
-            f'Werkzeuge {json.dumps(self.facts.tool_counts, ensure_ascii=False)}',
-            f'Tokens der Sitzung: {self.facts.prompt_tokens} Prompt / {self.facts.completion_tokens} Antwort'
-            + (f', Kosten {self.cost()}' if self.cost() else ''),
-            f'Laufverzeichnis: {self.run_dir}',
-            f'Erlaubnisse der Sitzung: {", ".join(self.shell.grants) or "keine"}',
-            f'Berechtigungen: {self.permissions.describe()}',
+            '## Run data',
+            f'Model steps {self.facts.step}, compactions {self.facts.compactions}, '
+            f'offloaded outputs {self.facts.offloaded}, stored outputs {self.facts.stored}, '
+            f'duration {seconds:.0f}s, effort {self.effort_label(self.effort)}, sandbox {"bwrap" if self.shell.use_bwrap else "off"}, '
+            f'tools {json.dumps(self.facts.tool_counts, ensure_ascii=False)}',
+            f'session tokens: {self.facts.prompt_tokens} prompt / {self.facts.completion_tokens} reply'
+            + (f', cost {self.cost()}' if self.cost() else ''),
+            f'Run directory: {self.run_dir}',
+            f'Session permissions: {", ".join(self.shell.grants) or "none"}',
+            f'Permissions: {self.permissions.describe()}',
         ]
         if self.undo_stack and (stat or untracked):
-            lines.append(f'Rücknahme der Dateiänderungen dieses Auftrags: kch undo {self.run_dir.name}')
+            lines.append(f'Undo the file changes of this task: kch undo {self.run_dir.name}')
         if not self.shell.use_bwrap:
-            lines.append('Hinweis: Shell lief ohne Sandbox.')
+            lines.append('Note: shell ran without the sandbox.')
         if self.initial_changes:
-            lines.append(f'Hinweis: Arbeitsbaum war beim Start schon geändert: {", ".join(self.initial_changes)}')
-        lines += [f'Hinweis: {note}' for note in self.mcp.notes]
+            lines.append(f'Note: the working tree was already changed at the start: {", ".join(self.initial_changes)}')
+        lines += [f'Note: {note}' for note in self.mcp.notes]
         return '\n'.join(lines) + '\n'

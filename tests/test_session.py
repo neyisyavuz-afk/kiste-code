@@ -50,7 +50,7 @@ def test_chat_followup_undo_diff_notes(repo, cfg):
     assert followups and 'Jetzt noch die Doku prüfen' in followups[0]['content']
     # Two undos: the second instruction changed nothing, the first undo of instruction 1 restores calc.py.
     assert 'return a - b' in (repo / 'calc.py').read_text()
-    assert 'wiederhergestellt calc.py' in text
+    assert 'restored calc.py' in text
     assert agent.closed
     assert (cfg.runs_dir() / agent.run_dir.name / 'report-2.md').is_file()
 
@@ -62,7 +62,7 @@ def test_checkpoints_restore_created_and_changed_files(repo, tmp_path):
     (repo / 'neu').mkdir()
     (repo / 'neu' / 'x.py').write_text('x\n')
     label, done = cp.undo()
-    assert label == 'vorher' and 'entfernt neu/x.py' in done and 'wiederhergestellt calc.py' in done
+    assert label == 'vorher' and 'removed neu/x.py' in done and 'restored calc.py' in done
     assert 'def add' in (repo / 'calc.py').read_text() and not (repo / 'neu').exists()
     import subprocess
     assert subprocess.run(['git', 'stash', 'list'], cwd=repo, capture_output=True, text=True).stdout == ''
@@ -154,7 +154,7 @@ def test_approval_modes_allow_and_deny_lists(repo):
     assert 'deny_commands' in yes.check('git push origin main')
     ask = Shell(ws, 'none', approver=approver_for('deny'), allow=[r'^git commit -m'])
     assert ask.check('git commit -m "x"') is None
-    assert 'Freigabe' in ask.check('git reset --hard')
+    assert 'human approval' in ask.check('git reset --hard')
     with pytest.raises(ValueError):
         load_config(overrides={'approval': 'immer'})
 
@@ -260,8 +260,8 @@ def test_repo_config_only_restricts(repo, tmp_path, monkeypatch):
 def test_allow_list_does_not_free_chained_commands(repo):
     shell = Shell(Workspace(repo), 'none', approver=approver_for('deny'), allow=[r'^git commit'])
     assert shell.check('git commit -m x') is None
-    assert 'Freigabe' in shell.check('git commit -m x; git push origin main')
-    assert 'Freigabe' in shell.check('git commit -m x && rm -rf src')
+    assert 'human approval' in shell.check('git commit -m x; git push origin main')
+    assert 'human approval' in shell.check('git commit -m x && rm -rf src')
 
 
 def test_ctrl_c_ends_instruction_cleanly_and_session_stays_valid(repo, cfg):
@@ -276,7 +276,7 @@ def test_ctrl_c_ends_instruction_cleanly_and_session_stays_valid(repo, cfg):
         raise KeyboardInterrupt
     agent.shell.run = interrupted
     result = agent.ask('x')
-    assert result.status == 'abgebrochen' and 'Strg-C' in result.report
+    assert result.status == 'abgebrochen' and 'Ctrl-C' in result.report
     calls = [c['id'] for m in agent.messages if m['role'] == 'assistant' for c in m.get('tool_calls') or []]
     answered = [m['tool_call_id'] for m in agent.messages if m['role'] == 'tool']
     assert sorted(calls) == sorted(answered)  # every tool call has an answer

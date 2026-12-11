@@ -54,8 +54,8 @@ def diff_counts(text: str) -> tuple[int, int]:
 def result_note(name: str, text: str) -> str:
     """A short verdict after the tool name: diff size, test state, error."""
     first = text.lstrip().split('\n', 1)[0]
-    if first.startswith(('Fehler', 'Abgelehnt')):
-        return 'Fehler' if first.startswith('Fehler') else 'abgelehnt'
+    if first.startswith(('Fehler', 'Error', 'Abgelehnt', 'Refused')):
+        return 'Fehler' if first.startswith(('Fehler', 'Error')) else 'abgelehnt'
     if name in ('run_tests',) or first.startswith('exit '):
         ok = re.match(r'exit (\d+)', first)
         tail = next((ln.strip() for ln in reversed(text.splitlines()) if ln.strip()), '')
@@ -242,11 +242,11 @@ def _compact_report(report: str) -> list:
     hints – the final check details and the notepad stay in /report."""
     sec = report_sections(report)
     out: list = []
-    summary = sec.get('Bericht des Modells', '')
+    summary = sec.get('Model report', '') or sec.get('Bericht des Modells', '')
     if summary:
         out += markdown(summary, indent='  ', base='class:report')
-    files = next((v for k, v in sec.items() if k.startswith('Geänderte Dateien')), '').strip('`\n ')
-    if files and not files.startswith('(keine'):
+    files = next((v for k, v in sec.items() if k.startswith(('Changed files', 'Geänderte Dateien'))), '').strip('`\n ')
+    if files and not files.startswith(('(no changes', '(keine')):
         lines = [ln for ln in files.splitlines() if ln.strip() and not ln.startswith('```')]
         out.append(('class:tool-note', '  Dateien\n'))
         out += [(diff_style(ln) or 'class:report', f'    {ln.strip()}\n') for ln in lines[:12]]
@@ -259,9 +259,10 @@ def _compact_report(report: str) -> list:
         out += [('class:tool-note', '  Tests  '), ('class:tool-ok' if first.startswith('grün') else
                                                    'class:tool-bad' if first.startswith('rot') else 'class:report',
                                                    first[:150] + '\n')]
-    for title, style in (('Offene Punkte', 'class:report-open'), ('Hinweise', 'class:info')):
+    for titles, style in ((('Open points', 'Offene Punkte'), 'class:report-open'), (('Notes', 'Hinweise'), 'class:info')):
+        title = next((t for t in titles if t in sec), '')
         body = sec.get(title, '')
-        if body and body != 'keine':
+        if body and body not in ('none', 'keine'):
             out.append((style, f'  {title}\n'))
             out += markdown(body, indent='    ', base='class:report')
     out.append(('class:tool-more', '  /report zeigt den ganzen Bericht (Endkontrolle, Notizblock, Laufdaten)\n'))

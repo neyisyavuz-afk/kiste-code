@@ -41,7 +41,7 @@ def find_browser(cfg) -> tuple[Optional[str], str]:
     """(executable or None, how it was found / why missing)."""
     if cfg.browser_executable:
         path = os.path.expanduser(cfg.browser_executable)
-        return (path, 'browser_executable') if os.access(path, os.X_OK) else (None, f'browser_executable {path!r} nicht ausführbar')
+        return (path, 'browser_executable') if os.access(path, os.X_OK) else (None, f'browser_executable {path!r} not executable')
     roots = [os.environ.get('PLAYWRIGHT_BROWSERS_PATH', '')] + [os.path.expanduser(d) for d in _PW_DIRS]
     for root in filter(None, roots):
         for pattern in ('chromium-*/chrome-linux*/chrome', 'chromium-*/chrome-mac*/Chromium.app/Contents/MacOS/Chromium',
@@ -51,19 +51,19 @@ def find_browser(cfg) -> tuple[Optional[str], str]:
                 if 'headless_shell' in hit and not cfg.browser_headless:
                     continue
                 if os.access(hit, os.X_OK):
-                    return hit, f'Playwright-Browser {hit}'
+                    return hit, f'Playwright browser {hit}'
     for name in _PATH_NAMES:
         path = shutil.which(name)
         if path:
-            return path, f'{name} im PATH'
-    return None, 'kein Chromium/Chrome gefunden (browser_executable setzen)'
+            return path, f'{name} on PATH'
+    return None, 'no Chromium/Chrome found (set browser_executable)'
 
 
 def browser_available(cfg) -> tuple[bool, str]:
     if cfg.browser == 'off':
         return False, 'browser = off'
     if importlib.util.find_spec('playwright') is None:
-        return False, "Playwright fehlt (pip install -e '.[browser]')"
+        return False, "Playwright missing (pip install -e '.[browser]')"
     path, how = find_browser(cfg)
     return (True, how) if path else (False, how)
 
@@ -113,7 +113,7 @@ class BrowserSession:
             from playwright.sync_api import sync_playwright
             executable, _ = find_browser(self.cfg)
             if not executable:
-                raise ToolError('Browser: kein Chromium/Chrome gefunden; erlaubt: browser_executable konfigurieren')
+                raise ToolError('Browser: no Chromium/Chrome found; allowed: configure browser_executable')
             if self.localnet is not None:
                 executable = self._netns_wrapper(executable)
             self._pw = sync_playwright().start()
@@ -123,7 +123,7 @@ class BrowserSession:
                     args=['--no-first-run', '--no-default-browser-check', '--disable-dev-shm-usage'])
             except Exception as err:
                 self.close()
-                raise ToolError(f'Browser-Start fehlgeschlagen ({executable}): {str(err)[:400]}') from None
+                raise ToolError(f'Browser start failed ({executable}): {str(err)[:400]}') from None
             self._context = self._browser.new_context(viewport={'width': self.cfg.browser_width,
                                                                 'height': self.cfg.browser_height},
                                                       accept_downloads=False)
@@ -149,7 +149,7 @@ class BrowserSession:
         parsed = urllib.parse.urlparse(url)
         if parsed.scheme in ('data', 'blob', 'about', 'file') or is_local_host(parsed.hostname or ''):
             return route.continue_()
-        self._add('blocked', f'Netz aus: {url}')
+        self._add('blocked', f'network off: {url}')
         return route.abort()
 
     def _watch(self, page) -> None:
@@ -162,12 +162,12 @@ class BrowserSession:
         page.on('crash', lambda *_: self._crashed())
 
     def _crashed(self) -> None:
-        self._add('pageerror', 'Seite abgestürzt (Renderer); nächster Browser-Aufruf öffnet einen neuen Tab')
+        self._add('pageerror', 'page crashed (renderer); the next browser call opens a new tab')
         self.page = None
 
     def _dialog(self, dialog) -> None:
-        self._add('dialog', f'{dialog.type}: {dialog.message} (automatisch '
-                  + ('bestätigt' if dialog.type in ('alert', 'beforeunload') else 'abgebrochen') + ')')
+        self._add('dialog', f'{dialog.type}: {dialog.message} (automatically '
+                  + ('accepted' if dialog.type in ('alert', 'beforeunload') else 'dismissed') + ')')
         try:
             dialog.accept() if dialog.type in ('alert', 'beforeunload') else dialog.dismiss()
         except Exception:
@@ -211,8 +211,8 @@ class BrowserSession:
         self.reported = len(self.events)
         if not fresh:
             return ''
-        return 'Neue Konsolen-/Netzfehler:\n' + '\n'.join(_event_line(e) for e in fresh[-20:]) + \
-            (f'\n(… {len(fresh) - 20} weitere: browser_console)' if len(fresh) > 20 else '')
+        return 'New console/network errors:\n' + '\n'.join(_event_line(e) for e in fresh[-20:]) + \
+            (f'\n(… {len(fresh) - 20} more: browser_console)' if len(fresh) > 20 else '')
 
     def snapshot(self, ref: Optional[str] = None) -> str:
         page = self.ensure()
@@ -223,7 +223,7 @@ class BrowserSession:
         except ToolError:
             raise
         except Exception as err:
-            raise ToolError(f'Snapshot fehlgeschlagen: {str(err)[:300]}') from None
+            raise ToolError(f'snapshot failed: {str(err)[:300]}') from None
 
     def locator(self, ref: str):
         ref = ref.strip().lstrip('@').removeprefix('ref=')
@@ -233,8 +233,8 @@ class BrowserSession:
         except Exception:
             count = 0
         if not count:
-            raise ToolError(f'ref erhalten {ref!r}: nicht (mehr) auf der Seite; erlaubt: eine ref aus dem jüngsten '
-                            'Snapshot (z. B. "e5") – nach Navigation/Änderung browser_snapshot neu lesen')
+            raise ToolError(f'got ref {ref!r}: not (or no longer) on the page; allowed: a ref from the latest '
+                            'snapshot (e.g. "e5") – after a navigation/change read browser_snapshot again')
         return loc
 
     def describe(self) -> str:
@@ -245,7 +245,7 @@ class BrowserSession:
             title = ''
         size = page.viewport_size or {}
         viewport = f' (Viewport {size.get("width")}x{size.get("height")})' if size else ''
-        return f'Seite: {page.url}' + (f' – „{title}“' if title else '') + viewport
+        return f'Page: {page.url}' + (f' – "{title}"' if title else '') + viewport
 
 
 # ---- layout facts ---------------------------------------------------------------------------------------
@@ -295,24 +295,24 @@ LAYOUT_PROBE = r'''() => {
 def layout_text(data: dict, errors: int = 0) -> str:
     """The layout facts of one measurement as text (empty lists are said too: a fact as well)."""
     w, h = data.get('width'), data.get('height')
-    lines = [f'Layout-Fakten (Viewport {w}x{h}):']
+    lines = [f'Layout facts (viewport {w}x{h}):']
     page = data.get('page_width') or 0
     if page > (w or 0) + 1:
-        wide = ', '.join(f'{name} (rechts bei {right}px)' for name, right in data.get('wide') or [])
-        lines.append(f'- horizontaler Überlauf: Seite {page}px breit bei {w}px Fenster' + (f'; ragt hinaus: {wide}' if wide else ''))
+        wide = ', '.join(f'{name} (right edge at {right}px)' for name, right in data.get('wide') or [])
+        lines.append(f'- horizontal overflow: page {page}px wide in a {w}px window' + (f'; sticking out: {wide}' if wide else ''))
     else:
-        lines.append('- kein horizontaler Überlauf')
+        lines.append('- no horizontal overflow')
     cut = data.get('cut') or []
     if cut:
         more = (data.get('cut_count') or len(cut)) - len(cut)
-        lines.append('- Inhalt breiter als sein Element (scrollWidth > clientWidth): '
+        lines.append('- content wider than its element (scrollWidth > clientWidth): '
                      + ', '.join(f'{name} {sw}>{cw}px (overflow-x {ov})' for name, sw, cw, ov in cut)
-                     + (f' … {more} weitere' if more > 0 else ''))
+                     + (f' … {more} more' if more > 0 else ''))
     else:
-        lines.append('- kein Element mit Inhalt breiter als das Element')
+        lines.append('- no element with content wider than the element')
     over = data.get('overlaps') or []
-    lines.append('- Überlappungen: ' + ('; '.join(f'{a} ↔ {b} ({ow}x{oh}px)' for a, b, ow, oh in over) if over else 'keine'))
-    lines.append(f'- Konsolenfehler bisher: {errors}')
+    lines.append('- overlaps: ' + ('; '.join(f'{a} ↔ {b} ({ow}x{oh}px)' for a, b, ow, oh in over) if over else 'none'))
+    lines.append(f'- console errors so far: {errors}')
     return '\n'.join(lines)
 
 
@@ -321,7 +321,7 @@ def _viewport(text) -> Optional[tuple[int, int]]:
         return None
     m = re.match(r'^\s*(\d{2,5})\s*[x×]\s*(\d{2,5})\s*$', str(text))
     if not m:
-        raise ToolError(f'viewport erhalten {text!r}; erlaubt: BREITExHÖHE in Pixeln, z. B. "390x844" (Handy) oder "1280x900"')
+        raise ToolError(f'got viewport {text!r}; allowed: WIDTHxHEIGHT in pixels, e.g. "390x844" (phone) or "1280x900"')
     return int(m.group(1)), int(m.group(2))
 
 
@@ -337,7 +337,7 @@ def _layout(ctx: ToolContext) -> str:
     try:
         data = session.page.evaluate(LAYOUT_PROBE)
     except Exception as err:
-        return f'Layout-Fakten nicht messbar: {str(err).splitlines()[0][:200] if str(err) else type(err).__name__}'
+        return f'Layout facts not measurable: {str(err).splitlines()[0][:200] if str(err) else type(err).__name__}'
     errors = sum(1 for e in session.events if e.get('kind') in ('error', 'pageerror'))
     record_probe(ctx, session.page.url, data, errors)
     return _clean(ctx, layout_text(data, errors))
@@ -346,10 +346,10 @@ def _layout(ctx: ToolContext) -> str:
 def layout_verdict(data: dict, errors: int = 0) -> str:
     """The layout facts in one line (the verification entry of P1)."""
     w = data.get('width') or 0
-    parts = [f'Überlauf {data.get("page_width")}px bei {w}px' if (data.get('page_width') or 0) > w + 1 else 'kein Überlauf',
-             f'{data.get("cut_count") or len(data.get("cut") or [])} abgeschnitten' if data.get('cut') else 'nichts abgeschnitten',
-             f'{len(data.get("overlaps") or [])} Überlappungen' if data.get('overlaps') else 'keine Überlappungen',
-             f'{errors} Konsolenfehler']
+    parts = [f'overflow {data.get("page_width")}px in {w}px' if (data.get('page_width') or 0) > w + 1 else 'no overflow',
+             f'{data.get("cut_count") or len(data.get("cut") or [])} cut off' if data.get('cut') else 'nothing cut off',
+             f'{len(data.get("overlaps") or [])} overlaps' if data.get('overlaps') else 'no overlaps',
+             f'{errors} console errors']
     return ' · '.join(parts)
 
 
@@ -377,7 +377,7 @@ def on_browser_thread(handler):
 
 def _session(ctx: ToolContext) -> BrowserSession:
     if ctx.browser is None:
-        raise ToolError('Browser ist in diesem Lauf nicht verfügbar')
+        raise ToolError('Browser is not available in this run')
     return ctx.browser
 
 
@@ -402,7 +402,7 @@ def _after(ctx: ToolContext, done: str, with_snapshot: bool = True, layout: bool
     if not with_snapshot:
         return _clean(ctx, header)
     snap = _clean(ctx, session.snapshot())
-    return stored_head(ctx, _clean(ctx, header) + '\nSnapshot (refs für browser_click/type/select):', snap,
+    return stored_head(ctx, _clean(ctx, header) + '\nSnapshot (refs for browser_click/type/select):', snap,
                        f'browser_snapshot({session.page.url})')
 
 
@@ -415,14 +415,14 @@ def _check_target(ctx: ToolContext, url: str) -> str:
         target = Path(urllib.parse.unquote(parsed.path)).resolve()
         repo = Path(ctx.ws.repo)
         if target != repo and repo not in target.parents:
-            raise ToolError(f'browser_open: url erhalten {url!r}; erlaubt: file:// nur unter {repo}')
+            raise ToolError(f'browser_open: got url {url!r}; allowed: file:// only below {repo}')
         return url
     if parsed.scheme not in ('http', 'https') or not parsed.netloc:
-        raise ToolError(f'browser_open: url erhalten {url!r}; erlaubt: http(s)://host[:port]/pfad, file:// im Repository, '
-                        'oder "back", "forward", "reload"')
+        raise ToolError(f'browser_open: got url {url!r}; allowed: http(s)://host[:port]/path, file:// inside the repository, '
+                        'or "back", "forward", "reload"')
     if not ctx.network and not is_local_host(parsed.hostname or ''):
-        raise ToolError(f'browser_open: url erhalten {url!r}: Netzwerk ist abgeschaltet (sandbox_network=false); '
-                        'erlaubt: nur localhost/127.0.0.1')
+        raise ToolError(f'browser_open: got url {url!r}: the network is off (sandbox_network=false); '
+                        'allowed: localhost/127.0.0.1 only')
     return url
 
 
@@ -443,15 +443,15 @@ def t_browser_open(ctx: ToolContext, a: dict) -> str:
     except Exception as err:
         raise ToolError(f'browser_open: {target} – {str(err).splitlines()[0][:300]}. '
                         + session.new_events()) from None
-    status = f'HTTP {response.status}' if response is not None else 'ohne Antwort (gleiche Seite)'
-    return _after(ctx, f'Geöffnet ({status}).', a.get('snapshot', True), layout=True)
+    status = f'HTTP {response.status}' if response is not None else 'no response (same page)'
+    return _after(ctx, f'Opened ({status}).', a.get('snapshot', True), layout=True)
 
 
 def t_browser_snapshot(ctx: ToolContext, a: dict) -> str:
     session = _session(ctx)
     session.ensure()
     snap = _clean(ctx, session.snapshot(a.get('ref')))
-    header = session.describe() + (f' – Ausschnitt {a["ref"]}' if a.get('ref') else '')
+    header = session.describe() + (f' – excerpt {a["ref"]}' if a.get('ref') else '')
     errors = session.new_events()
     if errors:
         header += '\n' + _clean(ctx, errors)
@@ -465,31 +465,31 @@ def _act(ctx: ToolContext, what: str, fn) -> None:
         raise
     except Exception as err:
         first = str(err).splitlines()[0][:300] if str(err) else type(err).__name__
-        raise ToolError(f'{what} fehlgeschlagen: {first}. Snapshot neu lesen (browser_snapshot) und ref prüfen.') from None
+        raise ToolError(f'{what} failed: {first}. Read the snapshot again (browser_snapshot) and check the ref.') from None
 
 
 def t_browser_click(ctx: ToolContext, a: dict) -> str:
     loc = _session(ctx).locator(a['ref'])
     button = a.get('button', 'left')
     if a.get('double'):
-        _act(ctx, 'Doppelklick', lambda: loc.dblclick(button=button))
+        _act(ctx, 'Double click', lambda: loc.dblclick(button=button))
     else:
-        _act(ctx, 'Klick', lambda: loc.click(button=button))
-    return _after(ctx, f'Geklickt: {a["ref"]}.', a.get('snapshot', True))
+        _act(ctx, 'Click', lambda: loc.click(button=button))
+    return _after(ctx, f'Clicked: {a["ref"]}.', a.get('snapshot', True))
 
 
 def t_browser_type(ctx: ToolContext, a: dict) -> str:
     loc = _session(ctx).locator(a['ref'])
     text = a['text']
     if a.get('slowly'):
-        _act(ctx, 'Tippen', lambda: (loc.fill('') if a.get('clear', True) else None, loc.press_sequentially(text)))
+        _act(ctx, 'Typing', lambda: (loc.fill('') if a.get('clear', True) else None, loc.press_sequentially(text)))
     elif a.get('clear', True):
-        _act(ctx, 'Eingabe', lambda: loc.fill(text))
+        _act(ctx, 'Input', lambda: loc.fill(text))
     else:
-        _act(ctx, 'Eingabe', lambda: (loc.focus(), _session(ctx).page.keyboard.insert_text(text)))
+        _act(ctx, 'Input', lambda: (loc.focus(), _session(ctx).page.keyboard.insert_text(text)))
     if a.get('submit'):
         _act(ctx, 'Enter', lambda: loc.press('Enter'))
-    return _after(ctx, f'Eingegeben in {a["ref"]}: {len(text)} Zeichen' + (' + Enter' if a.get('submit') else '') + '.',
+    return _after(ctx, f'Entered into {a["ref"]}: {len(text)} characters' + (' + Enter' if a.get('submit') else '') + '.',
                   a.get('snapshot', True))
 
 
@@ -497,8 +497,8 @@ def t_browser_select(ctx: ToolContext, a: dict) -> str:
     loc = _session(ctx).locator(a['ref'])
     values = [str(v) for v in a['values']]
     chosen: list = []
-    _act(ctx, 'Auswahl', lambda: chosen.extend(loc.select_option(values) or []))
-    return _after(ctx, f'Ausgewählt in {a["ref"]}: {", ".join(chosen) or "(nichts)"}.', a.get('snapshot', True))
+    _act(ctx, 'Selection', lambda: chosen.extend(loc.select_option(values) or []))
+    return _after(ctx, f'Selected in {a["ref"]}: {", ".join(chosen) or "(nothing)"}.', a.get('snapshot', True))
 
 
 def t_browser_press(ctx: ToolContext, a: dict) -> str:
@@ -506,11 +506,11 @@ def t_browser_press(ctx: ToolContext, a: dict) -> str:
     key = a['key']
     if a.get('ref'):
         loc = session.locator(a['ref'])
-        _act(ctx, f'Taste {key}', lambda: loc.press(key))
+        _act(ctx, f'Key {key}', lambda: loc.press(key))
     else:
         session.ensure()
-        _act(ctx, f'Taste {key}', lambda: session.page.keyboard.press(key))
-    return _after(ctx, f'Taste {key} gedrückt.', a.get('snapshot', True))
+        _act(ctx, f'Key {key}', lambda: session.page.keyboard.press(key))
+    return _after(ctx, f'Pressed key {key}.', a.get('snapshot', True))
 
 
 def t_browser_screenshot(ctx: ToolContext, a: dict) -> str:
@@ -536,20 +536,20 @@ def t_browser_screenshot(ctx: ToolContext, a: dict) -> str:
     size = path.stat().st_size
     layout = _layout(ctx)
     if ctx.cfg.vision:
-        head = f'Screenshot S{session.shots} von {page.url}'
+        head = f'Screenshot S{session.shots} of {page.url}'
         # the image's head: URL, viewport, title
         vp = page.viewport_size or {}
         try:
             title = page.title()
         except Exception:
             title = ''
-        head += f', Viewport {vp.get("width")}x{vp.get("height")}' + (f', Titel „{title}“' if title else '')
+        head += f', viewport {vp.get("width")}x{vp.get("height")}' + (f', title "{title}"' if title else '')
         ctx.images.append((str(path), head))
-        shown = 'Das Bild folgt als nächste Nachricht.'
+        shown = 'The image follows as the next message.'
     else:
-        shown = ('Bild wird nicht gezeigt (vision=false); Inhalt über browser_snapshot prüfen. '
-                 'Datei für den Menschen gespeichert.')
-    return (f'Screenshot S{session.shots} gespeichert: {path} ({size} Bytes). {shown}\n{session.describe()}'
+        shown = ('Image not shown (vision=false); check the content with browser_snapshot. '
+                 'File saved for the human.')
+    return (f'Screenshot S{session.shots} saved: {path} ({size} bytes). {shown}\n{session.describe()}'
             + (f'\n{layout}' if layout else ''))
 
 
@@ -560,43 +560,43 @@ def t_browser_wait(ctx: ToolContext, a: dict) -> str:
     done = []
     start = time.monotonic()
     if a.get('text'):
-        _act(ctx, f'Warten auf Text {a["text"]!r}', lambda: page.get_by_text(a['text']).first.wait_for(state='visible', timeout=timeout))
-        done.append(f'Text {a["text"]!r} sichtbar')
+        _act(ctx, f'Waiting for text {a["text"]!r}', lambda: page.get_by_text(a['text']).first.wait_for(state='visible', timeout=timeout))
+        done.append(f'text {a["text"]!r} visible')
     if a.get('text_gone'):
-        _act(ctx, f'Warten bis Text {a["text_gone"]!r} weg ist',
+        _act(ctx, f'Waiting until text {a["text_gone"]!r} is gone',
              lambda: page.get_by_text(a['text_gone']).first.wait_for(state='hidden', timeout=timeout))
-        done.append(f'Text {a["text_gone"]!r} verschwunden')
+        done.append(f'text {a["text_gone"]!r} gone')
     if a.get('selector'):
-        _act(ctx, f'Warten auf {a["selector"]!r}', lambda: page.wait_for_selector(a['selector'], timeout=timeout))
-        done.append(f'Selektor {a["selector"]!r} da')
+        _act(ctx, f'Waiting for {a["selector"]!r}', lambda: page.wait_for_selector(a['selector'], timeout=timeout))
+        done.append(f'selector {a["selector"]!r} present')
     if a.get('url'):
-        _act(ctx, f'Warten auf URL {a["url"]!r}', lambda: page.wait_for_url(a['url'], timeout=timeout))
+        _act(ctx, f'Waiting for URL {a["url"]!r}', lambda: page.wait_for_url(a['url'], timeout=timeout))
         done.append(f'URL {page.url}')
     if a.get('load'):
-        _act(ctx, 'Warten auf Ladezustand', lambda: page.wait_for_load_state(a['load'], timeout=timeout))
-        done.append(f'Ladezustand {a["load"]}')
+        _act(ctx, 'Waiting for load state', lambda: page.wait_for_load_state(a['load'], timeout=timeout))
+        done.append(f'load state {a["load"]}')
     if a.get('seconds'):
         page.wait_for_timeout(float(a['seconds']) * 1000)
-        done.append(f'{a["seconds"]}s gewartet')
+        done.append(f'waited {a["seconds"]}s')
     if not done:
-        raise ToolError('browser_wait: nichts angegeben; erlaubt: text, text_gone, selector, url, load '
-                        '(load|domcontentloaded|networkidle) oder seconds')
-    return _after(ctx, f'Erreicht nach {time.monotonic() - start:.1f}s: ' + '; '.join(done) + '.', a.get('snapshot', True))
+        raise ToolError('browser_wait: nothing given; allowed: text, text_gone, selector, url, load '
+                        '(load|domcontentloaded|networkidle) or seconds')
+    return _after(ctx, f'Reached after {time.monotonic() - start:.1f}s: ' + '; '.join(done) + '.', a.get('snapshot', True))
 
 
 def t_browser_console(ctx: ToolContext, a: dict) -> str:
     session = _session(ctx)
     if not session.running:
-        return 'Browser noch nicht gestartet (browser_open zuerst).'
+        return 'Browser not started yet (browser_open first).'
     events = session.events
     kinds = a.get('kinds')
     if kinds:
         events = [e for e in events if e['kind'] in kinds]
     session.reported = len(session.events)
     if not events:
-        return f'Keine Konsolenfehler/-warnungen, Seitenfehler oder fehlgeschlagenen Anfragen. {session.describe()}'
+        return f'No console errors/warnings, page errors or failed requests. {session.describe()}'
     lines = '\n'.join(f'{e["n"]}. {_event_line(e)}' for e in events)
-    return stored_head(ctx, f'{len(events)} Ereignisse ({session.describe()}):', _clean(ctx, lines), 'browser_console')
+    return stored_head(ctx, f'{len(events)} events ({session.describe()}):', _clean(ctx, lines), 'browser_console')
 
 
 def t_browser_eval(ctx: ToolContext, a: dict) -> str:
@@ -614,4 +614,4 @@ def t_browser_eval(ctx: ToolContext, a: dict) -> str:
     except (TypeError, ValueError):
         text = repr(holder[0])
     errors = session.new_events()
-    return stored_head(ctx, 'Ergebnis (JSON):' + (f'\n{errors}' if errors else ''), _clean(ctx, text), 'browser_eval')
+    return stored_head(ctx, 'Result (JSON):' + (f'\n{errors}' if errors else ''), _clean(ctx, text), 'browser_eval')

@@ -24,7 +24,7 @@
 ╭─ Freigabe nötig ──────────────────────────────────────────────────╮
 │ $ git push origin main                                            │
 │                                                                   │
-│ git push veröffentlicht Commits                                   │
+│ git push publishes commits                                        │
 │                                                                   │
 │ ❯ 1. Ja, einmal                                                   │
 │   2. Immer (diese Sitzung)                                        │

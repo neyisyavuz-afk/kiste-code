@@ -59,63 +59,63 @@ _CMD = r'(?:^|[;&|(`\n]\s*|\$\(\s*|\bxargs\s+(?:-\S+\s+)*|\bexec\s+|\bnohup\s+|\
 
 # Grant names (what a human can permit for the session) and what they mean.
 GRANTS = {
-    'discard': 'Änderungen verwerfen (git reset --hard/clean/checkout --/restore/stash)',
-    'commit': 'Commits und Tags anlegen',
-    'push': 'git push (ohne --force)',
-    'force-push': 'git push --force (und normales push)',
-    'history': 'Historie umschreiben (rebase, merge, cherry-pick, revert, Branch löschen …)',
-    'delete-outside': 'Löschen außerhalb des Repositorys',
+    'discard': 'discard changes (git reset --hard/clean/checkout --/restore/stash)',
+    'commit': 'create commits and tags',
+    'push': 'git push (without --force)',
+    'force-push': 'git push --force (and a normal push)',
+    'history': 'rewrite history (rebase, merge, cherry-pick, revert, delete a branch …)',
+    'delete-outside': 'delete outside the repository',
     'sudo': 'sudo/su',
-    'system': 'Systemdienste, Prozesse anderer, Datenträger',
-    'global-install': 'globale Paketinstallation',
-    'remote-script': 'heruntergeladenes Skript direkt ausführen (curl … | sh)',
-    'github': 'auf GitHub veröffentlichen (PR anlegen/mergen, Issue, Kommentar, Release, Workflow starten)',
-    'all': 'alles (außer deny_commands)',
+    'system': 'system services, other processes, disks',
+    'global-install': 'global package install',
+    'remote-script': 'run a downloaded script directly (curl … | sh)',
+    'github': 'publish on GitHub (create/merge a PR, issue, comment, release, start a workflow)',
+    'all': 'everything (except deny_commands)',
 }
 # (pattern, reason, safe alternative, grant)
 RISKY_PATTERNS: list[tuple[str, str, str, str]] = [
-    (_GIT + r'stash' + _END + r'(?!\s+(list|show)' + _END + r')', 'git stash versteckt Änderungen',
-     'git_diff ansehen, gezielt edit_file', 'discard'),
-    (_GIT + r'reset' + _END + _ARGS + r'\s--(hard|merge|keep)' + _END, 'git reset --hard verwirft Änderungen',
-     'gezielt einzelne Stellen zurückändern', 'discard'),
-    (_GIT + r'clean' + _END + r'(?!' + _ARGS + r'\s(-n|--dry-run)' + _END + r')', 'git clean löscht unversionierte Dateien',
-     'erst git clean -n, dann gezielt löschen', 'discard'),
+    (_GIT + r'stash' + _END + r'(?!\s+(list|show)' + _END + r')', 'git stash hides changes',
+     'look at git_diff, edit_file the spot', 'discard'),
+    (_GIT + r'reset' + _END + _ARGS + r'\s--(hard|merge|keep)' + _END, 'git reset --hard discards changes',
+     'change the individual spots back', 'discard'),
+    (_GIT + r'clean' + _END + r'(?!' + _ARGS + r'\s(-n|--dry-run)' + _END + r')', 'git clean deletes untracked files',
+     'first git clean -n, then delete the specific files', 'discard'),
     (_GIT + r'checkout' + _END + _ARGS + r'(\s--(\s|$)|\s\.(\s|$)|\s-f' + _END + r'|\s--force' + _END + r')',
-     'git checkout -- verwirft Änderungen an Dateien', 'edit_file für die betroffene Stelle', 'discard'),
-    (_GIT + r'restore' + _END + r'(?!' + _ARGS + r'--staged' + _END + r')', 'git restore verwirft Änderungen',
-     'edit_file für die betroffene Stelle', 'discard'),
-    (_GIT + r'switch' + _END + _ARGS + r'\s(--discard-changes|-f|--force)' + _END, 'git switch verwirft Änderungen',
-     'erst Änderungen sichern', 'discard'),
-    (_GIT + r'push' + _END + _ARGS + r'(\s-f' + _END + r'|\s--force|\s\+\S)', 'git push --force überschreibt den Remote',
-     'normales push nach Absprache', 'force-push'),
-    (_GIT + r'push' + _END, 'git push veröffentlicht Commits', 'Änderungen im Arbeitsbaum lassen; Mensch entscheidet', 'push'),
-    (_GIT + r'(commit|tag)' + _END, 'git commit/tag legt Commits an', 'Änderungen im Arbeitsbaum lassen; Mensch committet',
+     'git checkout -- discards changes to files', 'edit_file for the spot', 'discard'),
+    (_GIT + r'restore' + _END + r'(?!' + _ARGS + r'--staged' + _END + r')', 'git restore discards changes',
+     'edit_file for the spot', 'discard'),
+    (_GIT + r'switch' + _END + _ARGS + r'\s(--discard-changes|-f|--force)' + _END, 'git switch discards changes',
+     'back up the changes first', 'discard'),
+    (_GIT + r'push' + _END + _ARGS + r'(\s-f' + _END + r'|\s--force|\s\+\S)', 'git push --force overwrites the remote',
+     'a normal push after talking it through', 'force-push'),
+    (_GIT + r'push' + _END, 'git push publishes commits', 'leave the changes in the working tree; the human decides', 'push'),
+    (_GIT + r'(commit|tag)' + _END, 'git commit/tag creates commits', 'leave the changes in the working tree; the human commits',
      'commit'),
     (_GIT + r'(rebase|merge|cherry-pick|revert|am|filter-branch|filter-repo|gc|update-ref|worktree\s+remove|reflog\s+(?:expire|delete))' + _END,
-     'verändert die Historie', 'Änderungen im Arbeitsbaum lassen; Mensch entscheidet', 'history'),
-    (_GIT + r'branch' + _END + _ARGS + r'\s(?-i:-D|-f|--force)' + _END, 'git branch -D löscht einen Branch', 'Branch stehen lassen',
+     'changes the history', 'leave the changes in the working tree; the human decides', 'history'),
+    (_GIT + r'branch' + _END + _ARGS + r'\s(?-i:-D|-f|--force)' + _END, 'git branch -D deletes a branch', 'leave the branch as it is',
      'history'),
-    (ESCALATION.pattern, 'Root-Rechte', 'ohne Root arbeiten oder den Menschen fragen', 'sudo'),
+    (ESCALATION.pattern, 'root rights', 'work without root or ask the human', 'sudo'),
     # every gh call that is not a known reading one (view/list/status/checks/diff/log, search, api GET)
     (r'(?:^|[^\w.-])gh\s+(?!api\b|status\b|search\b|browse\b|help\b|version\b|--version\b|auth\s+status\b|'
      r'[\w-]+\s+(?:view|list|status|checks|diff|log|watch)\b)[\w-]+'
      r'|(?:^|[^\w.-])gh\s+api\b[^\n;&|]*(-X\s*|--method[=\s]+)(POST|PATCH|PUT|DELETE)\b'
      r'|(?:^|[^\w.-])gh\s+api\b[^\n;&|]*\s(-f|-F|--field|--raw-field|--input)\s',
-     'veröffentlicht oder ändert auf GitHub im Namen des Menschen', 'github action=… zum Lesen; Veröffentlichen nach Absprache',
+     'publishes or changes on GitHub in the human\'s name', 'github action=… to read; publishing after talking it through',
      'github'),
-    (_CMD + r'(systemd-run|machinectl|pkexec)\b', 'Befehl außerhalb der Sandbox über den Systemdienst',
-     'direkt im Repository ausführen', 'system'),
-    (r'(^|[;&|]\s*)mkfs\b|(^|[;&|]\s*)dd\s+[^\n]*of=/dev/|>\s*/dev/(sd|nvme|hd)', 'Datenträger-Schreibzugriff',
-     'nicht nötig für Coding', 'system'),
-    (r'\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b', 'entfernten Inhalt direkt ausführen',
-     'erst herunterladen und lesen', 'remote-script'),
-    (r'\bsystemctl\s+(-[^\s]+\s+)*(stop|restart|disable|mask|start|enable|kill)\b', 'Systemdienst steuern',
-     'Dienste nicht anfassen', 'system'),
-    (r'\b(kill\s+-9\s+-1|killall|pkill)\b|\bshutdown\b|\breboot\b', 'fremde Prozesse/System beenden',
-     'eigenen Prozess gezielt beenden (proc_stop)', 'system'),
-    (r':\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:', 'Fork-Bombe', '—', 'system'),
+    (_CMD + r'(systemd-run|machinectl|pkexec)\b', 'command outside the sandbox via the system service',
+     'run it directly in the repository', 'system'),
+    (r'(^|[;&|]\s*)mkfs\b|(^|[;&|]\s*)dd\s+[^\n]*of=/dev/|>\s*/dev/(sd|nvme|hd)', 'write access to a disk',
+     'not needed for coding', 'system'),
+    (r'\b(curl|wget)\b[^\n]*\|\s*(sudo\s+)?(ba|z|da|k)?sh\b', 'execute remote content directly',
+     'download and read it first', 'remote-script'),
+    (r'\bsystemctl\s+(-[^\s]+\s+)*(stop|restart|disable|mask|start|enable|kill)\b', 'control a system service',
+     'leave services alone', 'system'),
+    (r'\b(kill\s+-9\s+-1|killall|pkill)\b|\bshutdown\b|\breboot\b', 'kill other processes/the system',
+     'stop your own process on purpose (proc_stop)', 'system'),
+    (r':\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:', 'fork bomb', '—', 'system'),
     (r'\b(pip|pip3|npm|pnpm|yarn|cargo)\s+(install|add|uninstall|remove|i)\b[^\n]*(\s-g\b|--global\b|--user\b|--break-system-packages)',
-     'globale Paketinstallation', 'virtuelle Umgebung/Projektordner nutzen', 'global-install'),
+     'global package install', 'use a virtual environment/project folder', 'global-install'),
 ]
 _COMPILED = [(re.compile(p, re.I), reason, alt, grant) for p, reason, alt, grant in RISKY_PATTERNS]
 _SEGMENTS = re.compile(r'\|\||&&|[;|&\n()`]|\$\(|[<>]\(')
@@ -364,10 +364,10 @@ def _outside(target: str, repo: Path, allowed: list[Path], whole: bool = True,
     the target as written (before variables were filled in)."""
     shown = shown or target
     if '$' in target or '`' in target:
-        return f'{shown} (Variable, Ziel unbekannt)'
+        return f'{shown} (variable, target unknown)'
     path = Path(os.path.expanduser(target))
     if not path.is_absolute() and base is None:
-        return f'{shown} (nach cd, Ziel unbekannt)'
+        return f'{shown} (after cd, target unknown)'
     full = Path(os.path.normpath(path if path.is_absolute() else (base or repo) / path))
     if _MKTEMP_ROOT in full.parents and re.fullmatch('\0[0-9]+', full.relative_to(_MKTEMP_ROOT).parts[0]):
         return None  # exactly what mktemp made in this command, or something inside it (no ${d}x, no $d*)
@@ -375,9 +375,9 @@ def _outside(target: str, repo: Path, allowed: list[Path], whole: bool = True,
     if full == repo and not whole:
         return None  # find . -name '*.pyc' -delete: only matches inside
     if full == repo or full in repo.parents:
-        return f'{target} (das ganze Repository)'
+        return f'{target} (the whole repository)'
     if full == repo / '.git' or (repo / '.git') in full.parents:
-        return f'{target} (.git des Repositorys)'
+        return f'{target} (.git of the repository)'
     if repo in full.parents:
         return None
     for root in allowed:
@@ -389,8 +389,8 @@ def _outside(target: str, repo: Path, allowed: list[Path], whole: bool = True,
         check = own_temp or _nothing_there
         if _temp_root(real) is not None and check(full) and (real == full or check(real)):
             return None
-        return f'{target} (außerhalb des Repositorys; unter {temp} nicht von dieser Sitzung angelegt)'
-    return f'{target} (außerhalb des Repositorys)'
+        return f'{target} (outside the repository; below {temp} not created by this session)'
+    return f'{target} (outside the repository)'
 
 
 def risky_findings(command: str, repo: Optional[Path] = None, allowed: Optional[list[Path]] = None,
@@ -408,26 +408,26 @@ def risky_findings(command: str, repo: Optional[Path] = None, allowed: Optional[
     for segment in _SEGMENTS.split(command):
         path = _checkout_path(segment, repo)
         if path:
-            found.append(Finding(f'git checkout einer Datei verwirft ihre Änderungen ({path})',
-                                 'edit_file für die betroffene Stelle', 'discard', f'checkout|{path}'))
+            found.append(Finding(f'git checkout of a file discards its changes ({path})',
+                                 'edit_file for the spot', 'discard', f'checkout|{path}'))
         commit = _reset_commit(segment, repo)
         if commit:
-            found.append(Finding(f'git reset auf {commit} versetzt den Branch', 'Historie stehen lassen', 'history',
+            found.append(Finding(f'git reset to {commit} moves the branch', 'leave the history as it is', 'history',
                                  f'reset|{commit}'))
         container = _container_risk(segment, repo, allowed)
         if container:
-            found.append(Finding(f'Container mit Rechten auf dem Rechner ({container})',
-                                 'nur das Repository einbinden, keine Host-Privilegien', 'system', f'container|{container}'))
+            found.append(Finding(f'container with rights on the machine ({container})',
+                                 'mount only the repository, no host privileges', 'system', f'container|{container}'))
     for target, resolved, whole, base in _delete_targets(command, repo):
         why = _outside(resolved, repo, allowed, whole, base, own_temp, shown=target)
         if why:
-            found.append(Finding(f'Löschen: {why}', 'nur Dateien im Repository löschen', 'delete-outside',
-                                 f'Löschen|{delete_key(target, resolved, base)}'))
+            found.append(Finding(f'Delete: {why}', 'delete only files inside the repository', 'delete-outside',
+                                 f'Delete|{delete_key(target, resolved, base)}'))
     return found
 
 
 def delete_key(target: str, resolved: str = '', base: Optional[Path] = None) -> str:
-    """One spelling per deletion target, so an approval ("a = immer") covers the same target however
+    """One spelling per deletion target, so an approval ("a = always") covers the same target however
     it is quoted or written: shell quotes are gone already (shlex), ``${X}`` is ``$X`` (not before a
     word character), ``//`` is ``/``, a leading ``./`` drops (not before a variable), and a path known
     without variables is the normalized absolute path. A trailing ``/`` and globs stay distinct."""
@@ -459,11 +459,11 @@ _PERMIT = re.compile(r'\b(du darfst|darfst|dürfen|darf|erlaubt|erlaube|erlaubni
                      r'ist in ordnung|kannst ruhig|you may|you can|allowed|permission|go ahead|feel free|is fine|is ok)\b', re.I)
 _NEGATION = re.compile(r'\b(nicht|kein|keine|keinen|niemals|nie|never|not|don\'t|do not|no)\b', re.I)
 _GRANT_WORDS = [
-    (r'\bsudo\b|\broot[- ]?rechte|\bals root\b', 'sudo'),
+    (r'\bsudo\b|\broot[- ]?rechte|\broot rights\b|\bas root\b|\bals root\b', 'sudo'),
     (r'force[- ]?push|push\s+(-f|--force)|--force-with-lease', 'force-push'),
     (r'\bpush(en)?\b', 'push'),
     (r'\bcommit(s|ten)?\b|\bcommitten\b', 'commit'),
-    (r'reset --hard|git clean|verwerfen|\bstash\b|discard', 'discard'),
+    (r'reset --hard|git clean|verwerfen|\bstash\b|discard|throw away', 'discard'),
     (r'\brebase\b|\bmerge\b|cherry-pick|historie|history', 'history'),
     (r'systemctl|\bdienste?\b|services?\b', 'system'),
     (r'global(e|en)? (install|paket)|-g install|npm (i|install) -g', 'global-install'),
@@ -499,7 +499,7 @@ def detect_grants(text: str) -> list[str]:
                 if grant == 'push' and 'force-push' in out:
                     continue
                 out.append(grant)
-        if re.search(r'außerhalb|ausserhalb|outside|schreiben in|schreib in|write to|löschen in|delete in', sentence, re.I):
+        if re.search(r'außerhalb|ausserhalb|outside|schreiben in|schreib in|write to|writing to|löschen in|delete in', sentence, re.I):
             for path in _GRANT_PATH.findall(sentence):
                 grant = 'outside:' + path.rstrip('/.,;:')
                 if grant not in out:
@@ -514,7 +514,7 @@ def parse_grants(values) -> list[str]:
         items += [v.strip() for v in str(value).split(',') if v.strip()]
     for item in items:
         if item not in GRANTS and not item.startswith('outside:'):
-            raise ValueError(f'Erlaubnis {item!r} unbekannt; erlaubt: {", ".join(GRANTS)}, outside:/pfad')
+            raise ValueError(f'permission {item!r} unknown; allowed: {", ".join(GRANTS)}, outside:/path')
     return list(dict.fromkeys(items))
 
 
@@ -592,7 +592,7 @@ class _Capture(threading.Thread):
                     out.flush()
                     self.logged += min(len(chunk), room)
                     if len(chunk) >= room:
-                        out.write(f'\n…[Log bei {SHELL_LOG_MAX // 1048576} MB beendet; der Befehl läuft weiter]…\n'.encode())
+                        out.write(f'\n…[log ended at {SHELL_LOG_MAX // 1048576} MB; the command keeps running]…\n'.encode())
                         out.close()
                         out = None
                 with self.lock:
@@ -624,9 +624,9 @@ class _Capture(threading.Thread):
         dropped = total - len(head) - len(tail)
         where = ''
         if self.sink is not None:
-            where = (f'; im Log {self.sink} (mit shell lesen, z. B. sed -n; read_file liest nur im Repository)'
-                     + (f', dort bis {SHELL_LOG_MAX // 1048576} MB' if self.logged >= SHELL_LOG_MAX else ''))
-        middle = f'\n…[{dropped} Bytes Ausgabe in der Mitte nicht im Speicher{where}]…\n'.encode() if dropped > 0 else b''
+            where = (f'; in the log {self.sink} (read it with shell, e.g. sed -n; read_file reads only inside the repository)'
+                     + (f', there up to {SHELL_LOG_MAX // 1048576} MB' if self.logged >= SHELL_LOG_MAX else ''))
+        middle = f'\n…[{dropped} bytes of output in the middle not in memory{where}]…\n'.encode() if dropped > 0 else b''
         return (head + middle + tail).decode('utf-8', 'replace')
 
 
@@ -657,7 +657,7 @@ def approve_all(_command: str, _reason: str) -> bool:
 
 
 class TTYApprover:
-    """Asks in the terminal like Hermes: j = once, a = always for this command (this session), N = no.
+    """Asks in the terminal like Hermes: y = once, a = always for this command (this session), N = no.
     A "no" keeps nothing (Hermes: a denial is not stored); the refusal tells the model not to retry
     or rephrase it. ``denied`` says whether the last refusal was an explicit "no" of the human."""
 
@@ -678,13 +678,13 @@ class TTYApprover:
             return False
         if answer in ('p', 'projekt', 'project'):
             # sudo & co. are never stored (persist=False: "p" counts once); a deletion glob neither
-            if persist and not chained and not any(k.startswith('Löschen|') and glob.has_magic(k) for k in keys):
+            if persist and not chained and not any(k.startswith('Delete|') and glob.has_magic(k) for k in keys):
                 self.always |= keys
                 self.project = True
             return True
         if answer in ('a', 'immer', 'always'):
             # A deletion glob is never kept: "$X/*" quoted (literal) and unquoted (all files) look alike.
-            if not chained and not any(k.startswith('Löschen|') and glob.has_magic(k) for k in keys):
+            if not chained and not any(k.startswith('Delete|') and glob.has_magic(k) for k in keys):
                 self.always |= keys
             return True
         if answer in ('j', 'ja', 'y', 'yes'):
@@ -693,12 +693,12 @@ class TTYApprover:
         return False
 
     def ask(self, command: str, reason: str) -> Optional[str]:
-        """The human's answer (j/a/n …), None without a terminal. The TUI asks in a dialog instead."""
+        """The human's answer (y/a/n …), None without a terminal. The TUI asks in a dialog instead."""
         if not sys.stdin.isatty():
             return None
-        print(f'\n[Freigabe nötig] {reason}\n  $ {command}', file=sys.stderr)
+        print(f'\n[approval needed] {reason}\n  $ {command}', file=sys.stderr)
         try:
-            return input('  Ausführen? [j = ja / a = immer (Sitzung) / p = immer in diesem Projekt / N = nein] ').strip().lower()
+            return input('  Run it? [y = yes / a = always (session) / p = always in this project / N = no] ').strip().lower()
         except EOFError:
             return None
 
@@ -718,7 +718,7 @@ def confirm_for(mode: str) -> Callable[[str], bool]:
         if not sys.stdin.isatty():
             return False
         try:
-            return input(f'\n[kch] {text} – ok? [j/N] ').strip().lower() in ('j', 'ja', 'y', 'yes')
+            return input(f'\n[kch] {text} – ok? [y/N] ').strip().lower() in ('j', 'ja', 'y', 'yes')
         except EOFError:
             return False
     return ask
@@ -746,21 +746,21 @@ class Workspace:
 
     def resolve(self, path: str, must_exist: bool = False) -> Path:
         if not isinstance(path, str) or not path.strip():
-            raise PathError(f'path erhalten {path!r}; erlaubt: Pfad relativ zum Repository {self.repo}')
+            raise PathError(f'got path {path!r}; allowed: a path relative to the repository {self.repo}')
         raw = Path(path.strip()).expanduser()
         full = (raw if raw.is_absolute() else self.repo / raw).resolve()
         inside = full == self.repo or self.repo in full.parents
         granted = any(full == root or root in full.parents for root in self.extra)
         if not inside and not granted:
-            raise PathError(f'path erhalten {path!r} liegt außerhalb des Repositorys; '
-                            f'erlaubt: Pfade unter {self.repo} (relativ angeben, z. B. "src/main.py"); '
-                            'andere Orte nur mit Erlaubnis des Menschen (outside:/pfad)')
+            raise PathError(f'got path {path!r}, which lies outside the repository; '
+                            f'allowed: paths below {self.repo} (give them relative, e.g. "src/main.py"); '
+                            'other places only with the human\'s permission (outside:/path)')
         if inside and '.git' in full.relative_to(self.repo).parts:
-            raise PathError(f'path erhalten {path!r}: das .git-Verzeichnis ist gesperrt; '
-                            'erlaubt: git_status/git_diff für den Git-Zustand')
+            raise PathError(f'got path {path!r}: the .git directory is locked; '
+                            'allowed: git_status/git_diff for the Git state')
         if must_exist and not full.exists():
-            raise PathError(f'path erhalten {path!r}: Datei existiert nicht. '
-                            f'Vorhandene Dateien mit glob(pattern="...") finden')
+            raise PathError(f'got path {path!r}: file does not exist. '
+                            f'Find existing files with glob(pattern="...")')
         return full
 
     def rel(self, full: Path) -> str:
@@ -841,16 +841,16 @@ class GitGuard:
             if self.git.is_dir() and not self.commondir and (self.git / 'commondir').exists():
                 try:
                     (self.git / 'commondir').unlink()
-                    notes.append('.git/commondir entfernt')
+                    notes.append('.git/commondir removed')
                 except OSError:
                     pass
             for path, name, value in sorted(self._entries() - self.baseline):
                 subprocess.run(['git', 'config', '--file', path, '--unset-all', name], cwd='/', capture_output=True)
-                notes.append(f'{Path(path).name}: {name}={value[:60]} entfernt')
+                notes.append(f'{Path(path).name}: {name}={value[:60]} removed')
             if not notes:
                 return ''
-            text = ('\n[kch-Schutz] ' + '; '.join(notes) + ' – solche Einträge würden Programme außerhalb der Sandbox '
-                    'starten. Wenn das gewollt ist, richtet es der Mensch selbst ein (oder gibt den Befehl frei).')
+            text = ('\n[kch protection] ' + '; '.join(notes) + ' – such entries would run programs outside the sandbox. '
+                    'If that is wanted, the human sets it up themselves (or approves the command).')
             self.notes.append(text)
             return text
 
@@ -929,7 +929,7 @@ class LocalNet:
 
     def start(self) -> bool:
         if not (shutil.which('bwrap') and shutil.which('nsenter')):
-            self.note = 'bwrap/nsenter fehlt'
+            self.note = 'bwrap/nsenter missing'
             return False
         read_fd, write_fd = os.pipe()
         try:
@@ -963,7 +963,7 @@ class LocalNet:
         if self.pid and subprocess.run(self.prefix() + ['true'], capture_output=True, timeout=20).returncode == 0:
             weakref.finalize(self, LocalNet._kill, self.popen)
             return True
-        self.note = 'Netz-Namensraum ließ sich nicht anlegen/betreten'
+        self.note = 'network namespace could not be created/entered'
         self.stop()
         return False
 
@@ -994,11 +994,11 @@ class LocalNet:
             proc = subprocess.run(self.prefix() + [sys.executable, '-I', '-c', _FETCH, url, str(timeout_s), str(limit),
                                                    json.dumps(headers)], capture_output=True, timeout=timeout_s + 20)
         except subprocess.SubprocessError as err:
-            raise OSError(f'Zeitlimit/Fehler beim lokalen Abruf: {err}') from None
+            raise OSError(f'timeout/error on the local fetch: {err}') from None
         try:
             data = json.loads(proc.stdout.decode('utf-8', 'replace'))
         except ValueError:
-            raise OSError(f'lokaler Abruf fehlgeschlagen: {proc.stderr.decode("utf-8", "replace")[-300:]}') from None
+            raise OSError(f'local fetch failed: {proc.stderr.decode("utf-8", "replace")[-300:]}') from None
         if 'error' in data:
             raise OSError(data['error'])
         return int(data['status']), data['headers'], base64.b64decode(data['body']), data['final']
@@ -1042,7 +1042,7 @@ class Shell:
         self.temp_names = {root: self._listdir(root) for root in TEMP_ROOTS}
         has_bwrap = shutil.which('bwrap') is not None
         if mode == 'bwrap' and not has_bwrap:
-            raise RuntimeError('sandbox=bwrap verlangt, aber bwrap ist nicht installiert')
+            raise RuntimeError('sandbox=bwrap requested, but bwrap is not installed')
         # Without network: one shared namespace for the session (localhost works between commands,
         # background servers and the browser); fallback is a fresh namespace per command.
         self.localnet: Optional[LocalNet] = None if network else LocalNet.create()
@@ -1055,15 +1055,15 @@ class Shell:
             if self.localnet is not None:
                 self.localnet.stop()
             # asked for explicitly: a sandbox that does not run here ends the start visibly, never runs without it
-            raise RuntimeError('sandbox=bwrap verlangt, aber bwrap läuft hier nicht (Probe "bwrap … true" fehlgeschlagen, '
-                               'z. B. keine Benutzer-Namensräume); sandbox=auto nimmt dann die Befehlsprüfung allein')
+            raise RuntimeError('sandbox=bwrap requested, but bwrap does not run here (probe "bwrap … true" failed, '
+                               'e.g. no user namespaces); sandbox=auto then uses the command check alone')
         self.use_bwrap = mode == 'bwrap' or (mode == 'auto' and works)
         if not network and not self.use_bwrap and self.localnet is None:
             # sandbox_network=false is a boundary the human set: without a network namespace it would not hold
-            raise RuntimeError('sandbox_network=false verlangt ein abgeschaltetes Netz, aber hier gibt es keinen '
-                               'Netz-Namensraum (bwrap/nsenter/Benutzer-Namensräume fehlen'
-                               + (', sandbox=none' if mode == 'none' else '') + '); sandbox_network=true setzen oder '
-                               'bwrap einrichten')
+            raise RuntimeError('sandbox_network=false requires the network to be off, but here there is no '
+                               'network namespace (bwrap/nsenter/user namespaces missing'
+                               + (', sandbox=none' if mode == 'none' else '') + '); set sandbox_network=true or '
+                               'set up bwrap')
 
     @staticmethod
     def _listdir(root: Path) -> set:
@@ -1212,22 +1212,22 @@ class Shell:
 
         Order (kch/permissions.py): hard block list (never) > deny rules (never) > plan mode (read-only
         only) > ask rules (always a question) > allow rules (single commands, not chained) > risky parts
-        not granted for the session: "Alles erlaubt" frees them except privilege escalation, every other
-        mode asks > "Fragen" asks for anything not read-only > everything else runs."""
+        not granted for the session: "Allow all" frees them except privilege escalation, every other
+        mode asks > "Ask" asks for anything not read-only > everything else runs."""
         from . import permissions as pm
         perms = self.permissions
         hard = pm.hard_block(command)
         if hard:
-            return (f'Abgelehnt (harte Sperrliste: {hard}): {command!r}. Das läuft in keinem Modus und mit keiner Erlaubnis; '
-                    'eine Alternative ohne diesen Befehl wählen.')
+            return (f'Refused (hard blocklist: {hard}): {command!r}. This runs in no mode and with no permission; '
+                    'choose an alternative without this command.')
         verdict, rule = perms.verdict('shell', command)
         if verdict == 'deny':
-            return (f'Abgelehnt durch die Regel {rule!r} (deny_commands/permissions.deny): {command!r}. Diese Regel gilt in jedem Modus; '
-                    'Alternative ohne diesen Befehl wählen.')
+            return (f'Refused by rule {rule!r} (deny_commands/permissions.deny): {command!r}. This rule applies in every mode; '
+                    'choose an alternative without this command.')
         if perms.mode == 'plan' and not self.plan_ok(command):
-            return (f'Abgelehnt im Plan-Modus: {command!r} könnte Dateien ändern. Im Plan-Modus nur lesen und planen '
-                    '(lesende Befehle, Suche, Werkzeuge zum Lesen); den Plan mit notes_write festhalten und mit finish '
-                    'abschließen. Umsetzen erst, wenn der Mensch den Modus wechselt.')
+            return (f'Refused in plan mode: {command!r} could change files. In plan mode read and plan only '
+                    '(read-only commands, search, tools for reading); record the plan with notes_write and finish '
+                    'with finish. Implement only after the human switches the mode.')
         chained = bool(_CHAINED.search(command))
         escalation = pm.escalates(command) and not ('sudo' in self.grants or 'all' in self.grants)
         # A glob/regex allow rule never frees sudo & co.; only an exact rule (a human's "p" answer) does.
@@ -1237,7 +1237,7 @@ class Shell:
         found = risky_findings(command, self.ws.repo, self.ws.extra + self._writable_paths(), self.own_temp)
         open_ = [f for f in found if not self._granted(f)]
         if verdict == 'ask':
-            reason = f'Regel {rule!r} verlangt eine Rückfrage'
+            reason = f'rule {rule!r} requires asking'
             keys = {f'regel|{command.strip()}'}
         elif open_:
             if perms.mode == 'all' and not escalation:
@@ -1249,28 +1249,28 @@ class Shell:
             self.approved.add(command)
             return None
         elif perms.mode == 'ask' and not pm.is_readonly(command):
-            reason = 'Modus „Fragen“: Befehl, der Dateien oder den Rechner ändern kann'
+            reason = 'mode "Ask": a command that can change files or the machine'
             keys = {f'befehl|{command.strip()}'}
         else:
             return None
-        grants = ', '.join(dict.fromkeys(f.grant for f in open_)) or 'Moduswechsel oder Regel allow'
+        grants = ', '.join(dict.fromkeys(f.grant for f in open_)) or 'a mode change or an allow rule'
         if self.ask_human(command, reason, keys, [] if escalation or pm.escalates(command) else [('shell', command)]):
             self.approved.add(command)
             return None
         if getattr(self.approver, 'denied', False):
             # Like Hermes: the human said no. Nothing is remembered; the model is told to stop.
-            return (f'Abgelehnt: Der Mensch hat NICHT zugestimmt ({reason}). Befehl erhalten: {command!r}. '
-                    'Diesen Befehl nicht wiederholen, nicht umformulieren und dasselbe Ergebnis nicht über einen '
-                    'anderen Befehl versuchen. Ohne diesen Schritt weiterarbeiten oder in finish unter blockers '
-                    f'nennen (Erlaubnis: {grants}).')
-        alternative = open_[0].alternative if open_ else 'ohne diesen Befehl weiterarbeiten'
-        return (f'Abgelehnt ohne menschliche Freigabe: {reason}. Befehl erhalten: {command!r}. '
-                f'Erlaubt ohne Freigabe: alle normale Arbeit im Repository. Alternative: {alternative}. '
-                f'Der Mensch kann das erlauben (Erlaubnis: {grants}) – nenne es in finish unter blockers, statt es zu umgehen.')
+            return (f'Refused: the human did NOT agree ({reason}). Command received: {command!r}. '
+                    'Do not repeat this command, do not rephrase it and do not try the same result via '
+                    'another command. Continue without this step or name it in finish under blockers '
+                    f'(permission: {grants}).')
+        alternative = open_[0].alternative if open_ else 'continue without this command'
+        return (f'Refused without human approval: {reason}. Command received: {command!r}. '
+                f'Allowed without approval: all normal work in the repository. Alternative: {alternative}. '
+                f'The human can permit it (permission: {grants}) – name it in finish under blockers instead of working around it.')
 
     def allowed_without_question(self, command: str) -> bool:
         """Whether ``check`` lets the command run without asking the human (kch's own commands, e.g. the
-        test count at the start: in the mode "Fragen" or the plan mode without sandbox they do not run)."""
+        test count at the start: in the mode "Ask" or the plan mode without sandbox they do not run)."""
         asked, approved = [], set(self.approved)
         approver, self.approver = self.approver, lambda *_a, **_k: asked.append(1) or False
         try:
@@ -1336,8 +1336,8 @@ class Shell:
         else:
             result.output += guard.check()
         if result.sandboxed and 'Read-only file system' in result.output:
-            result.output += ('\n[Hinweis] Außerhalb von Repository, /tmp und Werkzeug-Caches ist die Sandbox nur lesbar. '
-                              'Braucht die Aufgabe einen anderen Ort, den Menschen um Erlaubnis bitten (outside:/pfad).')
+            result.output += ('\n[Note] Outside the repository, /tmp and the tool caches the sandbox is read-only. '
+                              'If the task needs another place, ask the human for permission (outside:/path).')
         return result
 
     def _sink(self) -> Optional[Path]:
@@ -1385,15 +1385,15 @@ class Shell:
 
     @staticmethod
     def _limit_note(timeout: float) -> str:
-        return (f'\n[Zeitlimit {timeout:.0f}s erreicht: das Zeitlimit hat den Befehl samt Kindprozessen beendet, nicht der '
-                'Befehl selbst. Ohne timeout_s bzw. mit größerem läuft er bis zu seinem Ende; Server/Watcher: proc_start.]')
+        return (f'\n[time limit {timeout:.0f}s reached: the time limit ended the command together with its child processes, '
+                'not the command itself. Without timeout_s or with a larger one it runs to its end; servers/watchers: proc_start.]')
 
     # The TUI owns the terminal (raw mode): a foreground command must not read it (sudo would split the
     # password keystrokes between itself and the TUI input). Set by the TUI; kch run/chat keep the terminal.
     detach_terminal = False
 
-    _INTERRUPTED = ('\n[Vom Menschen mit Strg-C abgebrochen – nur dieser Befehl, der Auftrag läuft weiter. Den Befehl '
-                    'nicht unverändert wiederholen; kleiner/anders vorgehen oder in finish unter blockers nennen.]')
+    _INTERRUPTED = ('\n[Aborted by the human with Ctrl-C – only this command, the task continues. Do not repeat the command '
+                    'unchanged; go smaller/different or name it in finish under blockers.]')
 
     def _run_foreground(self, command: str, timeout: Optional[float], err_file=None) -> ShellResult:
         """Without sandbox and in kch's own session: sudo asks for the password on the user's terminal
@@ -1419,12 +1419,12 @@ class Shell:
                 _kill_tree(proc.pid)
         output = reader.text()
         if self.detach_terminal and re.search(r'a terminal is required|a password is required|no tty present', output):
-            output += ('\n[Hinweis] sudo braucht ein Passwort; in der TUI fragt sudo nicht (das Terminal gehört der '
-                       'Oberfläche). Den Schritt in finish unter blockers nennen; der Mensch führt ihn aus oder nutzt '
-                       'kch --cli / kch run im Terminal, dort fragt sudo selbst.')
+            output += ('\n[Note] sudo needs a password; in the TUI sudo cannot ask (the terminal belongs to the '
+                       'interface). Name the step in finish under blockers; the human runs it or uses '
+                       'kch --cli / kch run in the terminal, where sudo asks itself.')
         elif re.search(r'a terminal is required|a password is required|no tty present', output):
-            output += ('\n[Hinweis] sudo braucht ein Passwort, kch läuft aber ohne Terminal. kch im Terminal starten '
-                       '(dann fragt sudo dort selbst) oder vorher im selben Terminal "sudo -v" ausführen.')
+            output += ('\n[Note] sudo needs a password, but kch runs without a terminal. Start kch in a terminal '
+                       '(then sudo asks there itself) or run "sudo -v" in the same terminal beforehand.')
         if interrupted:
             return ShellResult(command, 130, output + self._INTERRUPTED, interrupted=True, log=str(sink or ''))
         if timed_out:
@@ -1477,9 +1477,9 @@ class Shell:
             return ShellResult(command, 124, output + self._limit_note(timeout),
                                timed_out=True, sandboxed=self.use_bwrap, log=log)
         if group_left:
-            output += ('\n[Hintergrundprozesse dieses Befehls wurden nach seinem Ende beendet (Prozessgruppe). '
-                       'Für Server/Watcher proc_start nutzen.]')
+            output += ('\n[Background processes of this command were stopped after it ended (process group). '
+                       'For servers/watchers use proc_start.]')
         if pipe_held:
-            output += ('\n[Ein abgekoppelter Prozess (eigene Sitzung, z. B. setsid/Daemon) läuft weiter und hält die '
-                       'Ausgabe offen; er gehört nicht zu diesem Befehl und wird nicht beendet. Für Server proc_start nutzen.]')
+            output += ('\n[A detached process (own session, e.g. setsid/daemon) keeps running and holds the '
+                       'output open; it does not belong to this command and is not stopped. For servers use proc_start.]')
         return ShellResult(command, proc.returncode, output, sandboxed=self.use_bwrap, log=log)

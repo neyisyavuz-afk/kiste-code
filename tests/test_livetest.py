@@ -90,7 +90,7 @@ def test_missing_pytest_everywhere_names_venv_alternatives(repo, tmp_path, monke
     assert 'python3 -m venv .venv' in text and 'uv venv .venv' in text
     model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
     Agent(Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state')), model, repo).run('Schau')
-    assert 'ACHTUNG' in model.requests[0]['messages'][1]['content']  # said up front, before any step
+    assert 'ATTENTION' in model.requests[0]['messages'][1]['content']  # said up front, before any step
 
 
 def test_venv_and_caches_are_never_a_change(repo):
@@ -122,7 +122,7 @@ def test_commit_with_grant_is_a_change_for_the_final_check(repo, tmp_path):
     result = Agent(cfg, ScriptedModel(plan), repo).run('Repariere add und committe')
     assert result.findings_before == [] and result.correction_turns == 0, result.report
     assert result.status == 'abgeschlossen'
-    assert 'Commits dieses Auftrags (1)' in result.report and 'add repariert' in result.report
+    assert 'Commits of this task (1)' in result.report and 'add repariert' in result.report
 
 
 def test_commit_in_a_repo_without_first_commit_counts(tmp_path):
@@ -147,7 +147,7 @@ def test_open_points_or_result_offen_give_status_and_exit_1(repo, tmp_path, monk
                  '--quiet', '--non-interactive', '--test-command', 'true'])
     assert code == 1
     report = sorted((tmp_path / 'state').glob('*/report.md'))[-1].read_text()
-    assert report.startswith('# Bericht – abgeschlossen mit offenen punkten')
+    assert report.startswith('# Report – completed with open points')
 
 
 # ---- P4: deleting below /tmp is free only for what this session created --------------------------
@@ -204,7 +204,7 @@ def test_no_network_localhost_works_across_commands_processes_and_web_fetch(repo
         port = _free_port()
         mgr = ProcessManager(shell, tmp_path / 'run')
         proc = mgr.start(f'{sys.executable} -m http.server {port} --bind 127.0.0.1')
-        assert wait_until(mgr, proc, f'port:{port}', 20) == f'Port {port} erreichbar'
+        assert wait_until(mgr, proc, f'port:{port}', 20) == f'Port {port} reachable'
         out = shell.run(f'{sys.executable} -c "import urllib.request as u; print(u.urlopen(\'http://127.0.0.1:{port}/\').status)"')
         assert out.exit_code == 0 and '200' in out.output, out.output
         ctx = make_ctx(repo, tmp_path, shell=shell, cfg=Config(model=TEST_MODEL, sandbox_network=False))
