@@ -280,7 +280,7 @@ class KchTUI:
             spin = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[int(time.time() * 8) % 10]
             text = f' {spin} {self.status or self.busy}'
             if self.pending:
-                text += f'  · {len(self.pending)} input(s) waiting'
+                text += f'  · {len(self.pending)} input{"s" if len(self.pending) > 1 else ""} waiting'
             left = [('class:status-busy', text)]
         else:
             status_text: str = self.status or ''
@@ -574,7 +574,7 @@ class KchTUI:
             if kind in ('reasoning', 'content'):
                 self.transcript.stream(kind, piece)
             elif kind == 'tool':
-                self.status = f'model writes call {piece} …'
+                self.status = f'model is writing call {piece} …'
         self.invalidate()
 
     def on_event(self, kind: str, data: dict) -> None:
@@ -671,7 +671,7 @@ class KchTUI:
         return OpenAIChatModel(cfg, stream=cfg.stream != 'off', on_delta=self.on_delta)
 
     def _approver(self, cfg):
-        return deny_all if cfg.approval == 'deny' else TUIApprover(self)  # "Alles erlaubt" is a mode, sudo still asks
+        return deny_all if cfg.approval == 'deny' else TUIApprover(self)  # "allow everything" is a mode, sudo still asks
 
     def _confirm(self, cfg):
         if cfg.approval == 'yes':
@@ -913,7 +913,7 @@ class KchTUI:
     def _template_commands(self) -> dict:
         from ..mentions import load_commands
         try:
-            return {name: f'{c.description} ({c.source if c.source == "built-in" else "template"})'
+            return {name: f'{c.description} ({"built-in" if c.source == "eingebaut" else "template"})'
                     for name, c in load_commands(self.repo).items()}
         except OSError:
             return {}

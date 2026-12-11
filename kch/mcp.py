@@ -239,11 +239,11 @@ def check_servers(servers: Any, origin: str) -> dict:
                                  + {str: 'text', list: 'list of texts', dict: 'table', bool: 'true/false',
                                     (int, float): 'number (seconds, 0 = no limit)', (bool, str): 'true/false or text'}[kind])
         if any(not isinstance(a, str) for a in conf.get('args') or []):
-            raise ValueError(f'{origin}: mcp_servers.{name}.args: texts only')
+            raise ValueError(f'{origin}: mcp_servers.{name}.args: text values only')
         tools = conf.get('tools', {})
         if any(k not in ('include', 'exclude') for k in tools) or any(
                 not isinstance(v, (list, str)) for v in tools.values()):
-            raise ValueError(f'{origin}: mcp_servers.{name}.tools: allowed are include and exclude (lists)')
+            raise ValueError(f'{origin}: mcp_servers.{name}.tools: allowed: include and exclude (lists)')
     return servers
 
 

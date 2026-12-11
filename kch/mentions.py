@@ -133,7 +133,7 @@ class Command:
     name: str
     description: str
     template: str
-    source: str  # "built-in" or the file
+    source: str  # "eingebaut" (built in) or the file
     trusted: bool = True  # built in or the user's own: its text counts as the human's (grants); project files do not
 
 
@@ -162,7 +162,7 @@ def command_dirs(repo: Optional[Path]) -> list[Path]:
 def load_commands(repo: Optional[Path]) -> dict[str, Command]:
     """Built in, then the project's, then the user's own (later wins). A project file (a cloned repository)
     never replaces a built in or the user's command, and its text is no permission (``trusted`` False)."""
-    out = {name: Command(name, desc, template, 'built-in') for name, (desc, template) in BUILTIN.items()}
+    out = {name: Command(name, desc, template, 'eingebaut') for name, (desc, template) in BUILTIN.items()}
     user_dir = command_dirs(None)[0]
     for folder in [*command_dirs(repo)[1:], user_dir]:
         if not folder.is_dir():

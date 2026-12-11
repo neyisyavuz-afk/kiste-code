@@ -309,8 +309,8 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
         health.checkpoint_ok = any(fnmatch.fnmatchcase(health.checkpoint.lower(), m.lower())
                                    for m in profile.checkpoint_match)
         if not health.checkpoint_ok:
-            how = profile.switch or (f'restarting {profile.service}' if profile.service else 'a service restart')
-            health.notes.append(f'loaded is {health.checkpoint}, profile expects {profile.checkpoint or "/".join(profile.checkpoint_match)}')
+            how = profile.switch or (f'a restart of {profile.service}' if profile.service else 'a service restart')
+            health.notes.append(f'{health.checkpoint} is loaded, profile expects {profile.checkpoint or "/".join(profile.checkpoint_match)}')
             health.hint = f'switching needs {how} (only after confirmation)'
     elif not health.checkpoint and shared:
         health.notes.append('same service – checkpoint unknown')

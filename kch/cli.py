@@ -59,7 +59,7 @@ def _common(p: argparse.ArgumentParser, with_repo: bool = True) -> None:
                         '(only blocklist, deny rules and sudo stay), plan = read and plan only')
     p.add_argument('--plan', action='store_true', help='= --mode plan')
     p.add_argument('--yes', '-y', action='store_true', help='= --mode all: without asking (except sudo, deny rules, blocklist)')
-    p.add_argument('--non-interactive', action='store_true', help='no questions: what would ask is refused')
+    p.add_argument('--non-interactive', action='store_true', help='no questions: anything that would ask is refused')
     p.add_argument('--allow', action='append', metavar='PERMISSION',
                    help='permission for the session, e.g. sudo,force-push,commit,outside:/etc/nginx (see README)')
     p.add_argument('--browser', choices=['auto', 'on', 'off'])
@@ -77,7 +77,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument('--json', action='store_true',
                      help='events as JSON lines on stdout (CI/scripts), at the end {"type": "result", …}')
     _common(run)
-    undo = sub.add_parser('undo', help="take back a run's file changes of its last task")
+    undo = sub.add_parser('undo', help="take back the last task's file changes of a run")
     undo.add_argument('run', nargs='?', default='last', help='run directory, its name or "last" (default)')
     undo.add_argument('--repo', default='.', help='repository whose last run is meant ("last"; default: current directory)')
     undo.add_argument('--yes', '-y', action='store_true', help='take back without asking')
@@ -829,7 +829,7 @@ def main(argv: list[str] | None = None) -> int:
     if problem:
         print(f'error: {problem}', file=sys.stderr)
         return 2
-    # Questions go to the human (terminal) unless --non-interactive; "Alles erlaubt" (--yes) is the mode,
+    # Questions go to the human (terminal) unless --non-interactive; "allow everything" (--yes) is the mode,
     # so sudo and ask rules still reach the human.
     approver = approver_for('deny' if cfg.approval == 'deny' else 'ask')
     as_json = getattr(args, 'json', False)
