@@ -405,3 +405,17 @@ def test_runner_exception_is_recorded_as_rejected_attempt(tmp_path, monkeypatch)
     assert rejected['manifest']['arm'] == 'candidate'
     assert rejected['infrastructure_error'] == 'infrastructure down'
     assert not bench.load_results(block / 'raw')
+
+
+def test_toolchain_env_only_when_asked(monkeypatch, tmp_path):
+    rb = _module()
+    for name in ('BENCH_CHROME', 'BENCH_NODE_TYPES', 'NODE_OPTIONS'):
+        monkeypatch.delenv(name, raising=False)
+    assert rb.hidden_env() == {} and rb.node_types_env() == {}
+    monkeypatch.setenv('BENCH_CHROME', '/usr/bin/google-chrome')
+    monkeypatch.setenv('BENCH_NODE_TYPES', str(tmp_path))
+    env = rb.hidden_env()
+    assert env['PYTEST_PLUGINS'] == 'pytest_system_chrome' and str(rb.RUNNER) in env['PYTHONPATH']
+    assert env['NODE_PATH'] == str(tmp_path / 'node_modules')
+    assert env['NODE_OPTIONS'] == f'--import {rb.RUNNER / "node_strip_types.mjs"}'
+    assert (rb.RUNNER / 'node_strip_types.mjs').is_file() and (rb.RUNNER / 'pytest_system_chrome.py').is_file()

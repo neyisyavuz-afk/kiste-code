@@ -63,6 +63,27 @@ ORDERS = {
 DEFAULT_ORDER = 'counterbalance'
 WATCHDOG_IDLE_S = 1800.0  # one rule for every arm: no progress this long ends the run visibly (stop_reason)
 PROFILE = os.environ.get('BENCH_PROFILE', 'qwen38-vllm')
+RUNNER = Path(__file__).resolve().parent
+
+
+def node_types_env():
+    """Type stripping for a Node without built-in TypeScript (BENCH_NODE_TYPES = directory with
+    node_modules/amaro); for the agent run and the hidden tests alike. Empty when not set."""
+    base = os.environ.get('BENCH_NODE_TYPES')
+    if not base:
+        return {}
+    return {'NODE_PATH': str(Path(base).expanduser() / 'node_modules'),
+            'NODE_OPTIONS': f'--import {RUNNER / "node_strip_types.mjs"} {os.environ.get("NODE_OPTIONS", "")}'.strip()}
+
+
+def hidden_env():
+    """Hidden tests only: an installed Chrome instead of Playwright's download (BENCH_CHROME) and Node type
+    stripping (BENCH_NODE_TYPES)."""
+    env = node_types_env()
+    if os.environ.get('BENCH_CHROME'):
+        env['PYTHONPATH'] = os.pathsep.join(filter(None, [str(RUNNER), os.environ.get('PYTHONPATH')]))
+        env['PYTEST_PLUGINS'] = 'pytest_system_chrome'
+    return env
 
 
 def key():
@@ -193,6 +214,7 @@ def run_cmd(cmd, cwd, log_path, extra_env=None, idle_s=WATCHDOG_IDLE_S, poll_s=1
     env = dict(os.environ)
     env.update(KCH_API_KEY=key(), PWD=str(cwd))
     env.pop('KCH_LEVERS', None)
+    env.update(node_types_env())
     env.update(extra_env or {})
     payload = json.dumps(dict(cmd=cmd, log_path=str(log_path.resolve()), idle_s=idle_s,
                               poll_s=poll_s, grace_s=grace_s))
@@ -399,7 +421,7 @@ def hidden_tests(task, target, log_dir):
     hidden = BENCH / 'hidden' / task
     py = hidden / 'test_acceptance.py'
     js = hidden / 'test_acceptance.mjs'
-    env = dict(os.environ)
+    env = dict(os.environ, **hidden_env())
     env['TARGET_DIR'] = str(target)
     if py.is_file():
         cmd = [str(KCH_PY), '-m', 'pytest', '-q', str(py)]

@@ -11,8 +11,17 @@
   repository; without them only `--dry-run` works).
 - `KCH_API_KEY` in the environment or a key file (`BENCH_KEY_FILE`).
   Manifest and measurements contain no headers or keys.
-- `/tmp/bench-venv/bin/python` contains pytest and, if needed, Playwright. The
-  environment is linked as `.venv` into the fresh run copy.
+- `/tmp/bench-venv/bin/python` contains pytest and, for T06 and T14, Playwright
+  (`pip install playwright`). The environment is linked as `.venv` into the fresh run copy.
+- Browser tasks (T06, T14) without Playwright's browser download: `BENCH_CHROME=/usr/bin/google-chrome`
+  makes `chromium.launch()` in the hidden tests start that Chrome (fresh headless instance, temporary
+  profile; [`pytest_system_chrome.py`](pytest_system_chrome.py)).
+- TypeScript tasks (T12) need a Node that strips types (`node --experimental-strip-types`).
+  Distribution builds of Node 22 often lack it (`ERR_NO_TYPESCRIPT`). Then install amaro, the stripper
+  Node itself uses, and point `BENCH_NODE_TYPES` at that directory:
+  `npm install --prefix ~/.cache/bench-node-types amaro` and `BENCH_NODE_TYPES=~/.cache/bench-node-types`.
+  Agent run and hidden tests then get `NODE_OPTIONS=--import bench/runner/node_strip_types.mjs`; enums and
+  namespaces stay errors, as with Node's own type stripping.
 - Per arm one pinned, already installed program. For kch 0.4.2 use the own
   venv from the tag `v0.4.2`. Both programs must report the version given in advance.
   For kch the installed package is also hashed.
