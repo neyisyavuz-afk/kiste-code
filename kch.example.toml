@@ -37,7 +37,7 @@ sandbox_network = true          # false: no outside network; shell, servers, bro
 # sandbox_hide = ["~/.hermes", "~/.config/kch", "~/.ssh"]   # hidden inside the sandbox (default without ~/.ssh)
 # sandbox_writable: default = toolchain folders (~/.cache, ~/.local, ~/.npm, ~/.cargo, ~/go, ...)
 # grants = ["commit"]           # permissions for every session: sudo, commit, push, force-push, discard, history, outside:/path, all
-approval = "ask"                # ask: normal work without questions, only real risks ask (j/a/N) | yes | deny
+approval = "ask"                # ask: normal work without questions, only real risks ask (y/a/N) | yes | deny
 # allow_commands = ['^git commit -m ', '^git checkout -b ']   # allowed without asking (regex)
 # deny_commands = ['\bgit\s+push\b.*--force']   # always refused, even with a grant or approval=yes
 write_guard = true              # write_file over an unread file: hint + old content stored (no refusal)

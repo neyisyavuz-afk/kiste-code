@@ -48,7 +48,7 @@ class Terminal:
 
 
 def normalize(text: str, repo: Path) -> str:
-    text = re.sub(r'\d{8}-\d{6}(-\d+)?', 'JJJJMMTT-hhmmss', text)
+    text = re.sub(r'\d{8}-\d{6}(-\d+)?', 'YYYYMMDD-HHMMSS', text)
     text = re.sub(r'~?\d+(\.\d+)?k/150k', '~N/150k', text)
     text = re.sub(r'ctx [▰▱]{10}', 'ctx ▱▱▱▱▱▱▱▱▱▱', text)  # the bar follows the token count (tool list per machine)
     text = re.sub(r'↑\S+ ↓\S+', '↑N ↓N', text)

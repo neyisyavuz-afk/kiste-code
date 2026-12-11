@@ -713,10 +713,10 @@ class KchTUI:
                 self.health[name] = self.health_fn(probe, self.profiles)
                 health = self.health[name]
                 if not health.reachable or health.model_present is False or health.checkpoint_ok is False:
-                    self._note('warn', f'Modell {name}: {mp.describe(prof, health)}'
+                    self._note('warn', f'model {name}: {mp.describe(prof, health)}'
                                + (f'\n{health.hint}' if health.hint else ''))
                 elif health.notes:
-                    self._note('warn', f'Modell {name}: ' + ' · '.join(health.notes))
+                    self._note('warn', f'model {name}: ' + ' · '.join(health.notes))
             else:
                 health = None
             run_cfg, window_note = mp.served_window(cfg, health)

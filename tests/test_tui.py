@@ -377,7 +377,8 @@ def test_pty_smoke_kch_without_arguments(repo, tmp_path):
         master, slave = os.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 110, 0, 0))
         env = {**os.environ, 'KCH_CONFIG': str(config), 'XDG_STATE_HOME': str(tmp_path / 'xdg'),
-               'TERM': 'xterm-256color', 'PROMPT_TOOLKIT_NO_CPR': '1'}
+               'TERM': 'xterm-256color', 'PROMPT_TOOLKIT_NO_CPR': '1',
+               'PYTHONPATH': str(Path(__file__).resolve().parents[1])}  # the code of this tree, not an installed copy
         proc = subprocess.Popen([sys.executable, '-m', 'kch'], cwd=repo, stdin=slave, stdout=slave, stderr=slave,
                                 env=env, start_new_session=True)
         os.close(slave)
