@@ -103,7 +103,7 @@ def test_m1_effort_for_the_qwen_template():
     assert effort_fields(extra, 'off') == {'chat_template_kwargs': {'x': 1, 'enable_thinking': False}}
     mapped = Config(model=TEST_MODEL, reasoning_effort_map={'high': 'xhigh'})  # the profile's map: the human's own choice
     assert effort_fields(mapped, 'high') == {'chat_template_kwargs': {'reasoning_effort': 'xhigh'}}
-    assert effort_note(mapped, 'high') == ' (gesendet als xhigh)'
+    assert effort_note(mapped, 'high') == ' (sent as xhigh)'
     other = Config(model='gpt-x', reasoning_effort_via='reasoning_effort')  # other routes: high stays high
     assert effort_fields(other, 'high') == {'reasoning_effort': 'high'} and effort_fields(other, 'off') == {}
 
@@ -112,7 +112,7 @@ def test_m1_status_line_and_report_name_the_sent_level(repo, cfg):
     cfg.reasoning_effort = 'high'
     agent = Agent(cfg, ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))]), repo)
     result = agent.run('Schau')
-    assert 'effort high' in result.report and 'gesendet als' not in result.report  # sent unchanged
+    assert 'effort high' in result.report and 'sent as' not in result.report  # sent unchanged
     assert agent.effort == 'high'  # the human's level stays; kch never changes it
 
 

@@ -46,8 +46,8 @@ def test_mentions_attach_text_files_and_name_images(repo, cfg):
     model = ScriptedModel([step(call('finish', summary='-', result='keine_aenderung_noetig'))])
     Agent(cfg, model, repo).run('Repariere add, Hinweise in @notiz.md, Screenshot @bild.png')
     task = model.requests[0]['messages'][1]['content']
-    assert 'Vom Menschen mit @ angehängt' in task and 'Bitte auch mul prüfen.' in task
-    assert 'bild.png (Bild – das Modell sieht keine Bilder' in task
+    assert 'Attached by the human with @' in task and 'Bitte auch mul prüfen.' in task
+    assert 'bild.png (image – the model sees no images' in task
     cfg.vision = True
     model = ScriptedModel([step(call('finish', summary='-', result='keine_aenderung_noetig'))])
     Agent(cfg, model, repo).run('Was zeigt @bild.png?')
@@ -90,7 +90,7 @@ def test_run_accepts_a_slash_command(repo, cfg, monkeypatch, capsys):
         return ScriptedModel(script)
     monkeypatch.setattr('kch.cli.OpenAIChatModel', model)
     assert main(['run', '/review', '--repo', str(repo), '--sandbox', 'none', '--quiet', '--state-dir', cfg.state_dir]) == 0
-    assert 'wie ein sorgfältiger Reviewer' in seen['task']
+    assert 'like a careful reviewer' in seen['task']
 
 
 def test_resume_fork_keeps_the_original(repo, cfg, monkeypatch, capsys):
@@ -103,7 +103,7 @@ def test_resume_fork_keeps_the_original(repo, cfg, monkeypatch, capsys):
     original = sorted(p for p in cfg.runs_dir().iterdir() if (p / 'session.json').is_file())[0]
     before = json.loads((original / 'session.json').read_text())
     assert main(['resume', original.name, 'Zweiter', '--fork', *base]) == 0
-    assert 'Verzweigt' in capsys.readouterr().err
+    assert 'branched' in capsys.readouterr().err
     forks = [p for p in cfg.runs_dir().iterdir() if p.name.endswith('-fork')]
     assert len(forks) == 1
     after = json.loads((forks[0] / 'session.json').read_text())

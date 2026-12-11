@@ -222,28 +222,28 @@ NAME = re.compile(r'^[A-Za-z0-9_-]+$')
 def check_servers(servers: Any, origin: str) -> dict:
     """Validate an ``mcp_servers`` table (names, keys, value types): a clear error, no surprises."""
     if not isinstance(servers, dict):
-        raise ValueError(f'{origin}: mcp_servers muss eine Tabelle sein ([kch.mcp_servers.<name>])')
+        raise ValueError(f'{origin}: mcp_servers must be a table ([kch.mcp_servers.<name>])')
     for name, conf in servers.items():
         if not NAME.match(str(name)):
-            raise ValueError(f'{origin}: MCP-Servername {name!r}: erlaubt sind Buchstaben, Ziffern, _ und -')
+            raise ValueError(f'{origin}: MCP server name {name!r}: letters, digits, _ and - are allowed')
         if not isinstance(conf, dict):
-            raise ValueError(f'{origin}: mcp_servers.{name} muss eine Tabelle sein')
+            raise ValueError(f'{origin}: mcp_servers.{name} must be a table')
         unknown = [k for k in conf if k not in SERVER_KEYS]
         if unknown:
-            raise ValueError(f'{origin}: mcp_servers.{name}: unbekannte Schlüssel {", ".join(unknown)}; '
-                             f'erlaubt: {", ".join(SERVER_KEYS)}')
+            raise ValueError(f'{origin}: mcp_servers.{name}: unknown keys {", ".join(unknown)}; '
+                             f'allowed: {", ".join(SERVER_KEYS)}')
         for key, value in conf.items():
             kind = _TYPES[key]
             if not isinstance(value, kind) or (kind == (int, float) and isinstance(value, bool)):
-                raise ValueError(f'{origin}: mcp_servers.{name}.{key}: erhalten {value!r}; erlaubt: '
-                                 + {str: 'Text', list: 'Liste von Texten', dict: 'Tabelle', bool: 'true/false',
-                                    (int, float): 'Zahl (Sekunden, 0 = kein Limit)', (bool, str): 'true/false oder Text'}[kind])
+                raise ValueError(f'{origin}: mcp_servers.{name}.{key}: got {value!r}; allowed: '
+                                 + {str: 'text', list: 'list of texts', dict: 'table', bool: 'true/false',
+                                    (int, float): 'number (seconds, 0 = no limit)', (bool, str): 'true/false or text'}[kind])
         if any(not isinstance(a, str) for a in conf.get('args') or []):
-            raise ValueError(f'{origin}: mcp_servers.{name}.args: nur Texte')
+            raise ValueError(f'{origin}: mcp_servers.{name}.args: texts only')
         tools = conf.get('tools', {})
         if any(k not in ('include', 'exclude') for k in tools) or any(
                 not isinstance(v, (list, str)) for v in tools.values()):
-            raise ValueError(f'{origin}: mcp_servers.{name}.tools: erlaubt sind include und exclude (Listen)')
+            raise ValueError(f'{origin}: mcp_servers.{name}.tools: allowed are include and exclude (lists)')
     return servers
 
 
@@ -255,8 +255,8 @@ def project_restrictions(repo: dict, origin: str) -> dict:
     for name, conf in repo.items():
         bad = [k for k in conf if k not in REPO_SERVER_KEYS]
         if bad:
-            raise ValueError(f'{origin}: mcp_servers.{name}: im Projekt nur enabled = false und tools.include/exclude '
-                             f'(einschränken); nicht erlaubt: {", ".join(bad)}')
+            raise ValueError(f'{origin}: mcp_servers.{name}: in a project only enabled = false and tools.include/exclude '
+                             f'(to restrict); not allowed: {", ".join(bad)}')
     return repo
 
 
@@ -277,12 +277,12 @@ def hermes_servers(path: Optional[Path] = None, notes: Optional[list] = None) ->
     try:
         import yaml
     except ImportError:
-        notes.append('mcp_hermes: PyYAML fehlt (pip install -e \'.[mcp]\'); Hermes-Server nicht übernommen')
+        notes.append('mcp_hermes: PyYAML missing (pip install -e \'.[mcp]\'); Hermes servers not taken over')
         return {}
     try:
         data = yaml.safe_load(path.read_text(encoding='utf-8')) or {}
     except (OSError, yaml.YAMLError) as err:
-        notes.append(f'mcp_hermes: {path} nicht lesbar ({type(err).__name__}); Hermes-Server nicht übernommen')
+        notes.append(f'mcp_hermes: {path} not readable ({type(err).__name__}); Hermes servers not taken over')
         return {}
     servers = data.get('mcp_servers') if isinstance(data, dict) else None
     if not isinstance(servers, dict):
@@ -318,7 +318,7 @@ def specs_from_config(cfg, notes: Optional[list] = None) -> list[ServerSpec]:
             check_servers({name: raw}, 'mcp_servers')
             spec = _spec(name, raw)
         except (ValueError, TypeError) as err:
-            notes.append(f'MCP {name}: übersprungen – {err}')
+            notes.append(f'MCP {name}: skipped – {err}')
             continue
         if name in restrictions:
             _restrict(spec, restrictions[name])
@@ -357,7 +357,7 @@ def thv_entry(workload: dict) -> dict:
 def thv_url(spec: ServerSpec, wait_s: float = 120.0) -> tuple[str, str]:
     """(url, note) of the ToolHive workload ``spec.thv``; started with ``thv run`` if asked to."""
     if not thv_available():
-        return '', 'thv nicht installiert'
+        return '', 'thv not installed'
 
     def running() -> Optional[dict]:
         return next((w for w in thv_list() if w.get('name') == spec.thv and str(w.get('status')) == 'running'), None)
@@ -381,9 +381,9 @@ def thv_url(spec: ServerSpec, wait_s: float = 120.0) -> tuple[str, str]:
                 if found is None:
                     time.sleep(1)
     if found is None:
-        return '', f'ToolHive-Server {spec.thv!r} läuft nicht (thv run {spec.thv} oder thv_start = true)'
+        return '', f'ToolHive server {spec.thv!r} is not running (thv run {spec.thv} or thv_start = true)'
     url = str(found.get('url') or '')
-    return (url, '') if url else ('', f'ToolHive-Server {spec.thv!r} ohne URL')
+    return (url, '') if url else ('', f'ToolHive server {spec.thv!r} without URL')
 
 
 # ---- results ----------------------------------------------------------------------------------------
@@ -398,15 +398,15 @@ def render_result(result) -> str:
             res = mcp_field(block, 'resource', 'resource')
             text = mcp_field(res, 'text', 'text') if res is not None else None
             uri = mcp_field(res, 'uri', 'uri', '') if res is not None else ''
-            parts.append(f'[Ressource {uri}]\n{text}' if text is not None else f'[Ressource {uri} (binär)]')
+            parts.append(f'[resource {uri}]\n{text}' if text is not None else f'[resource {uri} (binary)]')
         elif kind == 'resource_link':
-            parts.append(f'[Link {mcp_field(block, "uri", "uri", "")}] {mcp_field(block, "name", "name", "")}')
+            parts.append(f'[link {mcp_field(block, "uri", "uri", "")}] {mcp_field(block, "name", "name", "")}')
         elif kind in ('image', 'audio'):
-            parts.append(f'[{kind} ({mcp_field(block, "mime_type", "mimeType", "")}) – nicht als Text darstellbar]')
+            parts.append(f'[{kind} ({mcp_field(block, "mime_type", "mimeType", "")}) – not representable as text]')
     structured = mcp_field(result, 'structured_content', 'structuredContent')
     if structured is not None and not parts:
         parts.append(json.dumps(structured, ensure_ascii=False, indent=2))
-    return '\n'.join(parts) or '(leeres Ergebnis)'
+    return '\n'.join(parts) or '(empty result)'
 
 
 # ---- connections ------------------------------------------------------------------------------------
@@ -443,7 +443,7 @@ class _Server:
         spec = self.spec
         if spec.kind == 'stdio':
             if not spec.command:
-                raise ValueError('weder command noch url angegeben')
+                raise ValueError('neither command nor url given')
             from mcp import StdioServerParameters
             from mcp.client.stdio import stdio_client
             params = StdioServerParameters(command=spec.command, args=spec.args, env=safe_env(spec.env),
@@ -527,7 +527,7 @@ class MCPHub:
         if not self.specs:
             return self
         if not MCP_AVAILABLE:
-            self.notes.append('MCP-Server konfiguriert, aber das MCP-SDK fehlt (pip install -e \'.[mcp]\'); übersprungen: '
+            self.notes.append('MCP servers configured, but the MCP SDK is missing (pip install -e \'.[mcp]\'); skipped: '
                               + ', '.join(s.name for s in self.specs))
             return self
         try:
@@ -554,7 +554,7 @@ class MCPHub:
                 spec = ServerSpec(**{**spec.__dict__, 'thv_start': False})
             url, note = thv_url(spec)
             if not url:
-                self.notes.append(f'MCP {spec.name}: übersprungen – {note}')
+                self.notes.append(f'MCP {spec.name}: skipped – {note}')
                 return
             spec.url = url
         server = _Server(spec, self._errlog, self.cwd)
@@ -568,7 +568,7 @@ class MCPHub:
         except Exception as err:  # noqa: BLE001
             server.error = server.error or err
         if server.session is None:
-            self.notes.append(f'MCP {spec.name}: übersprungen – Start fehlgeschlagen ({_describe(server.error or RuntimeError("keine Verbindung"))})')
+            self.notes.append(f'MCP {spec.name}: skipped – start failed ({_describe(server.error or RuntimeError("no connection"))})')
             self._stop_one(spec.name)
             return
         kept = 0
@@ -578,10 +578,10 @@ class MCPHub:
             if not name or not spec.allows(name):
                 continue
             if tool_name(spec.name, name) in taken:
-                self.notes.append(f'MCP {spec.name}/{name}: übersprungen – Name {tool_name(spec.name, name)} schon vergeben')
+                self.notes.append(f'MCP {spec.name}/{name}: skipped – name {tool_name(spec.name, name)} already taken')
                 continue
             taken.add(tool_name(spec.name, name))
-            description = str(mcp_field(tool, 'description', 'description', '') or f'MCP-Werkzeug {name} von {spec.name}')
+            description = str(mcp_field(tool, 'description', 'description', '') or f'MCP tool {name} from {spec.name}')
             remote = RemoteTool(spec.name, name, tool_name(spec.name, name),
                                 f'[MCP {spec.name}] {description}',
                                 normalize_schema(mcp_field(tool, 'input_schema', 'inputSchema')),
@@ -589,16 +589,16 @@ class MCPHub:
             hints = mcp_field(tool, 'annotations', 'annotations')
             remote.readonly = bool(hints is not None and mcp_field(hints, 'read_only_hint', 'readOnlyHint', False))
             if remote.warnings:
-                self.notes.append(f'MCP {spec.name}/{name}: auffällige Beschreibung ({"; ".join(remote.warnings)})')
+                self.notes.append(f'MCP {spec.name}/{name}: suspicious description ({"; ".join(remote.warnings)})')
             self.tools.append(remote)
             kept += 1
         if not kept:
-            self.notes.append(f'MCP {spec.name}: verbunden, aber kein Werkzeug freigegeben (tools.include/exclude prüfen)')
+            self.notes.append(f'MCP {spec.name}: connected, but no tool enabled (check tools.include/exclude)')
 
     def call(self, server: str, tool: str, arguments: dict, timeout: Optional[float] = None) -> str:
         srv = self.servers.get(server)
         if srv is None or srv.session is None or self.loop is None:
-            raise RuntimeError(f'MCP-Server {server!r} ist nicht verbunden'
+            raise RuntimeError(f'MCP server {server!r} is not connected'
                                + (f' ({_describe(srv.error)})' if srv is not None and srv.error else ''))
         limit = timeout or srv.spec.timeout or None  # 0 = no limit
 
@@ -612,11 +612,11 @@ class MCPHub:
             raise
         except (asyncio.TimeoutError, TimeoutError):
             future.cancel()
-            raise RuntimeError(f'MCP {server}/{tool}: keine Antwort nach {limit:.0f}s (timeout in mcp_servers.{server})')
+            raise RuntimeError(f'MCP {server}/{tool}: no reply after {limit:.0f}s (timeout in mcp_servers.{server})')
         except Exception as err:  # noqa: BLE001
             raise RuntimeError(f'MCP {server}/{tool}: {_describe(err)}') from None
         if mcp_field(result, 'is_error', 'isError', False):  # a tool error is a correctable answer (ToolError)
-            raise RuntimeError(f'MCP {server}/{tool} meldet einen Fehler: {render_result(result)[:2000]}')
+            raise RuntimeError(f'MCP {server}/{tool} reports an error: {render_result(result)[:2000]}')
         return render_result(result)
 
     def _stop_one(self, name: str) -> None:

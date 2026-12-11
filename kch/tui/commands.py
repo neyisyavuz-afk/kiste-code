@@ -3,7 +3,7 @@
 The completer follows Hermes-Agent's ``hermes_cli/commands_completion.py`` (MIT, © 2025 Nous
 Research): ``/``-prefix completion of the command names with their description as meta text,
 picker commands without a trailing space, argument completion for the first word after a command
-(here: profile names for ``/model``, stored runs for ``/resume``) and ``@datei`` paths.
+(here: profile names for ``/model``, stored runs for ``/resume``) and ``@file`` paths.
 """
 from __future__ import annotations
 
@@ -13,47 +13,47 @@ from typing import Callable, Iterable
 from prompt_toolkit.completion import Completer, Completion
 
 COMMANDS: dict[str, str] = {
-    '/help': 'Befehle und Tasten',
-    '/model': 'Modellprofil wählen (startet eine neue Sitzung)',
-    '/models': 'Profile mit Status anzeigen',
-    '/diff': 'git diff des Arbeitsbaums',
-    '/undo': 'Dateiänderungen des letzten Auftrags zurücknehmen',
-    '/notes': 'Notizblock des Modells',
-    '/status': 'Sitzung: Schritte, Tests, Prozesse, Erlaubnisse',
-    '/report': 'letzten Bericht vollständig zeigen',
-    '/resume': 'gespeicherte Sitzung fortsetzen',
-    '/new': 'neue Sitzung (gleiches Profil)',
-    '/fork': 'Sitzung verzweigen (Kopie fortsetzen; die alte bleibt)',
-    '/clear': 'Anzeige leeren (Sitzung bleibt)',
-    '/compact': 'Kontext jetzt kompaktieren (Notes-Turn des Modells)',
-    '/mode': 'Berechtigungsmodus: ask | auto | plan | all (Shift-Tab wechselt)',
-    '/permissions': 'Modus und Regeln (allow/ask/deny) anzeigen',
-    '/effort': 'Denkstufe des Modells: off | low | medium | high | xhigh (ab dem nächsten Auftrag)',
-    '/theme': 'Farbschema: dark | light | mono',
-    '/approve': 'offene Freigabe einmal erlauben',
-    '/deny': 'offene Freigabe ablehnen',
-    '/trace': 'letzte Trace-Ereignisse',
-    '/reasoning': 'Denken ein-/ausklappen (Strg-O)',
-    '/exit': 'beenden (auch Strg-D)',
-    '/quit': 'beenden',
+    '/help': 'commands and keys',
+    '/model': 'choose a model profile (starts a new session)',
+    '/models': 'profiles with their status',
+    '/diff': 'git diff of the working tree',
+    '/undo': "take back the last task's file changes",
+    '/notes': "the model's notepad",
+    '/status': 'session: steps, tests, processes, permissions',
+    '/report': 'show the last report in full',
+    '/resume': 'continue a stored session',
+    '/new': 'new session (same profile)',
+    '/fork': 'branch the session (continue a copy; the old one stays)',
+    '/clear': 'clear the view (the session stays)',
+    '/compact': "compact the context now (the model's notes turn)",
+    '/mode': 'permission mode: ask | auto | plan | all (Shift-Tab cycles)',
+    '/permissions': 'show mode and rules (allow/ask/deny)',
+    '/effort': 'reasoning effort of the model: off | low | medium | high | xhigh (from the next task)',
+    '/theme': 'colour scheme: dark | light | mono',
+    '/approve': 'allow the open approval once',
+    '/deny': 'refuse the open approval',
+    '/trace': 'last trace events',
+    '/reasoning': 'show/hide reasoning (Ctrl-O)',
+    '/exit': 'quit (also Ctrl-D)',
+    '/quit': 'quit',
 }
 PICKER_COMMANDS = frozenset({'/model', '/resume'})
 
-HELP = """Eingabe
-  Enter            senden            Strg-J / Alt-Enter  neue Zeile
-  ↑ / ↓            Verlauf           Tab                 Befehl ergänzen
-  Shift-Tab        Berechtigungsmodus wechseln: Fragen → Auto-Bearbeiten → Plan → Alles erlaubt
-  @datei           Auftrag aus einer Datei; @pfad im Text hängt die Datei an (Bilder mit vision)
-  /commit /pr /review /init  Auftragsvorlagen; eigene: .kch/commands/<name>.md, ~/.config/kch/commands/
-Während ein Auftrag läuft
-  Strg-C           nur den laufenden Schritt abbrechen (Modellantwort oder Befehl);
-                   zweimal schnell: beenden nach Rückfrage
-  Eingabe + Enter  wird nach dem laufenden Auftrag gesendet
-Anzeige
-  Bild↑ / Bild↓    Verlauf blättern   Strg-O   Denken ein-/ausklappen   Esc  Ansicht schließen
-Beenden: /exit oder Strg-D (Prozesse und Browser der Sitzung werden beendet)
+HELP = """Input
+  Enter            send              Ctrl-J / Alt-Enter  new line
+  ↑ / ↓            history           Tab                 complete a command
+  Shift-Tab        cycle permission mode: Ask → Auto-edit → Plan → Allow all
+  @file            task from a file; @path in the text attaches that file (images with vision)
+  /commit /pr /review /init  task templates; your own: .kch/commands/<name>.md, ~/.config/kch/commands/
+While a task runs
+  Ctrl-C           abort only the running step (model reply or command);
+                   twice quickly: quit after asking
+  input + Enter    is sent after the running task
+Display
+  PgUp / PgDn      scroll history     Ctrl-O   show/hide reasoning     Esc  close the view
+Quit: /exit or Ctrl-D (processes and the session's browser are ended)
 
-Befehle
+Commands
 """ + '\n'.join(f'  {name:<11} {desc}' for name, desc in COMMANDS.items())
 
 

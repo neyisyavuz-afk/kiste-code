@@ -88,9 +88,9 @@ def choice_panel(title: str, body: list[str], labels: list[str], selected: int, 
     budget = max(4, term_rows - 7)  # header, status, rule, input, footer stay visible
     keep = max(2, budget // 3)
     if len(body_rows) > keep and state.get('keep_tail'):  # a log tail: the head line and the last lines stay
-        body_rows = body_rows[:1] + ['… (gekürzt, ganzer Text im Verlauf)'] + body_rows[-max(1, keep - 2):]
+        body_rows = body_rows[:1] + ['… (shortened, full text in the transcript)'] + body_rows[-max(1, keep - 2):]
     elif len(body_rows) > keep:  # the end of the body is cut first (keep the command on top)
-        body_rows = body_rows[:max(1, budget // 3 - 1)] + ['… (gekürzt)']
+        body_rows = body_rows[:max(1, budget // 3 - 1)] + ['… (shortened)']
     wrapped = [prefix_wrapped_rows(label, inner - 5, '', '') for label in labels]
     offset, visible = picker_viewport(selected, state.get('_scroll', 0), len(labels), term_rows)
     while visible > 1 and len(body_rows) + 4 + sum(len(w) for w in wrapped[offset:offset + visible]) > budget:
@@ -104,7 +104,7 @@ def choice_panel(title: str, body: list[str], labels: list[str], selected: int, 
         for row in prefix_wrapped_rows(labels[i], inner - len(lead), lead, ' ' * len(lead)):
             choice_rows.append((i, row))
     if offset + visible < len(labels):
-        hint = f'{hint} · ↓ {len(labels) - offset - visible} weitere'
+        hint = f'{hint} · ↓ {len(labels) - offset - visible} more'
     panel = Panel(f'class:{style}-border', box, title, f'class:{style}-title')
     for row in body_rows:
         panel.row(f'class:{style}-body', row)

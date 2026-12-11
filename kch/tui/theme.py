@@ -58,5 +58,5 @@ def styles(theme: str = 'dark') -> dict[str, str]:
     }
 
 
-MODE_BADGE = {'ask': ('mode-ask', '? Fragen'), 'auto': ('mode-auto', '⏵ Auto-Bearbeiten'),
-              'plan': ('mode-plan', '⏸ Plan'), 'all': ('mode-all', '⏵⏵ Alles erlaubt')}
+MODE_BADGE = {'ask': ('mode-ask', '? Ask'), 'auto': ('mode-auto', '⏵ Auto-edit'),
+              'plan': ('mode-plan', '⏸ Plan'), 'all': ('mode-all', '⏵⏵ Allow all')}

@@ -1,0 +1,40 @@
+ kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+
+──── new session · profile qwen38-uncensored · qwen3.8-27b-uncensored · run JJJJMMTT-hhmmss-… ────
+
+› Veröffentliche den Stand
+
+● shell  git push origin main  running …
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭─ Approval needed ───────────────────────────────────────────╮
+│ $ git push origin main                                      │
+│                                                             │
+│ git push publishes commits                                  │
+│                                                             │
+│ ❯ 1. Yes, once                                              │
+│   2. Always (this session)                                  │
+│   3. Always in this project (permanent rule)                │
+│   4. No (the model goes on without it)                      │
+│                                                             │
+│ y once · a session · p project · n no · Esc/Ctrl-C = no     │
+╰─────────────────────────────────────────────────────────────╯
+────────────────────────────────────────────────────────────────────────────────────────────────────
+›
+────────────────────────────────────────────────────────────────────────────────────────────────────
+ ⠿ ● shell running … (Ctrl-C aborts only this step) ↑N ↓N  effort xhigh   ⏵ Auto-edit  (Shift-Tab
+ /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit

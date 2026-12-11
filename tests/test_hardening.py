@@ -379,7 +379,7 @@ def test_cli_allow_list_and_status_show_grants(repo, tmp_path, monkeypatch, fake
     out = io.StringIO()
     inputs = iter(['/status', '/exit'])
     chat_loop(Agent(cfg, _sudo_script(), repo), None, out=out, reader=lambda: next(inputs))
-    assert 'Erlaubnisse: sudo' in out.getvalue()
+    assert 'permissions: sudo' in out.getvalue()
 
 
 def test_outside_grant_opens_that_path_for_file_tools_and_deletes(repo, tmp_path):

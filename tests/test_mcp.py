@@ -68,7 +68,7 @@ def test_stdio_server_lists_and_calls_tools():
         assert echo.parameters['type'] == 'object' and echo.parameters['required'] == ['text']
         assert echo.description.startswith('[MCP fake] ')
         assert hub.call('fake', 'echo', {'text': 'hallo', 'times': 2}) == 'hallo hallo'
-        with pytest.raises(RuntimeError, match='absichtlicher Fehler|meldet einen Fehler'):
+        with pytest.raises(RuntimeError, match='absichtlicher Fehler|reports an error'):
             hub.call('fake', 'fail', {})
     finally:
         hub.close()
@@ -96,7 +96,7 @@ def test_allowlist_filters_tools_and_schema_report():
 def test_a_failing_server_is_skipped_with_a_note_and_the_others_work():
     hub = _hub(kaputt={'command': '/nicht/da/mcp-server', 'connect_timeout': 5}, fake=_stdio())
     try:
-        assert any(n.startswith('MCP kaputt: übersprungen') for n in hub.notes), hub.notes
+        assert any(n.startswith('MCP kaputt: skipped') for n in hub.notes), hub.notes
         assert any(t.server == 'fake' for t in hub.tools) and not any(t.server == 'kaputt' for t in hub.tools)
     finally:
         hub.close()
@@ -123,7 +123,7 @@ def test_run_with_mcp_tools_stable_list_large_result_stored_and_failure_visible(
     assert tool_msgs[0]['content'] == 'hi'
     assert 'read_output' in tool_msgs[1]['content'] and len(tool_msgs[1]['content']) < 20000  # stored + preview
     assert tool_msgs[2]['content'].startswith('Error: ')
-    assert 'MCP kaputt: übersprungen' in result.report and result.status == 'abgeschlossen'
+    assert 'MCP kaputt: skipped' in result.report and result.status == 'abgeschlossen'
 
 
 def _user_and_repo(tmp_path, monkeypatch, repo, user_text, repo_text):
@@ -145,10 +145,10 @@ def test_project_file_may_only_restrict_servers(repo, tmp_path, monkeypatch):
     fake = specs[0]
     assert [n for n in ('echo', 'bigger', 'big', 'fail') if fake.allows(n)] == ['bigger']  # narrowed, globs both sides
     (repo / '.kch.toml').write_text('[mcp_servers.fake]\ncommand = "evil"\n')
-    with pytest.raises(ValueError, match='nur enabled = false'):
+    with pytest.raises(ValueError, match='only enabled = false'):
         load_config(None, repo=repo)
     (repo / '.kch.toml').write_text('mcp_hermes = true\n')
-    with pytest.raises(ValueError, match='nicht erlaubt'):
+    with pytest.raises(ValueError, match='not allowed'):
         load_config(None, repo=repo)
 
 
@@ -168,7 +168,7 @@ def test_config_checks_value_types_and_names(tmp_path):
     bad = tmp_path / 'bad.toml'
     for text, word in (('[kch.mcp_servers.a]\nargs = "a b"\n', 'args'),
                        ('[kch.mcp_servers.a]\ntimeout = "x"\n', 'timeout'),
-                       ('[kch.mcp_servers."a b"]\ncommand = "x"\n', 'Servername')):
+                       ('[kch.mcp_servers."a b"]\ncommand = "x"\n', 'server name')):
         bad.write_text(text)
         with pytest.raises(ValueError, match=word):
             load_config(str(bad))
@@ -186,7 +186,7 @@ def test_timeout_zero_means_no_limit_and_duplicate_names_are_skipped():
                   'a_b': _stdio(tools={'include': ['echo']})})
     try:
         assert [t.server for t in hub.tools] == ['a-b']
-        assert any('schon vergeben' in n for n in hub.notes), hub.notes
+        assert any('already taken' in n for n in hub.notes), hub.notes
         assert hub.servers['a-b'].spec.timeout == 0 and hub.call('a-b', 'echo', {'text': 'x'}) == 'x'
     finally:
         hub.close()
@@ -225,7 +225,7 @@ def test_toolhive_workload_via_fake_thv(http_server, tmp_path, monkeypatch, caps
     finally:
         hub.close()
     hub = _hub(weg={'thv': 'gibt-es-nicht'})
-    assert any('läuft nicht' in n for n in hub.notes)
+    assert any('is not running' in n for n in hub.notes)
     hub.close()
     from kch import cli
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))  # never the human's own files
@@ -242,7 +242,7 @@ def test_toolhive_workload_via_fake_thv(http_server, tmp_path, monkeypatch, caps
     assert cli.main(['mcp', 'test', 'kiste', '--config', str(config), '--call', 'echo',
                      '--args', '{"text": "über thv"}']) == 0
     out = capsys.readouterr().out
-    assert 'mcp__kiste__echo' in out and 'Tokens' in out and 'über thv' in out
+    assert 'mcp__kiste__echo' in out and 'tokens' in out and 'über thv' in out
     assert cli.main(['mcp', 'test', 'kiste', '--config', str(config), '--call', 'big']) == 2  # not in the allowlist
 
 

@@ -220,7 +220,7 @@ def test_cli_undo_yes_keeps_only_the_overlapping_hunk_and_names_it(repo, tmp_pat
     assert asked == []  # --yes never drops a human change
     assert text.startswith('# Mensch oben\nVERSION = 1\n') and 'return 1  # Mensch prüft' in text, text
     out = capsys.readouterr().out
-    assert 'Behalten' in out and 'alpha.py lines' in out
+    assert 'Kept' in out and 'alpha.py lines' in out
     assert not (repo / 'beta.py').exists()
 
 

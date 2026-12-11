@@ -12,7 +12,7 @@ Health (``/v1/models``): reachable? model id served? the server's ``max_model_le
 profile's window? the loaded checkpoint (vLLM ``root``; else ``checkpoint_file``) against the
 profile's ``checkpoint_match`` (glob on the checkpoint name)? Two profiles on one port (Qwen stock/uncensored are aliases of the
 one loaded checkpoint) are never shown as the other: an unknown checkpoint is marked
-"gleicher Dienst – Checkpoint unbekannt". ``start``/``stop``/``switch`` are hints for the human;
+"same service – checkpoint unknown". ``start``/``stop``/``switch`` are hints for the human;
 kch runs one only after an explicit confirmation and never on its own.
 """
 from __future__ import annotations
@@ -57,39 +57,39 @@ def _only_refs(value: Any) -> bool:
 
 def check_profiles(table: Any, source: str) -> None:
     if not isinstance(table, dict):
-        raise ValueError(f'{source}: models muss eine Tabelle [models.<name>] sein')
+        raise ValueError(f'{source}: models must be a table [models.<name>]')
     allowed = set(CONFIG_KEYS) | set(META_KEYS)
     for name, prof in table.items():
         where = f'{source}: models.{name}'
         if not NAME.match(str(name)) or name == STANDARD:
-            raise ValueError(f'{where}: Name erlaubt: Buchstaben, Ziffern, _ . - (nicht "{STANDARD}")')
+            raise ValueError(f'{where}: name allowed: letters, digits, _ . - (not "{STANDARD}")')
         if not isinstance(prof, dict):
-            raise ValueError(f'{where}: muss eine Tabelle sein')
+            raise ValueError(f'{where}: must be a table')
         if 'levers' in prof:
             from .config import retired_levers
             retired_levers(prof['levers'], where)
         unknown = sorted(set(prof) - allowed - {'levers'})
         if unknown:
-            raise ValueError(f'{where}: unbekannte Schlüssel {", ".join(unknown)}; erlaubt: {", ".join(sorted(allowed))}')
+            raise ValueError(f'{where}: unknown keys {", ".join(unknown)}; allowed: {", ".join(sorted(allowed))}')
         for key in ('base_url', 'model'):
             if key not in prof or not isinstance(prof[key], str) or not prof[key].strip():
-                raise ValueError(f'{where}: {key} fehlt (Text)')
+                raise ValueError(f'{where}: {key} is missing (text)')
         if 'context_window' in prof and (not isinstance(prof['context_window'], int) or prof['context_window'] <= 0):
-            raise ValueError(f'{where}: context_window muss eine positive ganze Zahl sein')
+            raise ValueError(f'{where}: context_window must be a positive integer')
         if 'api_key' in prof and prof['api_key'] and not _only_refs(prof['api_key']):
-            raise ValueError(f'{where}: api_key nur als "${{UMGEBUNGSVARIABLE}}" (kein Schlüssel in Dateien)')
+            raise ValueError(f'{where}: api_key only as "${{ENVIRONMENT_VARIABLE}}" (no key in files)')
         if 'api_key_env' in prof and not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', str(prof['api_key_env'])):
-            raise ValueError(f'{where}: api_key_env ist der Name einer Umgebungsvariable')
+            raise ValueError(f'{where}: api_key_env is the name of an environment variable')
         for key, value in (prof.get('headers') or {}).items():
             if re.search(r'auth|key|token|secret', str(key), re.I) and not _only_refs(value):
-                raise ValueError(f'{where}: headers.{key} nur als "${{UMGEBUNGSVARIABLE}}"')
+                raise ValueError(f'{where}: headers.{key} only as "${{ENVIRONMENT_VARIABLE}}"')
         match = prof.get('checkpoint_match')
         if match is not None and not (isinstance(match, str) or
                                       (isinstance(match, list) and all(isinstance(m, str) for m in match))):
-            raise ValueError(f'{where}: checkpoint_match ist Text oder Liste von Texten')
+            raise ValueError(f'{where}: checkpoint_match is text or a list of texts')
         if 'start_timeout_s' in prof and (isinstance(prof['start_timeout_s'], bool) or
                                           not isinstance(prof['start_timeout_s'], int) or prof['start_timeout_s'] <= 0):
-            raise ValueError(f'{where}: start_timeout_s muss eine positive ganze Zahl (Sekunden) sein')
+            raise ValueError(f'{where}: start_timeout_s must be a positive integer (seconds)')
 
 
 def apply_profile(cfg, name: str) -> None:
@@ -100,20 +100,20 @@ def apply_profile(cfg, name: str) -> None:
         return
     if name not in cfg.models:
         known = ', '.join([STANDARD, *sorted(cfg.models)])
-        raise ValueError(f'Modellprofil {name!r} unbekannt; konfiguriert: {known} (kch model list)')
+        raise ValueError(f'model profile {name!r} unknown; configured: {known} (kch model list)')
     prof = cfg.models[name]
     # A profile is its own endpoint: key and headers of [kch] never travel to another profile's server.
     if 'api_key' not in prof and 'api_key_env' not in prof:
         cfg.api_key = ''
     if 'headers' not in prof:
         cfg.headers = {}
-    # The way the Denkstufe travels belongs to the endpoint too: unnamed = by the profile's provider.
+    # The way the reasoning effort travels belongs to the endpoint too: unnamed = by the profile's provider.
     if 'reasoning_effort_via' not in prof:
         cfg.reasoning_effort_via = ''
     cfg.provider = str(prof.get('provider') or '')
     if 'levers' in prof:  # 0.4.2: switches of the levers, the standard path since 0.4.3
         from .config import retired_levers
-        retired_levers(prof['levers'], f'Profil {name}')
+        retired_levers(prof['levers'], f'profile {name}')
     for key in CONFIG_KEYS:
         if key in prof:
             setattr(cfg, key, _coerce(key, prof[key], getattr(cfg, key)))
@@ -151,7 +151,7 @@ class Profile:
     model: str
     context_window: int
     api_key: str = ''          # expanded; never displayed
-    key_note: str = ''         # e.g. "KCH_API_KEY nicht gesetzt"
+    key_note: str = ''         # e.g. "KCH_API_KEY not set"
     headers: dict = field(default_factory=dict)
     health_url: str = ''
     checkpoint: str = ''
@@ -183,7 +183,7 @@ def profiles(models: dict, standard) -> list[Profile]:
             name=name, label=str(prof.get('label') or name), provider=str(prof.get('provider') or 'openai'),
             base_url=prof['base_url'], model=prof['model'],
             context_window=int(prof.get('context_window') or Config.context_window),
-            api_key=expand_secret(raw_key), key_note=f'{", ".join(missing)} nicht gesetzt' if missing else '',
+            api_key=expand_secret(raw_key), key_note=f'{", ".join(missing)} not set' if missing else '',
             headers={str(k): expand_secret(str(v)) for k, v in (prof.get('headers') or {}).items()},
             health_url=str(prof.get('health_url') or ''), checkpoint=str(prof.get('checkpoint') or ''),
             checkpoint_match=[match] if isinstance(match, str) else list(match),
@@ -191,7 +191,7 @@ def profiles(models: dict, standard) -> list[Profile]:
             start=str(prof.get('start') or ''), stop=str(prof.get('stop') or ''),
             switch=str(prof.get('switch') or ''), note=str(prof.get('note') or ''), log=str(prof.get('log') or ''),
             start_timeout_s=int(prof.get('start_timeout_s') or START_TIMEOUT_S)))
-    out.append(Profile(name=STANDARD, label='Werte aus [kch] (ohne Profil)', provider='openai',
+    out.append(Profile(name=STANDARD, label='values from [kch] (no profile)', provider='openai',
                        base_url=standard.base_url, model=standard.model, context_window=standard.context_window,
                        api_key=standard.api_key, headers=dict(standard.headers), synthetic=True))
     return out
@@ -231,7 +231,7 @@ class Health:
 
     @property
     def window_short(self) -> bool:
-        return 'statt' in ' '.join(self.notes)
+        return 'instead of' in ' '.join(self.notes)
 
 
 def _checkpoint_name(value: str) -> str:
@@ -241,17 +241,17 @@ def _checkpoint_name(value: str) -> str:
 
 def start_hint(profile: Profile) -> str:
     if profile.start:
-        return f'Startbefehl (nur nach Bestätigung): {profile.start}'
+        return f'start command (only after confirmation): {profile.start}'
     if profile.service:
-        return f'Dienst {profile.service} starten (kch startet ihn nicht selbst)'
-    return f'Server unter {profile.base_url} starten'
+        return f'start the service {profile.service} (kch does not start it itself)'
+    return f'start the server at {profile.base_url}'
 
 
 def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 3.0) -> Health:
     """GET /v1/models of the profile; never raises."""
     health = Health(checked_at=time.time())
     if not profile.base_url.strip() or not profile.model.strip():
-        health.summary = 'kein Endpunkt gesetzt (base_url/model fehlen; Profil wählen oder [kch] base_url/model)'
+        health.summary = 'no endpoint set (base_url/model missing; choose a profile or [kch] base_url/model)'
         return health
     headers = {'Accept': 'application/json', **profile.headers}
     if profile.api_key:
@@ -263,14 +263,14 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
             data = json.loads(resp.read().decode('utf-8', 'replace'))
     except urllib.error.HTTPError as err:
         health.reachable = True
-        health.summary = mask(f'HTTP {err.code} von {profile.models_url}', secrets)
+        health.summary = mask(f'HTTP {err.code} from {profile.models_url}', secrets)
         if err.code in (401, 403):
-            health.summary += ' (API-Schlüssel?' + (f' {profile.key_note}' if profile.key_note else '') + ')'
+            health.summary += ' (API key?' + (f' {profile.key_note}' if profile.key_note else '') + ')'
         health.hint = start_hint(profile) if err.code >= 500 else ''
         return health
     except (urllib.error.URLError, OSError, ValueError) as err:
         reason = getattr(err, 'reason', err)
-        health.summary = mask(f'nicht erreichbar ({reason})', secrets)
+        health.summary = mask(f'unreachable ({reason})', secrets)
         health.hint = start_hint(profile)
         return health
     health.reachable = True
@@ -280,8 +280,8 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
     health.model_present = entry is not None if entries else None
     if health.model_present is False:
         health.level = 'fehler'
-        health.summary = f'Modell-ID {profile.model} fehlt (angeboten: {", ".join(health.served) or "keine"})'
-        health.hint = (f'Anderer Checkpoint/Dienst geladen? {profile.switch}' if profile.switch else start_hint(profile))
+        health.summary = f'model id {profile.model} missing (served: {", ".join(health.served) or "none"})'
+        health.hint = (f'Another checkpoint/service loaded? {profile.switch}' if profile.switch else start_hint(profile))
         return health
     entry = entry or {}
     meta = entry.get('meta') if isinstance(entry.get('meta'), dict) else {}
@@ -291,8 +291,8 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
             health.max_model_len = value
             break
     if health.max_model_len and health.max_model_len < profile.context_window:
-        health.notes.append(f'Server läuft mit {k(health.max_model_len)} statt {k(profile.context_window)} – '
-                            'Server mit vollem Kontext starten? (kch nutzt bis dahin den echten Wert für alle Budgets)')
+        health.notes.append(f'Server runs with {k(health.max_model_len)} instead of {k(profile.context_window)} – '
+                            'start the server with the full context? (until then kch uses the real value for all budgets)')
     # The loaded checkpoint: the server's own word (vLLM: root = model path) first, else the file.
     root = str(entry.get('root') or entry.get('path') or '')
     if root and root != profile.model and ('/' in root or root not in health.served):
@@ -309,17 +309,17 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
         health.checkpoint_ok = any(fnmatch.fnmatchcase(health.checkpoint.lower(), m.lower())
                                    for m in profile.checkpoint_match)
         if not health.checkpoint_ok:
-            how = profile.switch or (f'Neustart von {profile.service}' if profile.service else 'Dienst-Neustart')
-            health.notes.append(f'geladen ist {health.checkpoint}, Profil erwartet {profile.checkpoint or "/".join(profile.checkpoint_match)}')
-            health.hint = f'Wechsel braucht {how} (nur nach Bestätigung)'
+            how = profile.switch or (f'restarting {profile.service}' if profile.service else 'a service restart')
+            health.notes.append(f'loaded is {health.checkpoint}, profile expects {profile.checkpoint or "/".join(profile.checkpoint_match)}')
+            health.hint = f'switching needs {how} (only after confirmation)'
     elif not health.checkpoint and shared:
-        health.notes.append('gleicher Dienst – Checkpoint unbekannt')
+        health.notes.append('same service – checkpoint unknown')
     if health.checkpoint_ok is False:
-        health.level, health.summary = 'fehler', 'falscher Checkpoint geladen'
+        health.level, health.summary = 'fehler', 'wrong checkpoint loaded'
     elif health.notes:
-        health.level, health.summary = 'warnung', 'erreichbar'
+        health.level, health.summary = 'warnung', 'reachable'
     else:
-        health.level, health.summary = 'ok', 'erreichbar'
+        health.level, health.summary = 'ok', 'reachable'
     if profile.key_note:
         health.notes.append(profile.key_note)
     return health
@@ -328,13 +328,13 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
 def describe(profile: Profile, health: Optional[Health]) -> str:
     """One line for picker/list: status, checkpoint, window."""
     if health is None:
-        return 'prüfe …'
+        return 'checking …'
     parts = [health.summary]
     if health.checkpoint:
-        parts.append(f'Checkpoint {health.checkpoint}')
+        parts.append(f'checkpoint {health.checkpoint}')
     parts += health.notes
     if health.max_model_len:
-        parts.append(f'Server-Kontext {k(health.max_model_len)}')
+        parts.append(f'server context {k(health.max_model_len)}')
     return ' · '.join(p for p in parts if p)
 
 
@@ -344,8 +344,8 @@ def served_window(cfg, health: Optional[Health]):
     from dataclasses import replace
     if health is None or not health.max_model_len or health.max_model_len >= cfg.context_window:
         return cfg, ''
-    note = (f'Server bedient nur {health.max_model_len} Tokens Kontext (Profil: {cfg.context_window}); '
-            f'Sitzung mit {health.max_model_len} – Server mit vollem Kontext starten.')
+    note = (f'Server serves only {health.max_model_len} tokens of context (profile: {cfg.context_window}); '
+            f'session with {health.max_model_len} – start the server with the full context.')
     return replace(cfg, context_window=health.max_model_len), note
 
 
@@ -411,22 +411,22 @@ def follow_start(proc: subprocess.Popen, log: Path, check, timeout_s: float = ST
                  interval_s: float = 3.0, stop=None, on_progress=None) -> tuple[bool, str]:
     """Watch a confirmed start command until the server is ready, the command fails, the time is
     up or ``stop`` (threading.Event) is set. ``check()`` returns a Health. The result is honest:
-    ``(True, "… bereit …")`` or ``(False, "Start fehlgeschlagen: …")``, always with the command's
+    ``(True, "… ready …")`` or ``(False, "start failed: …")``, always with the command's
     exit status and the last log lines. The process itself is never stopped by kch."""
     started = time.monotonic()
     while True:
         health = check()
         code = proc.poll()  # after the check: a command that brought the server up has its exit status
         waited = int(time.monotonic() - started)
-        state = f'Befehl läuft noch (PID {proc.pid})' if code is None else f'Befehl beendet mit Exit {code}'
+        state = f'command still running (PID {proc.pid})' if code is None else f'command ended with exit {code}'
         if health.usable:
-            head, ok = f'Server bereit nach {waited} s ({health.summary}); {state}', True
+            head, ok = f'server ready after {waited} s ({health.summary}); {state}', True
         elif code not in (None, 0):
-            head, ok = f'Start fehlgeschlagen: {state}; Server nicht bereit ({health.summary})', False
+            head, ok = f'start failed: {state}; server not ready ({health.summary})', False
         elif time.monotonic() - started >= timeout_s:
-            head, ok = f'Start fehlgeschlagen: nach {waited} s nicht bereit ({health.summary}); {state}', False
+            head, ok = f'start failed: not ready after {waited} s ({health.summary}); {state}', False
         elif stop is not None and stop.is_set():
-            return False, f'Warten auf den Start abgebrochen nach {waited} s; {state}. Log: {log}'
+            return False, f'waiting for the start aborted after {waited} s; {state}. Log: {log}'
         else:
             if on_progress is not None:
                 on_progress(waited, health)
@@ -436,7 +436,7 @@ def follow_start(proc: subprocess.Popen, log: Path, check, timeout_s: float = ST
                 time.sleep(interval_s)
             continue
         tail = log_tail(log)
-        return ok, f'{head}\nLog: {log}' + (f'\n--- letzte Zeilen ---\n{tail}' if tail else ' (leer)')
+        return ok, f'{head}\nLog: {log}' + (f'\n--- last lines ---\n{tail}' if tail else ' (empty)')
 
 
 def server_error_hint(cfg) -> str:
@@ -445,9 +445,9 @@ def server_error_hint(cfg) -> str:
     if prof.get('log'):
         return f'Log: {prof["log"]}'
     if prof.get('service'):
-        return f'Log des Dienstes {prof["service"]}: journalctl (--user) -u {prof["service"]}'
+        return f'log of the service {prof["service"]}: journalctl (--user) -u {prof["service"]}'
     if any(prof.get(key) for key in ('start', 'stop', 'switch')):
         log_dir = cfg.runs_dir().parent / 'dienste'
         logs = sorted(log_dir.glob('dienst-*.log'))
-        return f'letztes kch-Startlog: {logs[-1]}' if logs else f'Startlogs von kch: {log_dir}'
+        return f'last kch start log: {logs[-1]}' if logs else f'start logs of kch: {log_dir}'
     return ''
