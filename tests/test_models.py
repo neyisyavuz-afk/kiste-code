@@ -42,7 +42,7 @@ api_key = "${{KCH_TEST_KEY}}"
 service = "vllm-serving"
 checkpoint = "uncensored"
 checkpoint_match = "*Uncensored*"
-switch = "echo umschalten"
+switch = "echo switch-model"
 
 [models.qwen38-stock]
 label = "Qwen 3.8 27B Stock (Long)"
@@ -56,11 +56,11 @@ checkpoint_match = "Qwen3.8-27B-W4A16-AutoRound"
 base_url = "http://127.0.0.1:9/v1"
 model = "local-moe-mini"
 context_window = 200000
-start = "echo starte moe"
+start = "echo start moe"
 
-[models.openai-kompatibel]
+[models.openai-compatible]
 base_url = "https://api.example.invalid/v1"
-model = "gpt-irgendwas"
+model = "gpt-whatever"
 context_window = 128000
 api_key_env = "KCH_TEST_KEY"
 headers = {{ X-Team = "kch", Authorization-Extra = "${{KCH_TEST_KEY}}" }}
@@ -85,12 +85,12 @@ def test_profiles_parse_apply_and_budgets_follow_the_window(tmp_path, env_key):
     assert ink.trigger_tokens == 200000 - 20000 - 200000 // 7 and ink.reply_tokens == 200000 // 7
     # --model with a profile name selects the profile; another value stays the model id (old behaviour)
     assert load_config(str(path), {'model': 'qwen38-stock'}).profile == 'qwen38-stock'
-    old = load_config(str(path), {'model': 'eigene-id'})
-    assert old.profile == 'qwen38-uncensored' and old.model == 'eigene-id'
+    old = load_config(str(path), {'model': 'custom-id'})
+    assert old.profile == 'qwen38-uncensored' and old.model == 'custom-id'
     std = load_config(str(path), {'profile': 'standard'})
     assert std.profile == '' and std.base_url == 'http://127.0.0.1:18030/v1'
     with pytest.raises(ValueError, match='unknown'):
-        load_config(str(path), {'profile': 'gibtsnicht'})
+        load_config(str(path), {'profile': 'doesnotexist'})
 
 
 def test_kch_profile_env_and_kch_model_env(tmp_path, env_key, monkeypatch):
@@ -100,14 +100,14 @@ def test_kch_profile_env_and_kch_model_env(tmp_path, env_key, monkeypatch):
     monkeypatch.delenv('KCH_PROFILE')
     monkeypatch.setenv('KCH_MODEL', 'qwen38-stock')
     assert load_config(str(path)).profile == 'qwen38-stock'
-    monkeypatch.setenv('KCH_MODEL', 'roh-id')
+    monkeypatch.setenv('KCH_MODEL', 'raw-id')
     cfg = load_config(str(path))
     # an active profile is the endpoint: KCH_MODEL/KCH_BASE_URL/KCH_API_KEY of [kch] do not leak into it
     assert cfg.profile == 'qwen38-uncensored' and cfg.model == 'qwen3.8-27b-uncensored'
     monkeypatch.delenv('KCH_MODEL')
     monkeypatch.setenv('KCH_API_KEY', 'lokal-geheim-123')
     monkeypatch.setenv('KCH_BASE_URL', 'http://127.0.0.1:2/v1')
-    remote = load_config(str(path), {'profile': 'openai-kompatibel'})
+    remote = load_config(str(path), {'profile': 'openai-compatible'})
     assert remote.api_key == env_key and remote.base_url == 'https://api.example.invalid/v1'
     assert load_config(str(path), {'profile': 'standard'}).base_url == 'http://127.0.0.1:2/v1'
     with pytest.raises(ValueError, match='contradict'):
@@ -131,21 +131,21 @@ def test_literal_secrets_are_refused_and_repo_file_cannot_add_profiles(tmp_path,
     path.write_text('[models.a]\nbase_url = "http://h/v1"\nmodel = "m"\nheaders = { Authorization = "Bearer x" }\n')
     with pytest.raises(ValueError, match='headers.Authorization'):
         load_config(str(path))
-    (repo / '.kch.toml').write_text('[kch.models.boese]\nbase_url = "http://evil/v1"\nmodel = "m"\n')
+    (repo / '.kch.toml').write_text('[kch.models.evil]\nbase_url = "http://evil/v1"\nmodel = "m"\n')
     with pytest.raises(ValueError, match='not allowed'):
         load_config(None, repo=repo)
 
 
 def test_secrets_masked_in_config_and_profile_views(tmp_path, env_key, capsys, monkeypatch, repo):
     path = write_config(tmp_path, PROFILES.format(url='http://127.0.0.1:9/v1'))
-    cfg = load_config(str(path), {'profile': 'openai-kompatibel'})
+    cfg = load_config(str(path), {'profile': 'openai-compatible'})
     assert cfg.headers['Authorization-Extra'] == env_key and cfg.api_key == env_key
     text = json.dumps(cfg.public_dict(), ensure_ascii=False)
     assert env_key not in text and '${KCH_TEST_KEY}' in text
     monkeypatch.chdir(repo)
-    assert main(['config', '--config', str(path), '--no-mcp', '--profile', 'openai-kompatibel', '--no-check']) == 0
+    assert main(['config', '--config', str(path), '--no-mcp', '--profile', 'openai-compatible', '--no-check']) == 0
     out = capsys.readouterr().out
-    assert env_key not in out and '"profil": "openai-kompatibel"' in out
+    assert env_key not in out and '"profil": "openai-compatible"' in out
     assert main(['model', 'list', '--config', str(path), '--no-check']) == 0
     out = capsys.readouterr().out
     assert env_key not in out and 'qwen38-stock' in out and 'local-moe-mini' in out and 'standard' in out
@@ -201,7 +201,7 @@ def test_unreachable_profile_gives_status_and_start_hint_not_a_crash(tmp_path, c
     cfg = load_config(str(path))
     plist = mp.profiles(cfg.models, cfg)
     health = mp.check_health(mp.find(plist, 'local-moe-mini'), plist, timeout=1)
-    assert not health.reachable and 'unreachable' in health.summary and 'echo starte moe' in health.hint
+    assert not health.reachable and 'unreachable' in health.summary and 'echo start moe' in health.hint
     assert main(['model', 'check', 'local-moe-mini', '--config', str(path)]) == 1
     assert 'hint' in capsys.readouterr().out
     # start needs a confirmation; without a terminal nothing runs
@@ -285,7 +285,7 @@ def subprocess_reset(repo):
 
 
 def test_abort_ends_the_request_in_flight(cfg):
-    server = FakeQwen(lambda b, i: Raw('<think>' + 'lang ' * 400 + '</think>ok'), delay=0.02)
+    server = FakeQwen(lambda b, i: Raw('<think>' + 'long ' * 400 + '</think>ok'), delay=0.02)
     try:
         model = OpenAIChatModel(cfg.__class__(**{**vars(cfg), 'base_url': server.url}), retries=0, stream=True,
                                 on_delta=lambda k, t: None)

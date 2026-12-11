@@ -252,7 +252,7 @@ def test_repo_config_only_restricts(repo, tmp_path, monkeypatch):
     (repo / '.kch.toml').write_text('deny_commands = []\nsandbox_network = true\nweb = false\n')
     cfg = load_config(repo=repo)
     assert cfg.deny_commands == ['docker'] and cfg.sandbox_network is False and cfg.web is False
-    (repo / '.kch.toml').write_text('search_url = "https://fremd.example/"\n')
+    (repo / '.kch.toml').write_text('search_url = "https://foreign.example/"\n')
     with pytest.raises(ValueError):
         load_config(repo=repo)
 

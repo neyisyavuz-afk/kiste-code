@@ -73,7 +73,7 @@ def test_log_key_is_a_valid_profile_key():
     mp.check_profiles({'q': {'base_url': 'http://x/v1', 'model': 'q', 'log': '/var/log/vllm.log',
                              'start_timeout_s': 300}}, 'test')
     with pytest.raises(ValueError):
-        mp.check_profiles({'q': {'base_url': 'http://x/v1', 'model': 'q', 'start_timeout_s': 'lang'}}, 'test')
+        mp.check_profiles({'q': {'base_url': 'http://x/v1', 'model': 'q', 'start_timeout_s': 'long'}}, 'test')
     prof = mp.profiles({'q': {'base_url': 'http://x/v1', 'model': 'q', 'log': '/l', 'start_timeout_s': 300}},
                        Config(model=TEST_MODEL))[0]
     assert prof.log == '/l' and prof.start_timeout_s == 300
