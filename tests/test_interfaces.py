@@ -76,7 +76,7 @@ def test_slash_command_templates(repo, cfg, tmp_path, monkeypatch):
     assert expand_command('/doesnotexist', commands) is None
     from kch.sandbox import detect_grants
     assert set(detect_grants(expand_command('/pr', commands))) >= {'commit', 'push', 'github'}
-    assert detect_grants(expand_command('/commit', commands)) == ['commit']  # "Nicht pushen" grants nothing
+    assert detect_grants(expand_command('/commit', commands)) == ['commit']  # "Do not push" grants nothing
     assert detect_grants(expand_command('/review 7', commands)) == []
 
 

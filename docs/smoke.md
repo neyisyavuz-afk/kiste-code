@@ -5,7 +5,7 @@ tool calls, reasoning replay, final check, dev server and browser.
 
 `KCH_API_KEY` is read from the environment. Never print the value or write it to files; if your local
 server needs no key, it stays empty. `<repo>` is your clone of kiste-coding-harness; the commands remember the path in
-`KCH_REPO`. `<profil>` is your model profile from `~/.config/kch/config.toml` (see
+`KCH_REPO`. `<profile>` is your model profile from `~/.config/kch/config.toml` (see
 [`installation.md`](installation.md)).
 
 ```bash
@@ -13,7 +13,7 @@ cd <repo> && KCH_REPO=$PWD
 ~/.venvs/kch/bin/pip install -e '.[dev,browser]'     # once (Playwright uses the existing Chrome)
 
 # 1) Endpoint reachable? (status, model ID, server context)
-~/.venvs/kch/bin/kch model check <profil>
+~/.venvs/kch/bin/kch model check <profile>
 
 # 2) Throwaway repo with a bug and a small web page
 rm -rf /tmp/kch-smoke && mkdir -p /tmp/kch-smoke/tests && cd /tmp/kch-smoke
@@ -28,7 +28,7 @@ python3 -m venv .venv && .venv/bin/python -m pip install -q pytest   # project e
 ~/.venvs/kch/bin/kch run "Fix the bug in calc.add, then start a server with proc_start \
 (python3 -m http.server 8765 --bind 127.0.0.1, wait_for port:8765), open http://127.0.0.1:8765/index.html \
 in the browser, read the heading and stop the server again. The tests must be green." \
-  --repo /tmp/kch-smoke --profile <profil> --non-interactive
+  --repo /tmp/kch-smoke --profile <profile> --non-interactive
 echo "exit $?"
 ```
 

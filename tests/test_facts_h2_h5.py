@@ -50,10 +50,10 @@ def test_new_file_answer_is_size_syntax_and_outline(repo, tmp_path):
     assert 'self.saldo += betrag' not in out  # no echo of the content
     broken = run(ctx, 'write_file', path='broken.py', content='def x(:\n')
     assert 'WARNING syntax error' in broken
-    text = run(ctx, 'write_file', path='notiz.txt', content='one\ntwo\n')
-    assert text == 'notiz.txt created: 2 lines, 8 characters.'
+    text = run(ctx, 'write_file', path='notes.txt', content='one\ntwo\n')
+    assert text == 'notes.txt created: 2 lines, 8 characters.'
     # an existing file rewritten as a whole still shows its diff
-    again = run(ctx, 'write_file', path='notiz.txt', content='one\nthree\n')
+    again = run(ctx, 'write_file', path='notes.txt', content='one\nthree\n')
     assert '-two' in again and '+three' in again
 
 def test_large_git_diff_without_path_is_an_overview_then_per_file(repo, tmp_path):
