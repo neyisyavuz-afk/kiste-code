@@ -10,24 +10,24 @@ from mcp.server.mcpserver import MCPServer
 server = MCPServer('kch-fake')
 
 
-@server.tool(description='Gibt den Text unverändert zurück.')
+@server.tool(description='Returns the text unchanged.')
 def echo(text: str, times: int = 1) -> str:
     return ' '.join([text] * times)
 
 
-@server.tool(description='Liefert ein großes Ergebnis (n Zeilen).')
+@server.tool(description='Returns a large result (n lines).')
 def big(n: int = 5000) -> str:
-    return '\n'.join(f'Zeile {i}: ' + 'x' * 40 for i in range(1, n + 1))
+    return '\n'.join(f'Line {i}: ' + 'x' * 40 for i in range(1, n + 1))
 
 
-@server.tool(description='Schlägt immer fehl.')
+@server.tool(description='Always fails.')
 def fail() -> str:
-    raise RuntimeError('absichtlicher Fehler')
+    raise RuntimeError('deliberate failure')
 
 
-@server.tool(description='Soll durch die Freigabeliste ausgeblendet werden.')
+@server.tool(description='Hidden by the allowlist on purpose.')
 def secret() -> str:
-    return 'geheim'
+    return 'secret-value'
 
 
 if __name__ == '__main__':

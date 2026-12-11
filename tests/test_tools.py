@@ -54,10 +54,10 @@ def test_read_output_pages_stored_text(ctx):
 
 @pytest.mark.parametrize('name,args,expected', [
     ('nope', {}, 'allowed: read_file'),
-    ('finish', {'summary': 's', 'result': 'fertig'}, "result got 'fertig'; allowed: geaendert, keine_aenderung_noetig"),
-    ('read_file', {'path': 'calc.py', 'zeilen': 3}, 'unknown parameters zeilen; allowed: path, offset, limit'),
+    ('finish', {'summary': 's', 'result': 'done'}, "result got 'done'; allowed: geaendert, keine_aenderung_noetig"),
+    ('read_file', {'path': 'calc.py', 'lines': 3}, 'unknown parameters lines; allowed: path, offset, limit'),
     ('edit_file', {'path': 'calc.py'}, 'required parameter missing: old_string (text), new_string (text)'),
-    ('read_file', {'path': 'calc.py', 'limit': 'viele'}, "limit got 'viele'; allowed: integer"),
+    ('read_file', {'path': 'calc.py', 'limit': 'many'}, "limit got 'many'; allowed: integer"),
     ('read_file', {'path': 'calc.py', 'offset': 0}, 'offset got 0; allowed: ≥ 1'),
 ])
 def test_argument_errors_are_correctable(name, args, expected):
@@ -121,10 +121,10 @@ def test_approved_command_runs(repo, tmp_path):
 
 
 def test_shell_and_git_tools(ctx, repo):
-    assert run(ctx, 'shell', command='echo hallo') == 'exit 0\nhallo'
-    (repo / 'neu.py').write_text('x = 1\n')
+    assert run(ctx, 'shell', command='echo hello') == 'exit 0\nhello'
+    (repo / 'new.py').write_text('x = 1\n')
     status = run(ctx, 'git_status')
-    assert '?? neu.py' in status
+    assert '?? new.py' in status
     diff = run(ctx, 'git_diff')
     assert '+x = 1' in diff
 
@@ -139,31 +139,31 @@ def test_shell_timeout_is_visible(repo, tmp_path):
 def test_notepad_is_free_markdown_and_never_refuses(tmp_path):
     pad = Notepad(tmp_path / 'notepad.md')
     assert pad.write(None).startswith('Nothing passed') and not pad.text.strip()
-    out = pad.write('## Ziel\nBug fixen\n- [x] lesen\n- [ ] testen')
+    out = pad.write('## Goal\nFix bug\n- [x] read\n- [ ] test')
     assert out.startswith('Notepad saved (revision 1')
-    assert Notepad(tmp_path / 'notepad.md').text.endswith('- [ ] testen')  # persisted verbatim
-    assert 'Ziel' in pad.write({'Ziel': 'x', 'Offen': ['a', 'b']}) or True  # any shape becomes text
-    assert pad.text == '## Ziel\nx\n## Offen\n- a\n- b'
+    assert Notepad(tmp_path / 'notepad.md').text.endswith('- [ ] test')  # persisted verbatim
+    assert 'Goal' in pad.write({'Goal': 'x', 'Open': ['a', 'b']}) or True  # any shape becomes text
+    assert pad.text == '## Goal\nx\n## Open\n- a\n- b'
 
 
 def test_old_json_notepad_of_a_resumed_session_becomes_text(tmp_path):
     import json
-    (tmp_path / 'notepad.json').write_text(json.dumps({'state': {'ziel': 'Bug fixen', 'eigener_abschnitt': 'frei'},
-                                                        'entries': [{'id': 'N1', 'notiz': 'erledigt', 'ref': '', 'aktiv': False},
-                                                                    {'id': 'N2', 'notiz': 'zweite', 'ref': 'a.py:3', 'aktiv': True}],
+    (tmp_path / 'notepad.json').write_text(json.dumps({'state': {'ziel': 'fix bug', 'eigener_abschnitt': 'free'},
+                                                        'entries': [{'id': 'N1', 'notiz': 'done', 'ref': '', 'aktiv': False},
+                                                                    {'id': 'N2', 'notiz': 'second', 'ref': 'a.py:3', 'aktiv': True}],
                                                         'revision': 4}))
     pad = Notepad(tmp_path / 'notepad.md')
-    assert pad.text == '## Goal\nBug fixen\n\n## eigener_abschnitt\nfrei\n\n## Notes\n- zweite [a.py:3]'
+    assert pad.text == '## Goal\nfix bug\n\n## eigener_abschnitt\nfree\n\n## Notes\n- second [a.py:3]'
     assert pad.revision == 4 and (tmp_path / 'notepad.md').read_text() == pad.text
 
 
 def test_bwrap_sandbox_keeps_writes_in_repo(repo):
     import shutil
     if not shutil.which('bwrap'):
-        pytest.skip('bwrap nicht installiert')
+        pytest.skip('bwrap not installed')
     shell = Shell(Workspace(repo), 'auto')
     if not shell.use_bwrap:
-        pytest.skip('bwrap hier nicht nutzbar (z. B. Container ohne User-Namespaces)')
+        pytest.skip('bwrap not usable here (e.g. a container without user namespaces)')
     res = shell.run('echo ok > inside.txt && (echo x > /usr/kch-test 2>/dev/null || echo blocked)')
     assert (repo / 'inside.txt').exists() and 'blocked' in res.output
 
@@ -191,7 +191,7 @@ def test_more_risky_git_forms(ctx, command):
 
 
 @pytest.mark.parametrize('command', ['rm --force a.txt', 'git merge-base HEAD HEAD', 'rm -f /tmp/kch-x.log',
-                                     'git log --oneline -1', 'git checkout -b neu-test-zweig', 'git reset'])
+                                     'git log --oneline -1', 'git checkout -b new-test-branch', 'git reset'])
 def test_harmless_commands_run_without_approval(ctx, command):
     assert run(ctx, 'shell', command=command).startswith('exit')
 

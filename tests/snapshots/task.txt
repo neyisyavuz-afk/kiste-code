@@ -17,13 +17,13 @@
     Output:
     ..                                                                       [100%]
     2 passed in N.NNs
-● Ergebnis
-  • calc.add addiert jetzt
-  • Tests grün
+● Result
+  • calc.add now adds
+  • Tests green
 
-● finish  add repariert
+● finish  add fixed
 ── Report: completed ─────────────────────────────────────────────────────────────────────────────
-  add repariert
+  add fixed
   Files
     Changed in this task (per kch): 1 file: calc.py
     calc.py | 2 +-

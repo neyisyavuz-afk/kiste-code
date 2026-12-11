@@ -1,4 +1,4 @@
-"""Paket 2: permission modes (Fragen / Auto-Bearbeiten / Alles erlaubt / Plan), rules allow/ask/deny on
+"""Package 2: permission modes (Ask / Auto-edit / Allow all / Plan), rules allow/ask/deny on
 global, project and repo level, start flags, the mode switch during a session, Shift-Tab in the TUI."""
 import json
 
@@ -36,7 +36,7 @@ def shell(repo, mode='auto', approver=deny_all, **rules):
     ('ls -la src', True), ('cat a.py | grep x', True), ('git log --oneline -5', True), ('git diff HEAD~1', True),
     ('rg -n foo && wc -l a.py', True), ('gh pr view 3', True), ('git branch --show-current', True),
     ('echo x > a.py', False), ('sed -i s/a/b/ a.py', False), ('find . -delete', False), ('rm a.py', False),
-    ('git commit -m x', False), ('git branch neu', False), ('python3 x.py', False), ('pytest -q', False),
+    ('git commit -m x', False), ('git branch new', False), ('python3 x.py', False), ('pytest -q', False),
     ('gh pr create --fill', False), ('cat $(rm -rf x)', False), ('env rm x', False)])
 def test_readonly_commands(command, ok):
     assert pm.is_readonly(command) is ok
@@ -70,7 +70,7 @@ def test_ask_mode_asks_for_everything_not_readonly(repo):
 def test_plan_mode_without_sandbox_runs_only_readonly(repo):
     sh = shell(repo, 'plan', approve_all)
     assert sh.check('git diff') is None
-    assert 'plan mode' in sh.check('echo x > neu.txt')
+    assert 'plan mode' in sh.check('echo x > new.txt')
 
 
 def test_rules_precedence_deny_over_ask_over_allow(repo):
@@ -88,14 +88,14 @@ def test_ask_mode_gates_file_edits_and_project_answer_is_stored(repo, cfg):
     script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='keine_aenderung_noetig'))]
     model = ScriptedModel(script)
     agent = Agent(cfg, model, repo, approver=deny_all)
-    agent.run('Repariere add')
+    agent.run('Fix add')
     tool = next(m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')
     assert 'Ask' in tool and 'return a - b' in (repo / 'calc.py').read_text()
     # "p" = always in this project: stored outside the repository, the next session does not ask
     human = Answer('p')
     script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='keine_aenderung_noetig'))]
     agent = Agent(cfg, ScriptedModel(script), repo, approver=human)
-    agent.run('Repariere add')
+    agent.run('Fix add')
     assert 'return a + b' in (repo / 'calc.py').read_text() and len(human.asked) == 1
     assert 'calc.py' in human.asked[0][0]
     store = pm.project_rules_path(cfg.runs_dir().parent, repo)
@@ -103,15 +103,15 @@ def test_ask_mode_gates_file_edits_and_project_answer_is_stored(repo, cfg):
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('a + b', 'a - b'))
     again = Answer('n')
     script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='keine_aenderung_noetig'))]
-    Agent(cfg, ScriptedModel(script), repo, approver=again).run('Repariere add')
+    Agent(cfg, ScriptedModel(script), repo, approver=again).run('Fix add')
     assert not again.asked and 'return a + b' in (repo / 'calc.py').read_text()
 
 
 def test_plan_mode_refuses_edits_and_tells_the_model(repo, cfg):
     cfg.mode = 'plan'
-    model = ScriptedModel([step(call('notes_write', state={'plan': '1. calc.add fixen'}), call('edit_file', **FIX)),
-                           step(call('finish', summary='Plan: calc.add fixen', result='keine_aenderung_noetig'))])
-    result = Agent(cfg, model, repo, approver=approve_all).run('Repariere add')
+    model = ScriptedModel([step(call('notes_write', state={'plan': '1. fix calc.add'}), call('edit_file', **FIX)),
+                           step(call('finish', summary='Plan: fix calc.add', result='keine_aenderung_noetig'))])
+    result = Agent(cfg, model, repo, approver=approve_all).run('Fix add')
     assert result.status == 'abgeschlossen', result.report
     assert 'Plan mode' in model.requests[0]['messages'][1]['content']
     tools = [m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool']
@@ -133,7 +133,7 @@ def test_mode_switch_during_a_task_reaches_the_model(repo, cfg):
         return step(call('run_tests'), call('finish', summary='ok', result='geaendert', changed_files=['calc.py']))
     agent = Agent(cfg, ScriptedModel(script), repo)
     holder['agent'] = agent
-    agent.run('Repariere add')
+    agent.run('Fix add')
     assert 'return a + b' in (repo / 'calc.py').read_text()
 
 
@@ -168,10 +168,10 @@ def test_legacy_allow_deny_commands_are_rules(repo, cfg):
 def test_bwrap_plan_mode_mounts_the_repo_readonly(repo, cfg):
     sh = Shell(Workspace(repo), 'auto', permissions=pm.Permissions('plan'))
     if not sh.use_bwrap:
-        pytest.skip('bwrap nicht nutzbar')
-    assert sh.check('echo x > neu.txt') is None  # the sandbox gives the fact, not a pattern
-    result = sh.run('echo x > neu.txt')
-    assert result.exit_code != 0 and not (repo / 'neu.txt').exists()
+        pytest.skip('bwrap not usable')
+    assert sh.check('echo x > new.txt') is None  # the sandbox gives the fact, not a pattern
+    result = sh.run('echo x > new.txt')
+    assert result.exit_code != 0 and not (repo / 'new.txt').exists()
     assert sh.run('cat calc.py').exit_code == 0
 
 
@@ -185,7 +185,7 @@ def test_tui_shift_tab_cycles_the_mode(repo, tmp_path, monkeypatch):
     args = _parser().parse_args(['tui', '--repo', str(repo), '--config', str(path), '--state-dir', str(tmp_path / 's')])
 
     async def scenario(p):
-        await p.until(lambda: p.tui.agent is not None, what='Sitzung')
+        await p.until(lambda: p.tui.agent is not None, what='session')
         await p.idle()
         assert p.tui.agent.permissions.mode == 'auto'
         await p.keys('\x1b[Z', pause=0.2)  # Shift-Tab

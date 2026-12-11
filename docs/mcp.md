@@ -40,9 +40,9 @@ tools = { include = ["get_issue", "list_issues", "get_pull_request*", "search_co
 url = "http://127.0.0.1:8080/mcp"
 headers = { Authorization = "Bearer ${DOCS_TOKEN}" }
 
-[kch.mcp_servers.zeit]                 # run by ToolHive: URL is fetched from `thv list` at every start
-thv = "zeit"
-thv_start = "time"                     # if it is not running: thv start zeit or thv run --name zeit time
+[kch.mcp_servers.time]                 # run by ToolHive: URL is fetched from `thv list` at every start
+thv = "time"
+thv_start = "time"                     # if it is not running: thv start time or thv run --name time time
 ```
 
 Keys per server: `command`, `args`, `env`, `cwd`, `url`, `headers`, `transport` (`stdio` / `http` / `sse`;
@@ -81,10 +81,10 @@ beforehand (rootless Podman needs `newuidmap`/`newgidmap` from `uidmap`) and che
 `uvx mcp-server-time` keep working, only without container isolation.
 
 ```bash
-thv run --name zeit time            # start a server from the registry (container)
+thv run --name time time            # start a server from the registry (container)
 thv list                            # is it running? URL?
-kch mcp add-from-thv zeit           # register it in kch
-kch mcp test zeit --call get_current_time --args '{"timezone": "Europe/Berlin"}'
+kch mcp add-from-thv time           # register it in kch
+kch mcp test time --call get_current_time --args '{"timezone": "Europe/Berlin"}'
 ```
 
 For this kch only calls `thv list --format json` (for `add-from-thv` with `--all`) and, with `thv_start`, at run start

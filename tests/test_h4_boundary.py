@@ -18,11 +18,11 @@ def _boundary(agent):
 def _agent(cfg, repo):
     def script(messages, tools, i):
         if [m for m in messages if m['role'] == 'user'][-1]['content'].startswith(NOTES_TURN):
-            return step(call('notes_write', text='weiter mit summe'))
+            return step(call('notes_write', text='continue with summe'))
         return step(call('finish', summary='x', result='geaendert'))
     agent = Agent(cfg, ScriptedModel(script), repo)
-    agent.start_messages('Konto bauen')
-    agent.tasks = ['Konto bauen']
+    agent.start_messages('Build Konto')
+    agent.tasks = ['Build Konto']
     return agent
 
 

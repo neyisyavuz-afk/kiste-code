@@ -19,31 +19,31 @@ def test_findings_are_the_answer_to_finish_then_clean(repo, cfg):
                 return step(call('run_tests'))
             if not any(m['role'] == 'tool' and m['content'].startswith('Diff') for m in messages[-6:]):
                 return step(call('git_diff'))
-            return step(call('finish', summary='add korrigiert, Tests grün', result='geaendert',
+            return step(call('finish', summary='add fixed, tests green', result='geaendert',
                              changed_files=['calc.py']))
         if i == 0:
-            return step(call('notes_write', text='## Ziel\nadd reparieren\n## Plan\nedit, test'),
-                        call('edit_file', **FIX), reasoning='Bug in add gefunden')
-        return step(call('finish', summary='fertig', result='geaendert', changed_files=['calc.py']))
+            return step(call('notes_write', text='## Ziel\nfix add\n## Plan\nedit, test'),
+                        call('edit_file', **FIX), reasoning='Found the bug in add')
+        return step(call('finish', summary='done', result='geaendert', changed_files=['calc.py']))
 
     model = ScriptedModel(script)
-    result = Agent(cfg, model, repo).run('Repariere add')
+    result = Agent(cfg, model, repo).run('Fix add')
     assert result.correction_turns == 1
     assert [f.code for f in result.findings_before] == ['K5']
     assert result.findings_after == []
     assert result.status == 'abgeschlossen'
-    assert 'green' in result.report and 'add reparieren' in result.report
+    assert 'green' in result.report and 'fix add' in result.report
     sent = model.requests[-1]['messages']
-    assert not any(m['role'] == 'user' and 'Endkontrolle' in m['content'] for m in sent)  # no correction message
+    assert not any(m['role'] == 'user' and 'Final check' in m['content'] for m in sent)  # no correction message
     assert sent[-1]['role'] == 'tool' or sent[-2]['role'] == 'tool'
 
 
 def test_never_more_than_one_correction(repo, cfg):
     # The model keeps finishing without testing: one answer with findings, then an honest report.
     model = ScriptedModel(lambda m, t, i: step(call('edit_file', **FIX)) if i == 0 else
-                          step(call('finish', summary='fertig', result='geaendert')))
+                          step(call('finish', summary='done', result='geaendert')))
     agent = Agent(cfg, model, repo)
-    result = agent.run('Repariere add')
+    result = agent.run('Fix add')
     sent = model.requests[-1]['messages']
     assert sum(1 for m in sent if m['role'] == 'tool' and m['content'].startswith(FINDINGS)) == 1
     assert result.correction_turns == 1
@@ -57,13 +57,13 @@ def test_never_more_than_one_correction(repo, cfg):
 def test_clean_run_has_no_correction(repo, cfg):
     script = [step(call('edit_file', **FIX)), step(call('run_tests'), call('git_diff')),
               step(call('finish', summary='ok', result='geaendert', changed_files=['calc.py']))]
-    result = Agent(cfg, ScriptedModel(script), repo).run('Repariere add')
+    result = Agent(cfg, ScriptedModel(script), repo).run('Fix add')
     assert result.correction_turns == 0 and result.status == 'abgeschlossen'
 
 
 def test_claim_and_syntax_findings(repo, cfg):
     script = [step(call('write_file', path='broken.py', content='def x(:\n')),
-              step(call('finish', summary='nichts geändert', result='keine_aenderung_noetig',
+              step(call('finish', summary='nothing changed', result='keine_aenderung_noetig',
                         changed_files=['other.py']))]
     result = Agent(cfg, ScriptedModel(script + [step(call('finish', summary='s', result='geaendert'))]), repo).run('x')
     codes = {f.code for f in result.findings_before}
@@ -74,16 +74,16 @@ def test_claim_and_syntax_findings(repo, cfg):
 
 def test_analysis_task_without_changes_is_clean(repo, cfg):
     script = [step(call('read_file', path='calc.py')),
-              step(call('finish', summary='add subtrahiert statt addiert', result='keine_aenderung_noetig'))]
-    result = Agent(cfg, ScriptedModel(script), repo).run('Analysiere add')
+              step(call('finish', summary='add subtracts instead of adding', result='keine_aenderung_noetig'))]
+    result = Agent(cfg, ScriptedModel(script), repo).run('Analyze add')
     assert result.status == 'abgeschlossen' and result.correction_turns == 0
 
 
 def test_plain_answer_ends_the_task_without_a_correction(repo, cfg):
     """A reply without a tool call ends the task (system prompt); there is no finish to answer, so the
     findings are open points of the report."""
-    script = [step(call('edit_file', **FIX)), step(content='Fertig.')]
-    result = Agent(cfg, ScriptedModel(script), repo).run('Repariere add')
+    script = [step(call('edit_file', **FIX)), step(content='Done.')]
+    result = Agent(cfg, ScriptedModel(script), repo).run('Fix add')
     # 0.4.4 (kch run): a plain answer gets the same decision as finish – one correction, then the facts stay open
     assert result.correction_turns == 1 and result.status == 'abgeschlossen_mit_offenen_punkten'
     assert 'ended without a finish call' in result.report and 'final check: [K5]' in result.report

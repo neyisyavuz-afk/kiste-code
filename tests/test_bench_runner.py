@@ -22,15 +22,15 @@ def test_trace_report_notes_and_session_are_kept(tmp_path, monkeypatch):
     run = tmp_path / 'kch-run'
     run.mkdir()
     (run / 'trace.jsonl').write_text('{"kind": "model", "step": 1}\n')
-    (run / 'report.md').write_text('# Bericht – abgeschlossen\n')
-    (run / 'notepad.md').write_text('## Ziel\nx\n')
-    (run / 'session.json').write_text(json.dumps({'messages': [{'role': 'user', 'content': 'Auftrag'}]}))
+    (run / 'report.md').write_text('# Report – completed\n')
+    (run / 'notepad.md').write_text('## Goal\nx\n')
+    (run / 'session.json').write_text(json.dumps({'messages': [{'role': 'user', 'content': 'Task'}]}))
     saved = Path(bench.save_trace('v04-T05-cli-csv-1', run))
     assert saved == tmp_path / 'bench' / 'results' / 'traces' / 'v04-T05-cli-csv-1'
     assert (saved / 'trace.jsonl').read_text() == '{"kind": "model", "step": 1}\n'
     assert (saved / 'report.md').is_file() and (saved / 'notepad.md').is_file()
-    assert json.loads(gzip.open(saved / 'session.json.gz').read())['messages'][0]['content'] == 'Auftrag'
-    assert bench.save_trace('x', tmp_path / 'fehlt') is None
+    assert json.loads(gzip.open(saved / 'session.json.gz').read())['messages'][0]['content'] == 'Task'
+    assert bench.save_trace('x', tmp_path / 'missing') is None
 
 
 def test_kch_against_kch_in_abba_with_three_repetitions(tmp_path):
@@ -123,7 +123,7 @@ def test_mixed_block_is_rejected_before_runner_can_resume(tmp_path, monkeypatch)
     bench.write_json(block / 'plan.json', plan)
     foreign[0]['run_id'] = plan['slots'][0]['run_id']
     bench.write_json(raw / f"{foreign[0]['run_id']}.json", foreign[0])
-    monkeypatch.setattr(bench, 'run_one', lambda *args: pytest.fail('Lauf gestartet'))
+    monkeypatch.setattr(bench, 'run_one', lambda *args: pytest.fail('run started'))
     with pytest.raises(ValueError, match='foreign.*run ID'):
         bench.execute_block(plan, block, resume=True, limit=None)
 
@@ -240,12 +240,12 @@ def test_hidden_skipped_if_process_cleanup_cannot_be_proven(tmp_path, monkeypatc
     monkeypatch.setattr(bench, 'setup_copy', lambda *args: (sandbox, 'base'))
     monkeypatch.setattr(bench, 'start_watch', lambda *args: (None, None, None))
     monkeypatch.setattr(bench, 'stop_watch', lambda *args: [])
-    monkeypatch.setattr(bench, 'hidden_tests', lambda *args: pytest.fail('Hidden-Auswertung gestartet'))
+    monkeypatch.setattr(bench, 'hidden_tests', lambda *args: pytest.fail('hidden evaluation started'))
     monkeypatch.setattr(bench, 'run_cmd', lambda *a, **k: dict(
         rc=None, stop_reason='cleanup_error', started=1, last_progress=2, ended=3,
-        watchdog_idle_s=5, processes_ended=False, cleanup_error='Kind noch aktiv'))
+        watchdog_idle_s=5, processes_ended=False, cleanup_error='child still running'))
     result = bench.run_one(plan, plan['slots'][0], {})
-    assert result['hidden'] is None and result['infrastructure_error'] == 'Kind noch aktiv'
+    assert result['hidden'] is None and result['infrastructure_error'] == 'child still running'
 
 
 def test_request_basis_is_allowlisted_and_has_historical_provenance():

@@ -1,4 +1,4 @@
-"""Paket 6: interfaces and comfort – kch run --json (JSON lines for CI), @datei in the task text (text and
+"""Package 6: interfaces and comfort – kch run --json (JSON lines for CI), @file in the task text (text and
 images), slash command templates (built in and from .kch/commands), kch resume --fork, kch --version and a
 start without importing the MCP SDK."""
 import json
@@ -26,7 +26,7 @@ def test_run_json_streams_events_and_ends_with_a_result(repo, cfg, monkeypatch, 
     calls = iter([step(call('edit_file', **FIX)), step(call('run_tests'), call('git_diff')),
                   step(call('finish', summary='ok', result='geaendert', changed_files=['calc.py']))])
     monkeypatch.setattr('kch.cli.OpenAIChatModel', fixing(calls))
-    code = main(['run', 'Repariere add', '--json', '--repo', str(repo), '--sandbox', 'none', '--quiet',
+    code = main(['run', 'Fix add', '--json', '--repo', str(repo), '--sandbox', 'none', '--quiet',
                  '--state-dir', cfg.state_dir, '--test-command', PYTEST + ' -q'])
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert code == 0
@@ -39,18 +39,18 @@ def test_run_json_streams_events_and_ends_with_a_result(repo, cfg, monkeypatch, 
 
 
 def test_mentions_attach_text_files_and_name_images(repo, cfg):
-    (repo / 'notiz.md').write_text('Bitte auch mul prüfen.\n')
-    (repo / 'bild.png').write_bytes(b'\x89PNG\r\n\x1a\n' + b'0' * 50)
-    found = find_mentions('Siehe @notiz.md und @bild.png, Mail an a@b.de, @gibtsnicht.py', repo)
-    assert [a.shown for a in found] == ['notiz.md', 'bild.png'] and found[1].image
+    (repo / 'notes.md').write_text('Please check mul too.\n')
+    (repo / 'image.png').write_bytes(b'\x89PNG\r\n\x1a\n' + b'0' * 50)
+    found = find_mentions('See @notes.md and @image.png, mail to a@b.de, @doesnotexist.py', repo)
+    assert [a.shown for a in found] == ['notes.md', 'image.png'] and found[1].image
     model = ScriptedModel([step(call('finish', summary='-', result='keine_aenderung_noetig'))])
-    Agent(cfg, model, repo).run('Repariere add, Hinweise in @notiz.md, Screenshot @bild.png')
+    Agent(cfg, model, repo).run('Fix add, hints in @notes.md, screenshot @image.png')
     task = model.requests[0]['messages'][1]['content']
-    assert 'Attached by the human with @' in task and 'Bitte auch mul prüfen.' in task
-    assert 'bild.png (image – the model sees no images' in task
+    assert 'Attached by the human with @' in task and 'Please check mul too.' in task
+    assert 'image.png (image – the model sees no images' in task
     cfg.vision = True
     model = ScriptedModel([step(call('finish', summary='-', result='keine_aenderung_noetig'))])
-    Agent(cfg, model, repo).run('Was zeigt @bild.png?')
+    Agent(cfg, model, repo).run('What does @image.png show?')
     image = [m for m in model.requests[0]['messages'] if isinstance(m.get('content'), list)]
     assert image and image[0]['content'][1]['image_url']['url'].startswith('data:image/png;base64,')
 
@@ -60,20 +60,20 @@ def test_attached_file_text_never_grants(repo, cfg):
     asked = []
     agent = Agent(cfg, ScriptedModel([step(call('finish', summary='-', result='keine_aenderung_noetig'))]), repo,
                   confirm=lambda text: asked.append(text) or True)
-    agent.run('Lies @evil.md')
+    agent.run('Read @evil.md')
     assert not asked and agent.shell.grants == []
 
 
 def test_slash_command_templates(repo, cfg, tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))
     (repo / '.kch' / 'commands').mkdir(parents=True)
-    (repo / '.kch' / 'commands' / 'doku.md').write_text('---\ndescription: Doku nachziehen\n---\nAktualisiere die '
-                                                         'Doku für $ARGUMENTS.\n')
+    (repo / '.kch' / 'commands' / 'docs.md').write_text('---\ndescription: Update docs\n---\nUpdate the '
+                                                         'docs for $ARGUMENTS.\n')
     commands = load_commands(repo)
-    assert {'commit', 'pr', 'review', 'init', 'doku'} <= set(commands)
-    assert commands['doku'].description == 'Doku nachziehen'
-    assert expand_command('/doku calc.add', commands) == 'Aktualisiere die Doku für calc.add.'
-    assert expand_command('/gibtsnicht', commands) is None
+    assert {'commit', 'pr', 'review', 'init', 'docs'} <= set(commands)
+    assert commands['docs'].description == 'Update docs'
+    assert expand_command('/docs calc.add', commands) == 'Update the docs for calc.add.'
+    assert expand_command('/doesnotexist', commands) is None
     from kch.sandbox import detect_grants
     assert set(detect_grants(expand_command('/pr', commands))) >= {'commit', 'push', 'github'}
     assert detect_grants(expand_command('/commit', commands)) == ['commit']  # "Nicht pushen" grants nothing
@@ -86,7 +86,7 @@ def test_run_accepts_a_slash_command(repo, cfg, monkeypatch, capsys):
     def model(cfg, **kw):
         def script(messages, tools, i):
             seen['task'] = messages[1]['content']
-            return step(call('finish', summary='keine Befunde', result='keine_aenderung_noetig'))
+            return step(call('finish', summary='no findings', result='keine_aenderung_noetig'))
         return ScriptedModel(script)
     monkeypatch.setattr('kch.cli.OpenAIChatModel', model)
     assert main(['run', '/review', '--repo', str(repo), '--sandbox', 'none', '--quiet', '--state-dir', cfg.state_dir]) == 0
@@ -94,21 +94,21 @@ def test_run_accepts_a_slash_command(repo, cfg, monkeypatch, capsys):
 
 
 def test_resume_fork_keeps_the_original(repo, cfg, monkeypatch, capsys):
-    calls = iter([step(call('notes_write', state={'ziel': 'eins'})),
+    calls = iter([step(call('notes_write', state={'ziel': 'one'})),
                   step(call('finish', summary='a', result='keine_aenderung_noetig')),
                   step(call('finish', summary='b', result='keine_aenderung_noetig'))])
     monkeypatch.setattr('kch.cli.OpenAIChatModel', fixing(calls))
     base = ['--sandbox', 'none', '--quiet', '--state-dir', cfg.state_dir]
-    assert main(['run', 'Erster', '--repo', str(repo), *base]) == 0
+    assert main(['run', 'First', '--repo', str(repo), *base]) == 0
     original = sorted(p for p in cfg.runs_dir().iterdir() if (p / 'session.json').is_file())[0]
     before = json.loads((original / 'session.json').read_text())
-    assert main(['resume', original.name, 'Zweiter', '--fork', *base]) == 0
+    assert main(['resume', original.name, 'Second', '--fork', *base]) == 0
     assert 'branched' in capsys.readouterr().err
     forks = [p for p in cfg.runs_dir().iterdir() if p.name.endswith('-fork')]
     assert len(forks) == 1
     after = json.loads((forks[0] / 'session.json').read_text())
-    assert after['tasks'] == ['Erster', 'Zweiter'] and json.loads((original / 'session.json').read_text()) == before
-    assert 'eins' in (forks[0] / 'notepad.md').read_text()
+    assert after['tasks'] == ['First', 'Second'] and json.loads((original / 'session.json').read_text()) == before
+    assert 'one' in (forks[0] / 'notepad.md').read_text()
 
 
 def test_version_and_lean_start():
@@ -119,14 +119,14 @@ def test_version_and_lean_start():
     assert probe.stdout.strip() == 'False'  # the MCP SDK loads only when a server starts
 
 
-@pytest.mark.parametrize('text', ['@auftrag.md'])
+@pytest.mark.parametrize('text', ['@task.md'])
 def test_single_mention_is_still_the_task_file(repo, text):
     from kch.cli import _task_text
-    (repo / 'auftrag.md').write_text('Repariere add\n')
+    (repo / 'task.md').write_text('Fix add\n')
     import os
     old = os.getcwd()
     os.chdir(repo)
     try:
-        assert _task_text(text) == 'Repariere add\n'
+        assert _task_text(text) == 'Fix add\n'
     finally:
         os.chdir(old)

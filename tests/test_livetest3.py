@@ -21,21 +21,21 @@ def _section(report: str, title: str) -> str:
 # ---- 2. the test line of the report: the last FULL run; selections listed separately ----------------
 def test_report_test_line_is_the_last_full_run_and_selections_are_listed_apart(repo, cfg):
     plan = [CLEAN[0], step(call('run_tests'), call('git_diff')),
-            step(call('run_tests', select='tests/test_gibt_es_nicht.py')),
-            step(call('finish', summary='add repariert', result='geaendert', changed_files=['calc.py']))]
-    result = Agent(cfg, ScriptedModel(plan), repo).run('Repariere add')
+            step(call('run_tests', select='tests/test_does_not_exist.py')),
+            step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))]
+    result = Agent(cfg, ScriptedModel(plan), repo).run('Fix add')
     assert result.status == 'abgeschlossen', result.report
     tests = _section(result.report, 'Tests').strip()
     first = tests.splitlines()[0]
-    assert first.startswith('green (exit 0)') and 'test_gibt_es_nicht' not in first, tests
-    assert 'partial selection' in tests and 'red' in tests and 'test_gibt_es_nicht' in tests, tests
+    assert first.startswith('green (exit 0)') and 'test_does_not_exist' not in first, tests
+    assert 'partial selection' in tests and 'red' in tests and 'test_does_not_exist' in tests, tests
 
 
 def test_report_with_only_selections_says_no_full_run(repo, cfg):
     plan = [CLEAN[0], step(call('run_tests', select='tests/test_calc.py'), call('git_diff')),
             step(call('finish', summary='x', result='geaendert', changed_files=['calc.py'])),
             step(call('finish', summary='x', result='geaendert', changed_files=['calc.py']))]
-    result = Agent(cfg, ScriptedModel(plan), repo).run('Repariere add')
+    result = Agent(cfg, ScriptedModel(plan), repo).run('Fix add')
     tests = _section(result.report, 'Tests')
     assert 'no full test run' in tests and 'partial selection' in tests, tests
     # 0.4.4: a green selection for the current state is a targeted proof; the missing full run is a hint (asked once)
@@ -51,11 +51,11 @@ def test_notes_turn_progress_is_its_own_trace_event_and_the_system_prompt_stays(
     def script(messages, tools, i):
         user = [m for m in messages if m['role'] == 'user'][-1]['content']
         if user.startswith(NOTES_TURN):
-            return step(call('notes_write', state={'aufgaben': 'A erledigt'}))
+            return step(call('notes_write', state={'aufgaben': 'A done'}))
         return step(call('edit_file', path='werte.py', old_string='A = 0', new_string='A = 1'))
     agent = Agent(cfg, ScriptedModel(script), repo)
-    agent.start_messages('Setze A')
-    agent.tasks = ['Setze A']
+    agent.start_messages('Set A')
+    agent.tasks = ['Set A']
     system = json.dumps(agent.messages[0], ensure_ascii=False)
     agent._work(1)
     agent._compact(99999)
@@ -75,20 +75,20 @@ def test_interactive_undo_with_an_overlap_asks_only_the_overlap(repo, tmp_path, 
     alpha, cli = _cli_x1(repo, tmp_path, monkeypatch, _human_overlap)
     asked = []
     args = cli._parser().parse_args(['undo', 'last', '--repo', str(repo), '--state-dir', str(tmp_path / 'state')])
-    code = cli.undo_run(args, confirm=lambda: pytest.fail('allgemeine Frage zusätzlich zur Überschneidung'),
+    code = cli.undo_run(args, confirm=lambda: pytest.fail('general question in addition to the overlap'),
                         confirm_conflicts=lambda p, t: asked.append(t) or False)
     assert code == 0 and len(asked) == 1
     out = capsys.readouterr().out
     assert 'alpha.py' in out and 'beta.py' in out  # names what is undone without asking
-    assert not (repo / 'beta.py').exists() and 'Mensch prüft' in alpha.read_text()
+    assert not (repo / 'beta.py').exists() and 'human check' in alpha.read_text()
 
 
 def test_interactive_undo_without_an_overlap_asks_once(repo, tmp_path, monkeypatch):
-    alpha, cli = _cli_x1(repo, tmp_path, monkeypatch, lambda f: f.write_text(f.read_text() + '# Mensch\n'))
+    alpha, cli = _cli_x1(repo, tmp_path, monkeypatch, lambda f: f.write_text(f.read_text() + '# human\n'))
     asked = []
     args = cli._parser().parse_args(['undo', 'last', '--repo', str(repo), '--state-dir', str(tmp_path / 'state')])
     assert cli.undo_run(args, confirm=lambda: asked.append(1) or True,
-                        confirm_conflicts=lambda p, t: pytest.fail('keine Überschneidung')) == 0
+                        confirm_conflicts=lambda p, t: pytest.fail('no overlap')) == 0
     assert asked == [1] and not (repo / 'beta.py').exists()
 
 

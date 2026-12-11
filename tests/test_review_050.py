@@ -1,4 +1,4 @@
-"""0.5: a hanging command never blocks the model (handover to the background), the human's Denkstufe arrives
+"""0.5: a hanging command never blocks the model (handover to the background), the human's reasoning effort arrives
 unchanged, the notes turn asks for notes_write by name and retries once after a cut for lack of room, stored
 outputs are searchable and indexed at the boundary, search finds symbols."""
 import json
@@ -51,7 +51,7 @@ def run(ctx, name, **args):
 
 
 # ---- 1. handover instead of blocking (no kill timeout) ------------------------------------------------------
-HANG = (f'{sys.executable} -c "import subprocess, sys; print(\'gestartet\', flush=True); '
+HANG = (f'{sys.executable} -c "import subprocess, sys; print(\'started\', flush=True); '
         'subprocess.run([\'sleep\', \'120\'])"')  # like a test whose subprocess waits for output that never comes
 
 
@@ -60,10 +60,10 @@ def test_a_hanging_command_returns_control_and_keeps_running(ctx):
     text = run(ctx, 'shell', command=HANG)
     assert time.monotonic() - start < 10
     assert '[still running in the background as P1]' in text and 'NOT stopped' in text
-    assert 'gestartet' in text and 'proc_logs(id=' in text and 'proc_stop(id=' in text and 'wait_for="exit"' in text
+    assert 'started' in text and 'proc_logs(id=' in text and 'proc_stop(id=' in text and 'wait_for="exit"' in text
     proc = ctx.procs.get('P1')
     assert proc.popen.poll() is None and _alive(proc.popen.pid)  # it lives on
-    assert 'gestartet' in run(ctx, 'proc_logs', id='P1')
+    assert 'started' in run(ctx, 'proc_logs', id='P1')
     waited = run(ctx, 'proc_logs', id='P1', wait_for='exit', timeout_s=1)
     assert 'not reached' in waited and 'not stopped' in waited and proc.popen.poll() is None
     stopped = run(ctx, 'proc_stop', id='P1')  # the model can end it
@@ -71,10 +71,10 @@ def test_a_hanging_command_returns_control_and_keeps_running(ctx):
 
 
 def test_a_handed_over_command_that_ends_reports_its_exit(ctx):
-    text = run(ctx, 'shell', command='echo eins; sleep 1.5; echo zwei')
+    text = run(ctx, 'shell', command='echo one; sleep 1.5; echo two')
     assert 'P1' in text
     done = run(ctx, 'proc_logs', id='P1', wait_for='exit', timeout_s=20)
-    assert 'process exited earlier (exit 0)' in done and 'zwei' in done
+    assert 'process exited earlier (exit 0)' in done and 'two' in done
 
 
 def test_run_tests_is_handed_over_too_without_a_test_record(ctx):
@@ -84,17 +84,17 @@ def test_run_tests_is_handed_over_too_without_a_test_record(ctx):
 
 
 def test_no_handover_with_an_explicit_timeout_or_when_switched_off(ctx):
-    result = ctx.shell.run('sleep 2; echo fertig', timeout_s=10, handover=True)  # the model chose to wait
-    assert result.background is None and 'fertig' in result.output
+    result = ctx.shell.run('sleep 2; echo done', timeout_s=10, handover=True)  # the model chose to wait
+    assert result.background is None and 'done' in result.output
     ctx.shell.background_after = 0
-    result = ctx.shell.run('sleep 1; echo fertig', handover=True)
-    assert result.background is None and 'fertig' in result.output
+    result = ctx.shell.run('sleep 1; echo done', handover=True)
+    assert result.background is None and 'done' in result.output
     ctx.shell.background_after = 0.5
-    result = ctx.shell.run('sleep 1.5; echo fertig')  # kch's own calls (handover not asked) wait as before
-    assert result.background is None and 'fertig' in result.output
+    result = ctx.shell.run('sleep 1.5; echo done')  # kch's own calls (handover not asked) wait as before
+    assert result.background is None and 'done' in result.output
     ctx.shell.timeout_s = 30  # the human's shell_timeout_s: waiting was chosen, the limit stays in force
-    result = ctx.shell.run('sleep 1.5; echo fertig', handover=True)
-    assert result.background is None and 'fertig' in result.output
+    result = ctx.shell.run('sleep 1.5; echo done', handover=True)
+    assert result.background is None and 'done' in result.output
 
 
 def test_handover_in_the_agent_loop_is_traced_and_stopped_at_the_end(repo, tmp_path):
@@ -108,9 +108,9 @@ def test_handover_in_the_agent_loop_is_traced_and_stopped_at_the_end(repo, tmp_p
         if i == 1:
             seen['result'] = messages[-1]['content']
             return step(call('proc_logs', id='P1'))
-        return step(call('finish', summary='Prozess läuft noch', result='keine_aenderung_noetig'))
+        return step(call('finish', summary='process still running', result='keine_aenderung_noetig'))
     start = time.monotonic()
-    result = Agent(cfg, ScriptedModel(script), repo).run('Teste')
+    result = Agent(cfg, ScriptedModel(script), repo).run('Test')
     assert time.monotonic() - start < 60
     assert 'as P1' in seen['result']
     events = _events(result.run_dir)
@@ -127,7 +127,7 @@ def test_config_rejects_a_negative_handover_time(tmp_path):
         load_config(str(conf))
 
 
-# ---- 2. the Denkstufe arrives unchanged ----------------------------------------------------------------------
+# ---- 2. the reasoning effort arrives unchanged ----------------------------------------------------------------
 def test_high_is_sent_as_high_for_qwen_models_too():
     from kch.config import effort_note
     from kch.model import effort_fields
@@ -148,14 +148,14 @@ def notes_script(cut=None, think=250):
     def script(messages, tools, i):
         tokens = estimate(messages)
         if last_user(messages).startswith('[Context boundary]'):
-            reply = step(call('notes_write', text=f'## Ziel\nLog\n- Stand {i}'), prompt_tokens=tokens)
+            reply = step(call('notes_write', text=f'## Ziel\nLog\n- Status {i}'), prompt_tokens=tokens)
             if cut is not None and cut(i, messages):
                 reply.finish_reason = 'length'
             return reply
         if i >= 30:
             return step(call('finish', summary='s', result='keine_aenderung_noetig'), prompt_tokens=tokens)
-        return step(call('shell', command=f'python3 -c "print(\'zeile{i} \' * 600)"'),
-                    reasoning=f'Gedanke {i} ' * think, prompt_tokens=tokens)
+        return step(call('shell', command=f'python3 -c "print(\'line{i} \' * 600)"'),
+                    reasoning=f'Thought {i} ' * think, prompt_tokens=tokens)
     return script
 
 
@@ -165,7 +165,7 @@ def _notes_requests(model):
 
 def test_notes_turn_asks_for_notes_write_by_name(repo, tmp_path):
     model = ScriptedModel(notes_script())
-    result = Agent(small_cfg(tmp_path), model, repo).run('Werte Logs aus')
+    result = Agent(small_cfg(tmp_path), model, repo).run('Evaluate logs')
     assert result.compactions >= 1
     notes = _notes_requests(model)
     assert notes and all(r['tool_choice'] == 'notes_write' for r in notes)
@@ -177,7 +177,7 @@ def test_notes_turn_cut_for_lack_of_room_retries_once_without_reasoning(repo, tm
     # max_reply_tokens 5500 > the room the window leaves near the threshold: a cut there is a lack of room
     model = ScriptedModel(notes_script(cut=lambda i, messages: any(m.get('reasoning_content') for m in messages)))
     agent = Agent(small_cfg(tmp_path, max_reply_tokens=5500), model, repo)
-    agent.run('Werte Logs aus')
+    agent.run('Evaluate logs')
     notes = _notes_requests(model)
     retries = [i for i, r in enumerate(notes) if r['strip_reasoning']]
     assert retries, [(r['strip_reasoning'], r['max_tokens']) for r in notes]
@@ -190,13 +190,13 @@ def test_notes_turn_cut_for_lack_of_room_retries_once_without_reasoning(repo, tm
     assert not any(m.get('reasoning_content') for m in retry['messages'])
     events = [e['kind'] for e in _events(agent.run_dir)]
     assert 'notes_turn_retry' in events
-    assert 'Stand' in agent.notepad.text  # the retry's notes were saved
+    assert 'Status' in agent.notepad.text  # the retry's notes were saved
 
 
 def test_notes_turn_cut_at_the_full_budget_is_not_retried(repo, tmp_path):
     model = ScriptedModel(notes_script(cut=lambda i, messages: True))
     agent = Agent(small_cfg(tmp_path, max_reply_tokens=600), model, repo)
-    agent.run('Werte Logs aus')
+    agent.run('Evaluate logs')
     notes = _notes_requests(model)
     assert notes and notes[0]['max_tokens'] == 600
     assert not any(r['strip_reasoning'] for r in notes)  # the budget was the limit, not the room: no retry
@@ -266,7 +266,7 @@ def test_a_400_with_another_cause_keeps_the_named_tool_choice():
     server = _ToolChoiceServer(refuse=True)
     try:
         model = OpenAIChatModel(Config(base_url=server.url, model='m'), retries=0)
-        model._request = lambda body: (_ for _ in ()).throw(ModelError('HTTP 400 von x: kaputte Argumente'))
+        model._request = lambda body: (_ for _ in ()).throw(ModelError('HTTP 400 from x: broken arguments'))
         with pytest.raises(ModelError):
             model.complete([{'role': 'user', 'content': 'x'}], [], tool_choice='notes_write')
         assert model.named_tool_choice and not model.tool_choice_refused  # 'auto' failed too: not the tool_choice
@@ -276,14 +276,14 @@ def test_a_400_with_another_cause_keeps_the_named_tool_choice():
 
 # ---- 4. stored outputs: pattern search and the index at the boundary ------------------------------------------
 def test_read_output_pattern_lists_matching_lines_with_numbers(ctx):
-    text = '\n'.join(f'Zeile {i}' + (' FEHLER: kaputt' if i % 40 == 0 else '') for i in range(1, 201))
+    text = '\n'.join(f'Line {i}' + (' ERROR: broken' if i % 40 == 0 else '') for i in range(1, 201))
     ident = ctx.store.put(text, 'shell(pytest -q)')
-    out = run(ctx, 'read_output', id=ident, pattern='FEHLER')
-    assert '5 matching lines' in out and '40:Zeile 40 FEHLER: kaputt' in out and '200:Zeile 200' in out
-    assert 'Zeile 41' not in out
-    page = run(ctx, 'read_output', id=ident, pattern='FEHLER', limit=2)
-    assert '80:' in page and '120:' not in page and f"read_output(id='{ident}', pattern='FEHLER', offset=120)" in page
-    assert 'no hits' in run(ctx, 'read_output', id=ident, pattern='gibtsnicht')
+    out = run(ctx, 'read_output', id=ident, pattern='ERROR')
+    assert '5 matching lines' in out and '40:Line 40 ERROR: broken' in out and '200:Line 200' in out
+    assert 'Line 41' not in out
+    page = run(ctx, 'read_output', id=ident, pattern='ERROR', limit=2)
+    assert '80:' in page and '120:' not in page and f"read_output(id='{ident}', pattern='ERROR', offset=120)" in page
+    assert 'no hits' in run(ctx, 'read_output', id=ident, pattern='doesnotexist')
     with pytest.raises(Exception, match='not a valid regular expression'):
         run(ctx, 'read_output', id=ident, pattern='(')
 
@@ -291,18 +291,18 @@ def test_read_output_pattern_lists_matching_lines_with_numbers(ctx):
 def test_boundary_lists_the_stored_outputs(repo, tmp_path):
     model = ScriptedModel(notes_script())
     agent = Agent(small_cfg(tmp_path), model, repo)
-    agent.run('Werte Logs aus')
+    agent.run('Evaluate logs')
     boundary = next(m['content'] for r in model.requests for m in r['messages']
                     if m['role'] == 'user' and m['content'].startswith('[Context compacted'))
     assert 'Stored outputs (newest' in boundary and 'pattern=' in boundary
     row = next(line for line in boundary.splitlines() if line.startswith('T1: '))
-    assert 'shell(' in row and 'zeile' in row and row.endswith('characters)')
+    assert 'shell(' in row and 'line' in row and row.endswith('characters)')
 
 
 def test_output_index_is_short_and_newest_first_limited(tmp_path):
     store = OutputStore(tmp_path)
     for i in range(30):
-        store.put('x' * (i + 1), f'shell({{"command": "echo {i}"}})' + ' lang' * 50)
+        store.put('x' * (i + 1), f'shell({{"command": "echo {i}"}})' + ' long' * 50)
     rows = store.index(20)
     assert len(rows) == 20 and rows[0].startswith('T11: ') and rows[-1].startswith('T30: ')
     assert all(len(r) < 140 for r in rows) and rows[-1].endswith('(30 characters)')
@@ -312,8 +312,8 @@ def test_output_index_is_short_and_newest_first_limited(tmp_path):
 def test_search_symbol_finds_definitions_and_references(ctx, repo):
     (repo / 'pkg').mkdir()
     (repo / 'pkg' / 'rows.py').write_text('class Invoice:\n    pass\n\n\ndef parse_row(row):\n    return Invoice()\n')
-    (repo / 'pkg' / 'use.py').write_text('from pkg.rows import parse_row\n# parse_row im Kommentar\n'
-                                         's = "parse_row im Text"\nvalue = parse_row(1)\n')
+    (repo / 'pkg' / 'use.py').write_text('from pkg.rows import parse_row\n# parse_row in a comment\n'
+                                         's = "parse_row in text"\nvalue = parse_row(1)\n')
     (repo / 'web.ts').write_text('export function parseRow(r: string) {\n  return r\n}\nconst y = parseRow("a")\n')
     out = run(ctx, 'search', symbol='parse_row')
     assert '1 definitions, 2 references' in out and 'Python-AST' in out
@@ -322,7 +322,7 @@ def test_search_symbol_finds_definitions_and_references(ctx, repo):
     assert 'pkg/use.py:2' not in out and 'pkg/use.py:3' not in out  # comment and string are no references
     ts = run(ctx, 'search', symbol='parseRow')
     assert 'definition web.ts:1:' in ts and 'reference web.ts:4' in ts and 'patterns' in ts
-    assert "0 hits" in run(ctx, 'search', symbol='gibtsnicht')
+    assert "0 hits" in run(ctx, 'search', symbol='doesnotexist')
     with pytest.raises(Exception, match='an identifier'):
         run(ctx, 'search', symbol='a b')
     with pytest.raises(Exception, match='pattern or symbol missing'):

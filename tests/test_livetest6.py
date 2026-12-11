@@ -57,8 +57,8 @@ def test_http_500_names_the_start_log_of_a_profile_with_a_start_command(tmp_path
     prof = {'base_url': 'http://unused/v1', 'model': 'moe', 'start': './start.sh'}
     log_dir = tmp_path / 'dienste'
     log_dir.mkdir()
-    (log_dir / 'dienst-20261126-120000.log').write_text('alt\n')
-    (log_dir / 'dienst-20261126-130000.log').write_text('neu\n')
+    (log_dir / 'dienst-20261126-120000.log').write_text('old\n')
+    (log_dir / 'dienst-20261126-130000.log').write_text('new\n')
     text, _, _ = _fail_500({'models': {'moe': prof}, 'profile': 'moe'}, tmp_path, retries=0)
     assert f'last kch start log: {log_dir / "dienst-20261126-130000.log"}' in text
 
@@ -83,35 +83,35 @@ def test_log_key_is_a_valid_profile_key():
 def _health(ready):
     def check():
         if ready():
-            return mp.Health(reachable=True, level='ok', summary='erreichbar', model_present=True)
-        return mp.Health(reachable=False, summary='nicht erreichbar (refused)')
+            return mp.Health(reachable=True, level='ok', summary='reachable', model_present=True)
+        return mp.Health(reachable=False, summary='unreachable (refused)')
     return check
 
 
 def test_failing_start_reports_exit_status_and_the_last_log_lines(tmp_path):
-    command = ('for i in $(seq 1 40); do echo zeile$i; done; '
+    command = ('for i in $(seq 1 40); do echo line$i; done; '
                "echo \"error: unknown model architecture: 'newarch2'\" >&2; exit 3")
     log, proc = mp.spawn_service_command(command, tmp_path / 'dienste')
     ok, text = mp.follow_start(proc, log, _health(lambda: False), timeout_s=30, interval_s=0.05)
     assert not ok and text.startswith('start failed')
     assert 'exit 3' in text and "unknown model architecture: 'newarch2'" in text and str(log) in text
-    assert 'zeile40' in text and 'zeile20' not in text  # only the last ~20 lines
+    assert 'line40' in text and 'line20' not in text  # only the last ~20 lines
 
 
 def test_start_that_comes_up_is_reported_ready(tmp_path):
     calls = []
-    log, proc = mp.spawn_service_command('echo vllm startet', tmp_path / 'dienste')
+    log, proc = mp.spawn_service_command('echo vllm starting', tmp_path / 'dienste')
     ok, text = mp.follow_start(proc, log, _health(lambda: calls.append(1) or len(calls) >= 3),
                                timeout_s=30, interval_s=0.05)
-    assert ok and 'ready' in text and 'exit 0' in text and 'vllm startet' in text
+    assert ok and 'ready' in text and 'exit 0' in text and 'vllm starting' in text
 
 
 def test_start_that_never_gets_ready_times_out_honestly(tmp_path):
-    log, proc = mp.spawn_service_command('echo warte; sleep 30', tmp_path / 'dienste')
+    log, proc = mp.spawn_service_command('echo waiting; sleep 30', tmp_path / 'dienste')
     try:
         ok, text = mp.follow_start(proc, log, _health(lambda: False), timeout_s=0.5, interval_s=0.05)
         assert not ok and text.startswith('start failed') and 'not ready' in text
-        assert 'still running' in text and 'warte' in text
+        assert 'still running' in text and 'waiting' in text
     finally:
         os.killpg(proc.pid, signal.SIGTERM)
         proc.wait(5)
@@ -136,7 +136,7 @@ def test_shell_description_points_to_read_file_and_edit_file(cfg):
     shell = build_registry(cfg).tools['shell']
     # 0.4.4: a recommendation, no ban – the shell stays right for bytes, line lengths and bulk operations
     assert 'read_file/edit_file are usually' in shell.description and 'bulk operations' in shell.description
-    assert 'nicht cat/sed' not in shell.description
+    assert 'not cat/sed' not in shell.description
 
 
 def test_shell_hint_stays_out_of_the_system_prompt(cfg, repo):
@@ -159,11 +159,11 @@ def test_service_journal_wins_over_a_kch_start_log(tmp_path):
 
 def test_result_dialog_keeps_the_error_line_of_a_long_log_tail():
     from kch.tui.panels import choice_panel
-    body = ['Start fehlgeschlagen: Befehl beendet mit Exit 1', 'Log: /x/dienst.log', '--- letzte Zeilen ---',
-            *[f'zeile{i}' for i in range(19)], "error: unknown model architecture: 'newarch2'"]
-    text = ''.join(t for _s, t in choice_panel('moe: Start fehlgeschlagen', body, ['Schließen'], 0, 'h',
+    body = ['Start failed: command ended with exit 1', 'Log: /x/service.log', '--- last lines ---',
+            *[f'line{i}' for i in range(19)], "error: unknown model architecture: 'newarch2'"]
+    text = ''.join(t for _s, t in choice_panel('moe: start failed', body, ['Close'], 0, 'h',
                                                {'keep_tail': True}, 100, 30))
-    assert 'Start fehlgeschlagen' in text and "unknown model architecture: 'newarch2'" in text and 'shortened' in text
+    assert 'start failed' in text and "unknown model architecture: 'newarch2'" in text and 'shortened' in text
 
 
 def test_http_500_of_a_dying_server_keeps_the_hint_after_refused_retries(tmp_path):

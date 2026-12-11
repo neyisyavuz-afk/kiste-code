@@ -17,11 +17,11 @@ def payload(message, usage=None, finish='stop'):
 
 
 def test_reasoning_and_structured_tool_calls():
-    r = reply_from_payload(payload({'content': '', 'reasoning_content': 'denke',
+    r = reply_from_payload(payload({'content': '', 'reasoning_content': 'thinking',
                                     'tool_calls': [{'id': 'a', 'function': {'name': 'git_status', 'arguments': '{}'}}]},
                                    {'prompt_tokens': 10, 'completion_tokens': 5}))
-    assert r.reasoning == 'denke' and r.tool_calls[0].name == 'git_status' and r.prompt_tokens == 10
-    assert r.message()['reasoning_content'] == 'denke'
+    assert r.reasoning == 'thinking' and r.tool_calls[0].name == 'git_status' and r.prompt_tokens == 10
+    assert r.message()['reasoning_content'] == 'thinking'
 
 
 def test_text_tool_calls_json_and_qwen_xml_and_think_tags():
@@ -87,31 +87,31 @@ def test_context_length_error_is_recognised():
 
 def test_cli_run_end_to_end(repo, tmp_path, capsys):
     plan = [
-        [tc('notes_write', state={'ziel': 'add reparieren'})],
+        [tc('notes_write', state={'ziel': 'fix add'})],
         [tc('edit_file', path='calc.py', old_string='return a - b', new_string='return a + b')],
         [tc('run_tests'), tc('git_diff')],
-        [tc('finish', summary='add repariert, Tests grün', result='geaendert', changed_files=['calc.py'])],
+        [tc('finish', summary='add fixed, tests green', result='geaendert', changed_files=['calc.py'])],
     ]
 
     def script(body, i):
-        return 200, payload({'content': '', 'reasoning_content': f'Schritt {i}', 'tool_calls': plan[i]},
+        return 200, payload({'content': '', 'reasoning_content': f'Step {i}', 'tool_calls': plan[i]},
                             {'prompt_tokens': 1000 + i, 'completion_tokens': 50}, 'tool_calls')
 
     server = FakeServer(script)
     try:
-        code = main(['run', 'Repariere add', '--repo', str(repo), '--base-url', server.url, '--sandbox', 'none',
+        code = main(['run', 'Fix add', '--repo', str(repo), '--base-url', server.url, '--sandbox', 'none',
                      '--test-command', PYTEST + ' -q -p no:cacheprovider',
                      '--state-dir', str(tmp_path / 'state'), '--non-interactive', '--quiet'])
     finally:
         server.close()
     out = capsys.readouterr().out
     assert code == 0, out
-    assert '# Report – completed' in out and 'add reparieren' in out
+    assert '# Report – completed' in out and 'fix add' in out
     first = server.requests[0]
     assert (first['temperature'], first['top_p'], first['top_k'], first['model']) == (1.0, 0.95, 20, 'qwen3.8-27b')
     assert first['max_tokens'] == 21428
     # Replay: the second request carries the first reply's reasoning.
-    assert server.requests[1]['messages'][2]['reasoning_content'] == 'Schritt 0'
+    assert server.requests[1]['messages'][2]['reasoning_content'] == 'Step 0'
     assert {t['function']['name'] for t in first['tools']} >= {'read_file', 'edit_file', 'run_tests', 'finish'}
 
 

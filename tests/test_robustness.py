@@ -12,7 +12,7 @@ from kch.model import OpenAIChatModel, ScriptedModel
 from conftest import PYTEST, call, step, TEST_MODEL
 from fake_qwen import FakeQwen, Raw, xml_call
 
-FINISH = xml_call('finish', summary='erledigt', result='keine_aenderung_noetig')
+FINISH = xml_call('finish', summary='done', result='keine_aenderung_noetig')
 
 
 def make_cfg(tmp_path, url, **kw):
@@ -22,7 +22,7 @@ def make_cfg(tmp_path, url, **kw):
     return Config(**base)
 
 
-def run_fake(tmp_path, repo, script, task='Aufgabe', window=150000, cpt=3.5, **kw):
+def run_fake(tmp_path, repo, script, task='task', window=150000, cpt=3.5, **kw):
     server = FakeQwen(script, window=window, chars_per_token=cpt)
     try:
         cfg = make_cfg(tmp_path, server.url, **kw)
@@ -46,7 +46,7 @@ def test_call_cut_by_length_is_not_executed(repo, tmp_path):
     parameter; executing it would write half a file."""
     def script(body, i):
         if i == 0:
-            return '<think>Ich schreibe die Datei.</think>\n\n' + xml_call('write_file', path='big.py',
+            return '<think>I am writing the file.</think>\n\n' + xml_call('write_file', path='big.py',
                                                                             content='x = 1\n' * 400)
         return FINISH
     server, agent, result = run_fake(tmp_path, repo, script, max_reply_tokens=300)
@@ -86,20 +86,20 @@ def test_raw_newlines_inside_json_strings_are_accepted(repo, tmp_path):
 def test_reasoning_only_and_empty_replies_get_a_nudge(repo, tmp_path):
     def script(body, i):
         if i == 0:
-            return '<think>Ich sollte zuerst calc.py lesen.</think>'
+            return '<think>I should read calc.py first.</think>'
         if i == 1:
             return ''
-        return xml_call('finish', summary='Analyse fertig', result='keine_aenderung_noetig')
+        return xml_call('finish', summary='Analysis done', result='keine_aenderung_noetig')
     server, agent, result = run_fake(tmp_path, repo, script)
     assert len(server.requests) == 3
     assert any('neither a tool call' in u for u in users(server.requests[1]))
-    assert 'Analyse fertig' in result.report and result.status == 'abgeschlossen'
+    assert 'Analysis done' in result.report and result.status == 'abgeschlossen'
 
 
 def test_broken_tool_markup_in_plain_text_is_not_a_finish(repo, tmp_path):
     def script(body, i):
         if i == 0:  # no parser match: an unclosed parameter without <tool_call>
-            return Raw('Ich lese die Datei.\n<function=read_file>\n<parameter=path>\ncalc.py', tool_parser=False)
+            return Raw('I read the file.\n<function=read_file>\n<parameter=path>\ncalc.py', tool_parser=False)
         return FINISH
     server, agent, result = run_fake(tmp_path, repo, script)
     assert len(server.requests) == 2
@@ -155,7 +155,7 @@ def test_hallucinated_parameter_names_and_tool_names(repo, tmp_path):
 def test_identical_successful_calls_get_a_hint(repo, cfg):
     calls = [step(call('search', pattern='def add')) for _ in range(3)]  # read_file: 2nd read is a pointer
     model = ScriptedModel(calls + [step(call('finish', summary='x', result='keine_aenderung_noetig'))])
-    Agent(cfg, model, repo).run('Lies')
+    Agent(cfg, model, repo).run('Read')
     last_result = [m for m in model.requests[3]['messages'] if m['role'] == 'tool'][-1]['content']
     assert 'same result' in last_result
 
@@ -163,9 +163,9 @@ def test_identical_successful_calls_get_a_hint(repo, cfg):
 def test_internal_error_still_writes_a_report(repo, cfg):
     class Broken:
         def complete(self, *a, **k):
-            raise ValueError('kaputt')
+            raise ValueError('broken')
     result = Agent(cfg, Broken(), repo).run('x')
-    assert result.status == 'abgebrochen' and 'internal error: ValueError: kaputt' in result.report
+    assert result.status == 'abgebrochen' and 'internal error: ValueError: broken' in result.report
     assert result.report_path.is_file()
 
 
@@ -173,19 +173,19 @@ def test_realistic_qwen_session_end_to_end(repo, tmp_path):
     """Reasoning + several calls per turn + a huge shell output + edit + tests + diff + finish,
     every request validated like vLLM does."""
     plan = [
-        '<think>Erst lesen.</think>\n\n' + xml_call('read_file', path='calc.py') + '\n'
+        '<think>Read first.</think>\n\n' + xml_call('read_file', path='calc.py') + '\n'
         + xml_call('shell', command='python3 -c "print(\'x\' * 200000)"'),
-        '<think>Fehler in add.</think>\n' + xml_call('edit_file', path='calc.py', old_string='    return a - b',
+        '<think>Bug in add.</think>\n' + xml_call('edit_file', path='calc.py', old_string='    return a - b',
                                                     new_string='    return a + b'),
         xml_call('run_tests') + xml_call('git_diff'),
-        xml_call('finish', summary='add repariert, Tests grün', result='geaendert', changed_files=['calc.py']),
+        xml_call('finish', summary='add fixed, tests green', result='geaendert', changed_files=['calc.py']),
     ]
-    server, agent, result = run_fake(tmp_path, repo, lambda body, i: plan[min(i, len(plan) - 1)], task='Repariere add')
+    server, agent, result = run_fake(tmp_path, repo, lambda body, i: plan[min(i, len(plan) - 1)], task='Fix add')
     assert not server.errors
     assert result.status == 'abgeschlossen', result.report
     shell_result = tool_texts(server.requests[1])[-1]
     assert 'read_output' in shell_result and len(shell_result) < 13000
-    assert server.requests[1]['messages'][2]['reasoning_content'] == 'Erst lesen.'
+    assert server.requests[1]['messages'][2]['reasoning_content'] == 'Read first.'
 
 
 def test_notes_turn_cut_at_reply_limit_does_not_overwrite_notepad(repo, tmp_path):
@@ -198,14 +198,14 @@ def test_notes_turn_cut_at_reply_limit_does_not_overwrite_notepad(repo, tmp_path
     def script(messages, tools, i):
         if last_user(messages).startswith(NOTES_TURN):
             from kch.model import ToolCall
-            return Reply(tool_calls=[ToolCall('cut1', 'notes_write', '{"state": {"ziel": "HALB"}}')], finish_reason='length')
+            return Reply(tool_calls=[ToolCall('cut1', 'notes_write', '{"state": {"ziel": "HALF"}}')], finish_reason='length')
         if i == 0:
-            return step(call('notes_write', state={'ziel': 'Vollständiges Ziel'}))
+            return step(call('notes_write', state={'ziel': 'Complete goal'}))
         if i > 12:
             return step(call('finish', summary='ok', result='keine_aenderung_noetig'))
         return step(call('shell', command="python3 -c \"print('z ' * 3000)\""), prompt_tokens=estimate(messages),
-                    reasoning=f'Gedanke {i} ' * 250)
+                    reasoning=f'thought {i} ' * 250)
     agent = Agent(cfg, ScriptedModel(script), repo)
-    result = agent.run('Viel Ausgabe')
+    result = agent.run('Lots of output')
     assert result.compactions >= 1
-    assert 'Vollständiges Ziel' in agent.notepad.text and 'HALB' not in agent.notepad.text
+    assert 'Complete goal' in agent.notepad.text and 'HALF' not in agent.notepad.text

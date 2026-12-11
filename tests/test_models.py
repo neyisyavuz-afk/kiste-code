@@ -230,28 +230,28 @@ def test_resume_keeps_the_session_profile(tmp_path, repo, env_key, monkeypatch, 
     seen = {}
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: seen.setdefault('cfg', c) and ScriptedModel(
         [step(call('finish', summary='ok', result='keine_aenderung_noetig'))] * 3))
-    assert main(['resume', 'last', 'weiter', '--config', str(path), '--state-dir', state, '--quiet']) == 0
+    assert main(['resume', 'last', 'continue', '--config', str(path), '--state-dir', state, '--quiet']) == 0
     assert seen['cfg'].profile == 'qwen38-stock'
-    assert main(['resume', 'last', 'weiter', '--config', str(path), '--state-dir', state, '--quiet',
+    assert main(['resume', 'last', 'continue', '--config', str(path), '--state-dir', state, '--quiet',
                  '--profile', 'local-moe-mini']) == 2
     assert 'new session' in capsys.readouterr().err
     monkeypatch.setenv('KCH_PROFILE', 'local-moe-mini')  # also through the environment: no model mixing
-    assert main(['resume', 'last', 'weiter', '--config', str(path), '--state-dir', state, '--quiet']) == 2
+    assert main(['resume', 'last', 'continue', '--config', str(path), '--state-dir', state, '--quiet']) == 2
     monkeypatch.delenv('KCH_PROFILE')
     # a session stored before profiles existed keeps the [kch] values (standard), not default_model
     data = json.loads(run.read_text())
     del data['profile']
     run.write_text(json.dumps(data))
     seen.clear()
-    assert main(['resume', 'last', 'weiter', '--config', str(path), '--state-dir', state, '--quiet']) == 0
+    assert main(['resume', 'last', 'continue', '--config', str(path), '--state-dir', state, '--quiet']) == 0
     assert seen['cfg'].profile == '' and seen['cfg'].base_url == 'http://127.0.0.1:18030/v1'
 
 
 # ---- streaming ------------------------------------------------------------------------------
-SCRIPT = [Raw('<think>Ich lese zuerst calc.py.</think>\n' + xml_call('read_file', path='calc.py')),
-          Raw('<think>add subtrahiert.</think>\n' + xml_call('edit_file', path='calc.py', old_string='    return a - b',
+SCRIPT = [Raw('<think>I read calc.py first.</think>\n' + xml_call('read_file', path='calc.py')),
+          Raw('<think>add subtracts.</think>\n' + xml_call('edit_file', path='calc.py', old_string='    return a - b',
                                                               new_string='    return a + b')),
-          Raw('<think>fertig</think>\n' + xml_call('finish', summary='add repariert', result='geaendert'))]
+          Raw('<think>done</think>\n' + xml_call('finish', summary='add fixed', result='geaendert'))]
 
 
 @pytest.mark.parametrize('key', ['reasoning_content', 'reasoning'])
@@ -266,13 +266,13 @@ def test_streamed_session_is_byte_identical_to_non_streamed(repo, cfg, tmp_path,
             run_cfg = cfg.__class__(**{**vars(cfg), 'base_url': server.url, 'state_dir': str(tmp_path / f's{stream}')})
             model = OpenAIChatModel(run_cfg, retries=0, stream=stream, on_delta=lambda k, t: deltas.append((k, t)))
             agent = Agent(run_cfg, model, repo)
-            agent.run('Repariere add')
+            agent.run('Fix add')
             bodies = [{k: v for k, v in b.items() if k not in ('stream', 'stream_options')} for b in server.requests]
             ids = lambda text: re.sub(r'chatcmpl-tool-[0-9a-f]{16}', 'ID', text)  # the fake server's random call ids
             sessions.append((ids(json.dumps(bodies, sort_keys=True)), ids(json.dumps(agent.messages, sort_keys=True))))
             if stream:
                 assert all(b.get('stream') and b['stream_options'] == {'include_usage': True} for b in server.requests)
-                assert ('reasoning', 'Ich les') in deltas and any(k == 'tool' for k, _ in deltas)
+                assert any(k == 'reasoning' and t.startswith('I read') for k, t in deltas) and any(k == 'tool' for k, _ in deltas)
                 assert agent.meter.anchor_tokens is not None  # usage measured from the stream
         finally:
             server.close()

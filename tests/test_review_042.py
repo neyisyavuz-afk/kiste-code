@@ -11,12 +11,12 @@ def _trace(agent):
     return [json.loads(line) for line in (agent.run_dir / 'trace.jsonl').read_text().splitlines()]
 
 
-# ---- Paket 1: measurement -----------------------------------------------------------------------------------
+# ---- Package 1: measurement ---------------------------------------------------------------------------------
 def test_tool_event_carries_error_and_bench_counts_it(repo, cfg):
-    plan = [step(call('read_file', path='fehlt.py'), call('read_file', path='calc.py')),
+    plan = [step(call('read_file', path='missing.py'), call('read_file', path='calc.py')),
             step(call('finish', summary='x', result='keine_aenderung_noetig'))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
-    agent.run('Schau')
+    agent.run('Look')
     tools = [e for e in _trace(agent) if e['kind'] == 'tool']
     assert tools[0]['name'] == 'read_file' and tools[0]['error'].startswith('Error')
     assert 'error' not in tools[1]
@@ -34,12 +34,12 @@ def test_cached_tokens_from_usage_details_reach_the_trace(repo, cfg):
     done = step(call('finish', summary='x', result='keine_aenderung_noetig'))
     done.cached_tokens = 64
     agent = Agent(cfg, ScriptedModel([done]), repo)
-    agent.run('Schau')
+    agent.run('Look')
     model = [e for e in _trace(agent) if e['kind'] == 'model']
     assert model[0]['cached_tokens'] == 64
 
 
-# ---- Paket 2: deletion list ---------------------------------------------------------------------------------
+# ---- Package 2: deletion list -------------------------------------------------------------------------------
 def test_deleted_rule_texts_are_gone():
     from kch import prompt
     from kch.sandbox import Shell
@@ -49,11 +49,11 @@ def test_deleted_rule_texts_are_gone():
 
 
 def test_non_utf8_edit_names_the_fact_and_the_alternatives(repo, cfg):
-    (repo / 'latin.txt').write_bytes('Grüße\n'.encode('latin-1'))
-    plan = [step(call('edit_file', path='latin.txt', old_string='Gr', new_string='Hallo')),
+    (repo / 'latin.txt').write_bytes('Café\n'.encode('latin-1'))
+    plan = [step(call('edit_file', path='latin.txt', old_string='Ca', new_string='Hello')),
             step(call('finish', summary='x', result='keine_aenderung_noetig'))]
     model = ScriptedModel(plan)
-    Agent(cfg, model, repo).run('Ändere')
+    Agent(cfg, model, repo).run('Change')
     answer = next(m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')
     assert 'only UTF-8' in answer and 'write_file' in answer and 'shell' in answer and 'ask' not in answer
 
@@ -70,19 +70,19 @@ def test_commit_push_rule_is_said_once_in_the_shell_description(cfg):
 def test_plain_answer_ends_the_turn_in_chat_but_gets_facts_headless(repo, cfg):
     from kch import prompt
     fix = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
-    chat = ScriptedModel([step(call('edit_file', **fix)), step(content='Soll ich auch mul ändern?')])
+    chat = ScriptedModel([step(call('edit_file', **fix)), step(content='Should I change mul too?')])
     agent = Agent(cfg, chat, repo)
-    result = agent.ask('Repariere add')  # chat / TUI
+    result = agent.ask('Fix add')  # chat / TUI
     agent.close()
-    assert len(chat.requests) == 2 and 'Soll ich auch mul' in result.report
+    assert len(chat.requests) == 2 and 'Should I change mul' in result.report
     assert prompt.PLAIN_END_OPEN.split('{')[0] not in json.dumps(chat.requests[-1]['messages'], ensure_ascii=False)
     other = dict(path='calc.py', old_string='    return a * b', new_string='    return b * a')
-    headless = ScriptedModel([step(call('edit_file', **other)), step(content='Fertig.'), step(content='Fertig.')])
-    Agent(cfg, headless, repo).run('Repariere add')  # kch run
+    headless = ScriptedModel([step(call('edit_file', **other)), step(content='Done.'), step(content='Done.')])
+    Agent(cfg, headless, repo).run('Fix add')  # kch run
     assert len(headless.requests) == 3
 
 
-# ---- Paket 3: bugs --------------------------------------------------------------------------------------------
+# ---- Package 3: bugs ------------------------------------------------------------------------------------------
 FIX = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
 
 
@@ -111,7 +111,7 @@ def test_m1_effort_for_the_qwen_template():
 def test_m1_status_line_and_report_name_the_sent_level(repo, cfg):
     cfg.reasoning_effort = 'high'
     agent = Agent(cfg, ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))]), repo)
-    result = agent.run('Schau')
+    result = agent.run('Look')
     assert 'effort high' in result.report and 'sent as' not in result.report  # sent unchanged
     assert agent.effort == 'high'  # the human's level stays; kch never changes it
 
@@ -123,7 +123,7 @@ def test_m1_template_accepts_what_kch_sends():
     template = Path(os.environ.get('QWEN_CHAT_TEMPLATE', '/nonexistent/chat_template.jinja'))
     jinja2 = pytest.importorskip('jinja2')
     if not template.is_file():
-        pytest.skip('Qwen-Template nicht vorhanden')
+        pytest.skip('Qwen template not present')
     from kch.config import Config, EFFORTS
     from kch.model import effort_fields
     env = jinja2.Environment()
@@ -153,7 +153,7 @@ def test_m3_docs_after_green_tests_are_a_report_fact_code_is_a_finding_with_name
     git(repo, 'add', '-A')
     git(repo, '-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-qm', 'readme')
     plan = [step(call('edit_file', **FIX)), step(call('run_tests')),
-            step(call('edit_file', path='README.md', old_string='# x', new_string='# x\n\nadd addiert.')),
+            step(call('edit_file', path='README.md', old_string='# x', new_string='# x\n\nadd adds.')),
             _done(['calc.py', 'README.md']), _done(['calc.py', 'README.md'])]
     result = Agent(cfg, ScriptedModel(plan), repo).run('x')
     assert result.findings_before == [] and result.status == 'abgeschlossen', result.report
@@ -220,10 +220,10 @@ def test_l2_red_before_the_first_change_is_a_fact_not_open(repo, cfg):
     (repo / 'tests' / 'test_sub.py').write_text('def test_sub():\n    assert 3 - 2 == 2\n')
     from conftest import git
     git(repo, 'add', '-A')
-    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-qm', 'rot')
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@x', 'commit', '-qm', 'red')
     plan = [step(call('run_tests')), step(call('edit_file', **FIX)), step(call('run_tests')), _done(), _done()]
     model = ScriptedModel(plan)
-    result = Agent(cfg, model, repo).run('Repariere add')
+    result = Agent(cfg, model, repo).run('Fix add')
     answers = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool' and m['content'].startswith('Tests')]
     assert 'of these red before this task\'s first change already (1 of 1): tests/test_sub.py::test_sub' in answers[1]
     assert result.findings_before == [] and result.status == 'abgeschlossen', result.report
@@ -232,7 +232,7 @@ def test_l2_red_before_the_first_change_is_a_fact_not_open(repo, cfg):
     # a new red test next to the old one stays a finding and names the old one
     plan = [step(call('edit_file', path='calc.py', old_string='a * b', new_string='a * b + 1')),
             step(call('run_tests')), _done(), _done()]
-    result = Agent(cfg, ScriptedModel(plan), repo).run('Ändere mul')
+    result = Agent(cfg, ScriptedModel(plan), repo).run('Change mul')
     k5 = next(f for f in result.findings_before if f.code == 'K5')
     assert 'red before the first change already' not in k5.text  # no run before this task's first change
 
@@ -257,11 +257,11 @@ def test_l4_reflog_reading_is_not_risky():
 def test_l5_session_json_keeps_image_paths_not_base64(repo, tmp_path):
     from kch.config import Config
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), vision=True)
-    png = repo / 'bild.png'
+    png = repo / 'image.png'
     png.write_bytes(b'\x89PNG\r\n\x1a\n' + b'x' * 3000)
     model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
     agent = Agent(cfg, model, repo)
-    agent.run('Schau dir @bild.png an')
+    agent.run('Look at @image.png')
     stored = (agent.run_dir / 'session.json').read_text()
     assert 'base64' not in stored and 'kch-file:' in stored
     sent = json.dumps(model.requests[0]['messages'])
@@ -283,7 +283,7 @@ def test_one_reading_of_test_output(repo, cfg):
     assert facts.read_run('Result: PASS\n') == ({}, 'Result: PASS')
 
 
-# ---- Paket 4: new levers (each with a switch in [kch.levers], default on) -------------------------------------
+# ---- Package 4: new levers (each with a switch in [kch.levers], default on) -----------------------------------
 def _schema(cfg, name, browser=False):
     from kch.tools import build_registry
     return next(t['function'] for t in build_registry(cfg, browser=browser).schemas() if t['function']['name'] == name)
@@ -298,12 +298,12 @@ def test_ui_facts_viewport_parameter_and_layout_text(cfg):
     assert 'viewport' in _schema(cfg, 'browser_screenshot', True)['parameters']['properties']
     assert _viewport('390x844') == (390, 844) and _viewport(None) is None
     with pytest.raises(ToolError, match='390x844'):
-        _viewport('handy')
+        _viewport('phone')
     text = layout_text({'width': 390, 'height': 844, 'page_width': 620, 'wide': [['table#t', 620]],
                         'cut': [['pre.code', 900, 350, 'auto']], 'cut_count': 1,
-                        'overlaps': [['button "Kaufen"', 'p "Preis"', 40, 12]]}, errors=2)
+                        'overlaps': [['button "Buy"', 'p "Price"', 40, 12]]}, errors=2)
     assert 'viewport 390x844' in text and 'page 620px wide in a 390px window' in text and 'table#t' in text
-    assert 'pre.code 900>350px (overflow-x auto)' in text and 'button "Kaufen" ↔ p "Preis" (40x12px)' in text
+    assert 'pre.code 900>350px (overflow-x auto)' in text and 'button "Buy" ↔ p "Price" (40x12px)' in text
     assert 'console errors so far: 2' in text
     calm = layout_text({'width': 1280, 'height': 900, 'page_width': 1280, 'cut': [], 'overlaps': []})
     assert 'no horizontal overflow' in calm and 'overlaps: none' in calm
@@ -315,18 +315,18 @@ def test_ui_facts_in_a_real_browser(repo, tmp_path):
     from kch.browser import BrowserSession, browser_available
     from kch.config import Config
     if not browser_available(Config(model=TEST_MODEL))[0]:
-        pytest.skip('Browser nicht verfügbar')
+        pytest.skip('Browser not available')
     from kch.notepad import Notepad
     from kch.sandbox import Shell, Workspace
     from kch.storage import OutputStore
     from kch.tools import RunFacts, ToolContext, build_registry
     (repo / 'shop.html').write_text(
         '<!doctype html><html><head><title>Shop</title></head><body style="margin:0">'
-        '<div id="row" style="width:600px;height:20px">breit</div>'
-        '<div id="box" style="width:100px;overflow:hidden;white-space:nowrap">ein sehr langer Text ohne Umbruch hier</div>'
-        '<button id="a" style="position:absolute;top:100px;left:0;width:80px">Kaufen</button>'
-        '<button id="b" style="position:absolute;top:105px;left:40px;width:80px">Preis</button>'
-        '<script>console.error("kaputt")</script></body></html>')
+        '<div id="row" style="width:600px;height:20px">wide</div>'
+        '<div id="box" style="width:100px;overflow:hidden;white-space:nowrap">a very long text without a break here</div>'
+        '<button id="a" style="position:absolute;top:100px;left:0;width:80px">Buy</button>'
+        '<button id="b" style="position:absolute;top:105px;left:40px;width:80px">Price</button>'
+        '<script>console.error("broken")</script></body></html>')
     cfg = Config(model=TEST_MODEL, sandbox='none', browser_timeout_s=15, vision=True)
     ws = Workspace(repo)
     ctx = ToolContext(ws, Shell(ws, 'none'), OutputStore(tmp_path / 'run'), Notepad(), RunFacts(), cfg=cfg,
@@ -337,7 +337,7 @@ def test_ui_facts_in_a_real_browser(repo, tmp_path):
                                                            'snapshot': False}))
         text = tool.handler(ctx, args)
         assert 'viewport 390x844' in text and 'page 600px wide in a 390px window' in text, text
-        assert 'div#box' in text and 'button#a "Kaufen" ↔ button#b "Preis"' in text and 'console errors so far: 1' in text
+        assert 'div#box' in text and 'button#a "Buy" ↔ button#b "Price"' in text and 'console errors so far: 1' in text
         tool, args = reg.parse('browser_screenshot', '{}')
         shot = tool.handler(ctx, args)
         assert 'Layout facts' in shot and ctx.images and 'viewport 390x844' in ctx.images[-1][1]
@@ -354,16 +354,16 @@ def test_shell_facts_traceback_condensed_and_streams_apart(repo, cfg):
     (repo / 'boom.py').write_text('import calc\n\n\ndef run():\n    calc.add(1, None)\n\n\nrun()\n')
     (repo / 'calc.py').write_text('def add(a, b):\n    return a + b\n')
     plan = [step(call('shell', command='python3 boom.py')),
-            step(call('shell', command='echo raus; echo fehler >&2; exit 3', separate_stderr=True)),
+            step(call('shell', command='echo out; echo error >&2; exit 3', separate_stderr=True)),
             step(call('finish', summary='x', result='keine_aenderung_noetig'))]
     model = ScriptedModel(plan)
-    Agent(cfg, model, repo).run('Schau')
+    Agent(cfg, model, repo).run('Look')
     first, second = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool']
     head = first.split('\n')
     assert head[0] == 'exit 1'
     assert head[1].startswith('Fact: Exception TypeError: unsupported operand') and 'calc.py:2 (in add)' in head[1]
     assert 'Traceback (most recent call last)' in first  # the raw output follows
-    assert second == 'exit 3\nstdout:\nraus\n\nstderr:\nfehler'
+    assert second == 'exit 3\nstdout:\nout\n\nstderr:\nerror'
 
 def test_traceback_fact_skips_frames_outside_the_repo(tmp_path):
     from kch.facts import traceback_fact
@@ -371,7 +371,7 @@ def test_traceback_fact_skips_frames_outside_the_repo(tmp_path):
            '  File "/r/.venv/lib/python3.12/site-packages/lib.py", line 3, in go\n    raise KeyError("k")\n'
            "KeyError: 'k'\n")
     assert traceback_fact(out, Path('/r')) == "Exception KeyError: 'k' · innermost repo frame: app.py:9 (in main)"
-    assert traceback_fact('alles gut\n', Path('/r')) == ''
+    assert traceback_fact('all good\n', Path('/r')) == ''
 
 
 # 3. failure_facts
@@ -379,9 +379,9 @@ def test_failure_facts_name_the_innermost_repo_frame(repo, cfg):
     (repo / 'tests' / 'test_deep.py').write_text('import calc\n\n\ndef test_deep():\n    calc.mul(None, [])\n')
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('return a * b', 'return len(a) * b'))
     model = ScriptedModel([step(call('run_tests')), step(call('finish', summary='x', result='keine_aenderung_noetig'))])
-    Agent(cfg, model, repo).run('Schau')
+    Agent(cfg, model, repo).run('Look')
     answer = next(m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool')
-    assert '- tests/test_deep.py::test_deep @ calc.py:6 – TypeError' in answer, answer.split('Ausgabe:')[0]
+    assert '- tests/test_deep.py::test_deep @ calc.py:6 – TypeError' in answer, answer.split('Output:')[0]
 
 
 # 4. read_reuse
@@ -392,7 +392,7 @@ def test_read_reuse_points_up_until_the_content_changes_or_leaves_the_context(re
             step(call('finish', summary='x', result='keine_aenderung_noetig'))]
     model = ScriptedModel(plan)
     agent = Agent(cfg, model, repo)
-    agent.ask('Lies')
+    agent.ask('Read')
     answers = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool']
     assert answers[0].startswith('calc.py lines 1–6 of 6\n')
     assert answers[1] == 'calc.py lines 1–6 of 6: unchanged since step 1, that answer is above in the history.'

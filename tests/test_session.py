@@ -29,25 +29,25 @@ def finishing(edit=None, extra_first=()):
             return step(*extra_first, call('edit_file', **FIX))
         if not done('Tests'):
             return step(call('run_tests'), call('git_diff'))
-        start = max(j for j, x in enumerate(messages) if x['role'] == 'user' and not x['content'].startswith('[Endkontrolle]'))
+        start = max(j for j, x in enumerate(messages) if x['role'] == 'user' and not x['content'].startswith('[Final check]'))
         edited = any(m['role'] == 'tool' and str(m['content']).startswith('calc.py changed') for m in messages[start:])
-        return step(call('finish', summary='erledigt', result='geaendert' if edited else 'keine_aenderung_noetig'))
+        return step(call('finish', summary='done', result='geaendert' if edited else 'keine_aenderung_noetig'))
     return script
 
 
 def test_chat_followup_undo_diff_notes(repo, cfg):
     model = ScriptedModel(finishing(edit=str(repo / 'calc.py'),
-                                    extra_first=[call('notes_write', state={'ziel': 'add reparieren'})]))
+                                    extra_first=[call('notes_write', state={'ziel': 'fix add'})]))
     agent = Agent(cfg, model, repo)
-    inputs = iter(['/help', 'Jetzt noch die Doku prüfen', '/diff', '/notes', '/undo', '/undo', '/status', '/exit'])
+    inputs = iter(['/help', 'Check the docs now', '/diff', '/notes', '/undo', '/undo', '/status', '/exit'])
     out = io.StringIO()
-    last = chat_loop(agent, 'Repariere add', out=out, reader=lambda: next(inputs))
+    last = chat_loop(agent, 'Fix add', out=out, reader=lambda: next(inputs))
     text = out.getvalue()
     assert last is not None and last.status == 'abgeschlossen'
-    assert '/undo' in text and 'calc.py' in text and 'add reparieren' in text
+    assert '/undo' in text and 'calc.py' in text and 'fix add' in text
     followups = [m for r in model.requests for m in r['messages'] if m['role'] == 'user'
                  and m['content'].startswith('Follow-up task')]
-    assert followups and 'Jetzt noch die Doku prüfen' in followups[0]['content']
+    assert followups and 'Check the docs now' in followups[0]['content']
     # Two undos: the second instruction changed nothing, the first undo of instruction 1 restores calc.py.
     assert 'return a - b' in (repo / 'calc.py').read_text()
     assert 'restored calc.py' in text
@@ -57,13 +57,13 @@ def test_chat_followup_undo_diff_notes(repo, cfg):
 
 def test_checkpoints_restore_created_and_changed_files(repo, tmp_path):
     cp = Checkpoints(repo, tmp_path / 'cp')
-    cp.snapshot('vorher')
-    (repo / 'calc.py').write_text('kaputt\n')
-    (repo / 'neu').mkdir()
-    (repo / 'neu' / 'x.py').write_text('x\n')
+    cp.snapshot('before')
+    (repo / 'calc.py').write_text('broken\n')
+    (repo / 'new').mkdir()
+    (repo / 'new' / 'x.py').write_text('x\n')
     label, done = cp.undo()
-    assert label == 'vorher' and 'removed neu/x.py' in done and 'restored calc.py' in done
-    assert 'def add' in (repo / 'calc.py').read_text() and not (repo / 'neu').exists()
+    assert label == 'before' and 'removed new/x.py' in done and 'restored calc.py' in done
+    assert 'def add' in (repo / 'calc.py').read_text() and not (repo / 'new').exists()
     import subprocess
     assert subprocess.run(['git', 'stash', 'list'], cwd=repo, capture_output=True, text=True).stdout == ''
     assert subprocess.run(['git', 'status', '--porcelain'], cwd=repo, capture_output=True, text=True).stdout == ''
@@ -72,24 +72,24 @@ def test_checkpoints_restore_created_and_changed_files(repo, tmp_path):
 def test_resume_continues_session(repo, cfg):
     model = ScriptedModel(finishing(edit=str(repo / 'calc.py')))
     first = Agent(cfg, model, repo)
-    result = first.run('Repariere add')
+    result = first.run('Fix add')
     assert result.status == 'abgeschlossen'
     model2 = ScriptedModel(finishing())
     again = Agent.resume(cfg, model2, result.run_dir)
-    assert again.tasks == ['Repariere add'] and again.facts.tests
-    res2 = again.run('Noch einmal prüfen')
+    assert again.tasks == ['Fix add'] and again.facts.tests
+    res2 = again.run('Check again')
     sent = model2.requests[0]['messages']
-    assert sent[1]['content'].startswith('Task:\nRepariere add')  # the old conversation is there
+    assert sent[1]['content'].startswith('Task:\nFix add')  # the old conversation is there
     assert sent[-1]['content'].startswith('Follow-up task')
     assert res2.status == 'abgeschlossen'
 
 
 def test_cli_resume_last(repo, tmp_path, monkeypatch):
     cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q')
-    Agent(cfg, ScriptedModel(finishing(edit=str(repo / 'calc.py'))), repo).run('Repariere add')
+    Agent(cfg, ScriptedModel(finishing(edit=str(repo / 'calc.py'))), repo).run('Fix add')
     import kch.cli as cli
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel(finishing()))
-    code = main(['resume', 'last', 'Prüfe nochmal', '--state-dir', str(tmp_path / 'state'), '--sandbox', 'none',
+    code = main(['resume', 'last', 'Check again', '--state-dir', str(tmp_path / 'state'), '--sandbox', 'none',
                  '--test-command', PYTEST + ' -q', '--quiet'])
     assert code == 0
 
@@ -97,37 +97,37 @@ def test_cli_resume_last(repo, tmp_path, monkeypatch):
 def test_project_instructions_and_directory_hints(repo, cfg, tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))
     (tmp_path / 'xdg' / 'kch').mkdir(parents=True)
-    (tmp_path / 'xdg' / 'kch' / 'instructions.md').write_text('Antworte knapp.')
-    (repo / 'AGENTS.md').write_text('Tests immer mit pytest -q.')
-    (repo / 'CLAUDE.md').write_text('soll nicht geladen werden')
+    (tmp_path / 'xdg' / 'kch' / 'instructions.md').write_text('Answer briefly.')
+    (repo / 'AGENTS.md').write_text('Always run tests with pytest -q.')
+    (repo / 'CLAUDE.md').write_text('must not be loaded')
     (repo / 'pkg').mkdir()
-    (repo / 'pkg' / 'AGENTS.md').write_text('In pkg/ nur reine Funktionen.')
+    (repo / 'pkg' / 'AGENTS.md').write_text('In pkg/ only pure functions.')
     (repo / 'pkg' / 'a.py').write_text('x = 1\n')
 
     def script(messages, tools, i):
         if i == 0:
             return step(call('read_file', path='pkg/a.py'), call('read_file', path='pkg/a.py'))
-        return step(call('finish', summary='nur gelesen', result='keine_aenderung_noetig'))
+        return step(call('finish', summary='read only', result='keine_aenderung_noetig'))
     model = ScriptedModel(script)
-    Agent(cfg, model, repo).run('Lies pkg')
+    Agent(cfg, model, repo).run('Read pkg')
     system = model.requests[0]['messages'][0]['content']
-    assert 'Tests immer mit pytest -q.' in system and 'Antworte knapp.' in system and 'soll nicht' not in system
+    assert 'Always run tests with pytest -q.' in system and 'Answer briefly.' in system and 'must not' not in system
     tools = [m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool']
-    assert 'In pkg/ nur reine Funktionen.' in tools[0] and 'reine Funktionen' not in tools[1]  # once per directory
+    assert 'In pkg/ only pure functions.' in tools[0] and 'pure functions' not in tools[1]  # once per directory
 
 
 def test_long_instructions_keep_head_and_tail(repo, cfg):
-    (repo / 'AGENTS.md').write_text('\n'.join(f'Regel {i}' for i in range(5000)))
+    (repo / 'AGENTS.md').write_text('\n'.join(f'Rule {i}' for i in range(5000)))
     cfg.instructions_max_chars = 2000
     model = ScriptedModel([step(call('finish', summary='-', result='keine_aenderung_noetig'))])
     Agent(cfg, model, repo).run('x')
     system = model.requests[0]['messages'][0]['content']
-    assert 'Regel 0' in system and 'Regel 4999' in system and "read_output(id='T" in system
+    assert 'Rule 0' in system and 'Rule 4999' in system and "read_output(id='T" in system
     # 0.4.4: the pointer names the first line not shown, in the stored text (line numbers as shown)
     import re
     ident, offset = re.search(r"read_output\(id='(T\d+)', offset=(\d+)\)", system).groups()
-    shown_head = [line for line in system.split('…[')[0].split('\n') if line.startswith('Regel ')]
-    assert shown_head[-1] == f'Regel {int(offset) - 2}'  # stored line n is "Regel n-1": offset = first line not shown
+    shown_head = [line for line in system.split('…[')[0].split('\n') if line.startswith('Rule ')]
+    assert shown_head[-1] == f'Rule {int(offset) - 2}'  # stored line n is "Rule n-1": offset = first line not shown
 
 
 def test_repo_config_cannot_widen_permissions(repo, tmp_path, monkeypatch):
@@ -156,11 +156,11 @@ def test_approval_modes_allow_and_deny_lists(repo):
     assert ask.check('git commit -m "x"') is None
     assert 'human approval' in ask.check('git reset --hard')
     with pytest.raises(ValueError):
-        load_config(overrides={'approval': 'immer'})
+        load_config(overrides={'approval': 'always'})
 
 
 def test_loop_hint_after_identical_failures(repo, cfg):
-    bad = call('read_file', path='gibts_nicht.py')
+    bad = call('read_file', path='does_not_exist.py')
 
     def script(messages, tools, i):
         if i < 3:
@@ -202,7 +202,7 @@ def test_run_stops_background_processes(repo, cfg):
             return step(call('proc_start', command=f'{sys.executable} -c "import time; time.sleep(300)"'))
         return step(call('finish', summary='-', result='keine_aenderung_noetig'))
     agent = Agent(cfg, ScriptedModel(script), repo)
-    agent.run('Server starten')
+    agent.run('Start server')
     proc = agent.ctx.procs.get('P1')
     assert proc.popen.poll() is not None
     trace = (agent.run_dir / 'trace.jsonl').read_text()
@@ -222,7 +222,7 @@ def test_tool_exception_is_answer_not_crash(repo, cfg, monkeypatch):
     import kch.tools as tools
 
     def boom(ctx, a):
-        raise RuntimeError('Renderer weg')
+        raise RuntimeError('renderer gone')
     monkeypatch.setattr(tools, 't_git_status', boom)
 
     def script(messages, tools_, i):
@@ -230,17 +230,17 @@ def test_tool_exception_is_answer_not_crash(repo, cfg, monkeypatch):
     model = ScriptedModel(script)
     result = Agent(cfg, model, repo).run('x')
     assert result.status == 'abgeschlossen'
-    assert any('RuntimeError: Renderer weg' in m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')
+    assert any('RuntimeError: renderer gone' in m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')
 
 
 def test_boundary_names_current_followup(repo, cfg):
     agent = Agent(cfg, ScriptedModel(lambda m, t, i: step(call('notes_write', state={'ziel': 'z'}))), repo)
-    agent.start_messages('Erster Auftrag')
-    agent.tasks = ['Erster Auftrag', 'Zweiter Auftrag: Doku schreiben']
-    agent.messages.append({'role': 'user', 'content': 'Folgeauftrag ...'})
+    agent.start_messages('First task')
+    agent.tasks = ['First task', 'Second task: write docs']
+    agent.messages.append({'role': 'user', 'content': 'Follow-up task ...'})
     agent._compact(99999)
     boundary = next(m['content'] for m in agent.messages if m.get('_boundary'))
-    assert 'Current follow-up task (no. 2)' in boundary and 'Doku schreiben' in boundary
+    assert 'Current follow-up task (no. 2)' in boundary and 'write docs' in boundary
     assert 'tools are still available' in boundary
     agent.close()
 
@@ -281,7 +281,7 @@ def test_ctrl_c_ends_instruction_cleanly_and_session_stays_valid(repo, cfg):
     answered = [m['tool_call_id'] for m in agent.messages if m['role'] == 'tool']
     assert sorted(calls) == sorted(answered)  # every tool call has an answer
     agent.shell.run = original
-    assert agent.ask('weiter').status == 'abgeschlossen'
+    assert agent.ask('continue').status == 'abgeschlossen'
     agent.close()
 
 
@@ -289,32 +289,32 @@ def test_a_session_of_kch_03_resumes_with_its_notepad_as_text(repo, cfg):
     """A stored 0.3 session (JSON notepad with sections/entries, notes_* keys, an old notes_write call in the
     history) resumes: the notes become the Markdown text, the follow-up task runs, nothing breaks."""
     import json
-    plan = [step(call('finish', summary='nichts', result='keine_aenderung_noetig'))]
+    plan = [step(call('finish', summary='nothing', result='keine_aenderung_noetig'))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
-    agent.ask('Schau')
+    agent.ask('Look')
     agent.close()
     run = agent.run_dir
     (run / 'notepad.md').unlink(missing_ok=True)
-    (run / 'notepad.json').write_text(json.dumps({'state': {'ziel': 'add reparieren', 'aufgaben': '- [ ] testen'},
-                                                  'entries': [{'id': 'N1', 'notiz': 'calc.py:2 subtrahiert', 'ref': '',
+    (run / 'notepad.json').write_text(json.dumps({'state': {'ziel': 'fix add', 'aufgaben': '- [ ] test'},
+                                                  'entries': [{'id': 'N1', 'notiz': 'calc.py:2 subtracts', 'ref': '',
                                                                'aktiv': True}], 'revision': 3}))
     data = json.loads((run / 'session.json').read_text())
-    data.update(notes_snapshot={'calc.py': 'abc'}, notes_commit='deadbeef', notes_where='Auftrag 1, Sitzungsschritt 1')
+    data.update(notes_snapshot={'calc.py': 'abc'}, notes_commit='deadbeef', notes_where='task 1, session step 1')
     data['messages'].insert(2, {'role': 'assistant', 'content': '', 'tool_calls': [
         {'id': 'old1', 'type': 'function', 'function': {'name': 'notes_write', 'arguments': json.dumps(
-            {'state': {'ziel': 'add reparieren'}, 'add': ['calc.py:2 subtrahiert']})}}]})
-    data['messages'].insert(3, {'role': 'tool', 'tool_call_id': 'old1', 'content': 'Notizblock Revision 3 gespeichert.'})
+            {'state': {'ziel': 'fix add'}, 'add': ['calc.py:2 subtracts']})}}]})
+    data['messages'].insert(3, {'role': 'tool', 'tool_call_id': 'old1', 'content': 'Notepad revision 3 saved.'})
     (run / 'session.json').write_text(json.dumps(data))
-    model = ScriptedModel([step(call('notes_write', state={'ziel': 'weiter'})),
-                           step(call('finish', summary='weiter', result='keine_aenderung_noetig'))])
+    model = ScriptedModel([step(call('notes_write', state={'ziel': 'continue'})),
+                           step(call('finish', summary='continue', result='keine_aenderung_noetig'))])
     again = Agent.resume(cfg, model, run)
-    assert again.notepad.text.startswith('## Goal\nadd reparieren') and '- calc.py:2 subtrahiert' in again.notepad.text
-    result = again.ask('Weiter')
+    assert again.notepad.text.startswith('## Goal\nfix add') and '- calc.py:2 subtracts' in again.notepad.text
+    result = again.ask('Continue')
     again.close()
     assert result.status == 'abgeschlossen', result.report
     # an old-style call (state=…) replaces its section and keeps the rest of the migrated notes
-    assert again.notepad.text.startswith('## Goal\nweiter\n\n## Tasks\n- [ ] testen')
-    assert '- calc.py:2 subtrahiert' in again.notepad.text
+    assert again.notepad.text.startswith('## Goal\ncontinue\n\n## Tasks\n- [ ] test')
+    assert '- calc.py:2 subtracts' in again.notepad.text
     told = [m['content'] for m in model.requests[0]['messages'] if m['role'] == 'user'
             and 'The notepad is now a text; notes_write(text) replaces it whole' in m['content']]
     assert len(told) == 1

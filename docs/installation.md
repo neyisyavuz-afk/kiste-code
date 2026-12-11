@@ -113,7 +113,7 @@ without a profile and without `base_url`/`model` a task stops with a clear messa
 ```bash
 kch model                          # profiles with status: reachable, model ID, server context, loaded checkpoint
 kch model check qwen4             # details and a start suggestion
-kch model use qwen4 --repo ~/projekte/x   # remember the profile for this repo
+kch model use qwen4 --repo ~/projects/x   # remember the profile for this repo
 ```
 
 Existing configurations without profiles keep working unchanged (shown as "default" in the picker).
@@ -154,9 +154,9 @@ project environment (e.g. `.venv/bin/python -m pip install pytest`). It is easie
 kch                                                                # TUI in the current Git repo (needs a terminal)
 kch --profile qwen4                                                # TUI with this profile (also KCH_PROFILE)
 kch --cli                                                          # classic REPL (= kch chat)
-kch run "Fix … and add a test" --repo ~/projekte/x                 # one task, report at the end
+kch run "Fix … and add a test" --repo ~/projects/x                 # one task, report at the end
 kch run @task.md --repo .                                          # task from a file
-kch chat --repo ~/projekte/x                                       # dialogue with follow-up tasks
+kch chat --repo ~/projects/x                                       # dialogue with follow-up tasks
 kch resume last                                                    # continue the last session
 kch undo                                                           # revert what the last task wrote
 ```

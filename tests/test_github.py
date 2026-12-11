@@ -1,5 +1,5 @@
-"""Paket 3: GitHub bridge – the ``github`` tool over a fake ``gh`` on PATH (no network), its permission
-rules (publishing asks except in "Alles erlaubt"), gh write commands in the shell, kch mcp add-github."""
+"""Package 3: GitHub bridge – the ``github`` tool over a fake ``gh`` on PATH (no network), its permission
+rules (publishing asks except in "allow everything"), gh write commands in the shell, kch mcp add-github."""
 import json
 import subprocess
 import sys
@@ -26,29 +26,29 @@ if args[:2] == ['pr', 'view']:
         sys.stderr.write('no pull requests found for branch "main"\n'); sys.exit(1)
     out({'number': 7, 'title': 'calc fix', 'state': 'OPEN', 'url': 'https://github.com/o/r/pull/7', 'isDraft': False,
          'reviewDecision': 'CHANGES_REQUESTED', 'mergeable': 'MERGEABLE', 'baseRefName': 'main', 'headRefName': 'fix',
-         'author': {'login': 'mensch'}, 'body': 'Repariert add', 'files': [{'path': 'calc.py', 'additions': 1, 'deletions': 1}],
-         'reviews': [{'author': {'login': 'rev'}, 'state': 'CHANGES_REQUESTED', 'body': 'Bitte Test ergänzen'}],
+         'author': {'login': 'human'}, 'body': 'Fixed add', 'files': [{'path': 'calc.py', 'additions': 1, 'deletions': 1}],
+         'reviews': [{'author': {'login': 'rev'}, 'state': 'CHANGES_REQUESTED', 'body': 'Please add a test'}],
          'comments': [], 'statusCheckRollup': [{'name': 'tests', 'conclusion': 'FAILURE', 'detailsUrl': 'https://ci/1'},
                                                {'name': 'lint', 'conclusion': 'SUCCESS'}]})
 if args[:2] == ['repo', 'view']:
     out({'nameWithOwner': 'o/r'})
 if args[:1] == ['api']:
-    out([{'path': 'calc.py', 'line': 2, 'user': {'login': 'rev'}, 'body': 'a + b, nicht a - b'}])
+    out([{'path': 'calc.py', 'line': 2, 'user': {'login': 'rev'}, 'body': 'a + b, not a - b'}])
 if args[:2] == ['run', 'list']:
     out([{'databaseId': 99, 'conclusion': 'failure', 'status': 'completed', 'workflowName': 'tests',
           'displayTitle': 'calc fix', 'url': 'https://ci/99'}])
 if args[:2] == ['run', 'view']:
     print('tests\tpytest\tFAILED tests/test_calc.py::test_add - assert -1 == 5\ntests\tpytest\t1 failed, 1 passed'); sys.exit(0)
 if args[:2] == ['issue', 'view']:
-    out({'number': 3, 'title': 'add rechnet falsch', 'state': 'OPEN', 'url': 'u', 'body': 'add(2,3) gibt -1',
-         'labels': [{'name': 'bug'}], 'comments': [{'author': {'login': 'x'}, 'body': 'bestätigt'}]})
+    out({'number': 3, 'title': 'add computes wrong', 'state': 'OPEN', 'url': 'u', 'body': 'add(2,3) returns -1',
+         'labels': [{'name': 'bug'}], 'comments': [{'author': {'login': 'x'}, 'body': 'confirmed'}]})
 if args[:2] in (['pr', 'list'], ['issue', 'list']):
-    out([{'number': 3, 'title': 'add rechnet falsch', 'state': 'OPEN', 'author': {'login': 'x'}, 'updatedAt': '2026-11-27T10:00:00Z'}])
+    out([{'number': 3, 'title': 'add computes wrong', 'state': 'OPEN', 'author': {'login': 'x'}, 'updatedAt': '2026-11-27T10:00:00Z'}])
 if args[:2] == ['pr', 'create']:
     print('https://github.com/o/r/pull/8'); sys.exit(0)
 if args[1:2] == ['comment']:
     print('https://github.com/o/r/pull/7#issuecomment-1'); sys.exit(0)
-sys.stderr.write('unbekannt: %s\n' % args); sys.exit(1)
+sys.stderr.write('unknown: %s\n' % args); sys.exit(1)
 '''
 
 
@@ -79,7 +79,7 @@ def run_actions(cfg, repo, actions, approver=deny_all):
     script = [step(call('github', **a)) for a in actions] + [step(call('finish', summary='-', result='keine_aenderung_noetig'))]
     model = ScriptedModel(script)
     agent = Agent(cfg, model, repo, approver=approver)
-    agent.run('GitHub prüfen')
+    agent.run('Check GitHub')
     return [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool'][:len(actions)], agent
 
 
@@ -98,22 +98,22 @@ def test_read_actions_give_facts(repo, cfg, gh):
                                        {'action': 'issue_view', 'number': 3}, {'action': 'issue_list', 'state': 'open'}])
     status, view, log, issue, listing = texts
     assert 'PR #7' in status and '1 failed' in status and 'tests: failure' in status
-    assert 'calc.py:2 rev: a + b, nicht a - b' in view and 'CHANGES_REQUESTED' in view
+    assert 'calc.py:2 rev: a + b, not a - b' in view and 'CHANGES_REQUESTED' in view
     assert 'Run 99' in log and 'FAILED tests/test_calc.py::test_add' in log and '\t' not in log
-    assert 'Issue #3' in issue and 'bestätigt' in issue and 'bug' in issue
+    assert 'Issue #3' in issue and 'confirmed' in issue and 'bug' in issue
     assert '#3 [OPEN]' in listing
 
 
 def test_publishing_asks_and_is_free_only_in_all_mode(repo, cfg, gh):
-    texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'erledigt'}])
+    texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'done'}])
     assert 'approval' in texts[0] and not gh.exists()
     human = Answer('j')
-    texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'erledigt'}], human)
+    texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'done'}], human)
     assert 'Comment posted' in texts[0] and human.asked and 'GitHub' in human.asked[0][1]
     logged = [json.loads(line) for line in gh.read_text().splitlines()]
-    assert logged[-1]['args'][:3] == ['pr', 'comment', '7'] and logged[-1]['stdin'] == 'erledigt'
+    assert logged[-1]['args'][:3] == ['pr', 'comment', '7'] and logged[-1]['stdin'] == 'done'
     cfg.mode = 'all'
-    texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'noch einer'}])
+    texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'another one'}])
     assert 'Comment posted' in texts[0]
     cfg.mode = 'plan'
     texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'x'}, {'action': 'status'}])

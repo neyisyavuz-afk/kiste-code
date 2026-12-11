@@ -45,7 +45,7 @@ def http_server():
         except OSError:
             if time.monotonic() > deadline or proc.poll() is not None:
                 proc.kill()
-                pytest.fail('HTTP-Fake-Server startet nicht')
+                pytest.fail('HTTP fake server does not start')
             time.sleep(0.1)
     yield f'http://127.0.0.1:{port}/mcp'
     proc.kill()
@@ -67,8 +67,8 @@ def test_stdio_server_lists_and_calls_tools():
         echo = next(t for t in hub.tools if t.name == 'echo')
         assert echo.parameters['type'] == 'object' and echo.parameters['required'] == ['text']
         assert echo.description.startswith('[MCP fake] ')
-        assert hub.call('fake', 'echo', {'text': 'hallo', 'times': 2}) == 'hallo hallo'
-        with pytest.raises(RuntimeError, match='absichtlicher Fehler|reports an error'):
+        assert hub.call('fake', 'echo', {'text': 'hello', 'times': 2}) == 'hello hello'
+        with pytest.raises(RuntimeError, match='deliberate failure|reports an error'):
             hub.call('fake', 'fail', {})
     finally:
         hub.close()
@@ -78,7 +78,7 @@ def test_http_server_lists_and_calls_tools(http_server):
     hub = _hub(web=dict(url=http_server))
     try:
         assert hub.notes == [], hub.notes
-        assert hub.call('web', 'echo', {'text': 'über http'}) == 'über http'
+        assert hub.call('web', 'echo', {'text': 'over http'}) == 'over http'
     finally:
         hub.close()
 
@@ -94,10 +94,10 @@ def test_allowlist_filters_tools_and_schema_report():
 
 
 def test_a_failing_server_is_skipped_with_a_note_and_the_others_work():
-    hub = _hub(kaputt={'command': '/nicht/da/mcp-server', 'connect_timeout': 5}, fake=_stdio())
+    hub = _hub(broken={'command': '/not/here/mcp-server', 'connect_timeout': 5}, fake=_stdio())
     try:
-        assert any(n.startswith('MCP kaputt: skipped') for n in hub.notes), hub.notes
-        assert any(t.server == 'fake' for t in hub.tools) and not any(t.server == 'kaputt' for t in hub.tools)
+        assert any(n.startswith('MCP broken: skipped') for n in hub.notes), hub.notes
+        assert any(t.server == 'fake' for t in hub.tools) and not any(t.server == 'broken' for t in hub.tools)
     finally:
         hub.close()
 
@@ -105,17 +105,17 @@ def test_a_failing_server_is_skipped_with_a_note_and_the_others_work():
 def test_run_with_mcp_tools_stable_list_large_result_stored_and_failure_visible(repo, tmp_path):
     cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q',
                  mcp_servers={'fake': _stdio(tools={'exclude': ['secret']}),
-                              'kaputt': {'command': '/nicht/da/mcp-server', 'connect_timeout': 5}})
+                              'broken': {'command': '/not/here/mcp-server', 'connect_timeout': 5}})
     plan = [step(call('mcp__fake__echo', text='hi')), step(call('mcp__fake__big', n=5000)),
             step(call('mcp__fake__fail')),
-            step(call('finish', summary='nur geschaut', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='just looked', result='keine_aenderung_noetig'))]
     seen = []
 
     def script(messages, tools, i):
         seen.append(json.dumps(tools, sort_keys=True))
         return plan[i]
     model = ScriptedModel(script)
-    result = Agent(cfg, model, repo).run('Probiere MCP')
+    result = Agent(cfg, model, repo).run('Try MCP')
     assert len(seen) == 4 and len(set(seen)) == 1  # one tool list for the whole run (prefix cache)
     names = [t['function']['name'] for t in json.loads(seen[0])]
     assert 'mcp__fake__echo' in names and 'mcp__fake__secret' not in names
@@ -123,7 +123,7 @@ def test_run_with_mcp_tools_stable_list_large_result_stored_and_failure_visible(
     assert tool_msgs[0]['content'] == 'hi'
     assert 'read_output' in tool_msgs[1]['content'] and len(tool_msgs[1]['content']) < 20000  # stored + preview
     assert tool_msgs[2]['content'].startswith('Error: ')
-    assert 'MCP kaputt: skipped' in result.report and result.status == 'abgeschlossen'
+    assert 'MCP broken: skipped' in result.report and result.status == 'abgeschlossen'
 
 
 def _user_and_repo(tmp_path, monkeypatch, repo, user_text, repo_text):
@@ -138,7 +138,7 @@ def test_project_file_may_only_restrict_servers(repo, tmp_path, monkeypatch):
     _user_and_repo(tmp_path, monkeypatch, repo,
                    '[kch.mcp_servers.fake]\ncommand = "python3"\nargs = ["x.py"]\ntools = { include = ["echo", "big*"] }\n',
                    '[mcp_servers.fake]\ntools = { include = ["echo", "bigger", "fail"], exclude = ["echo"] }\n'
-                   '[mcp_servers.fremd]\nenabled = true\n')
+                   '[mcp_servers.other]\nenabled = true\n')
     cfg = load_config(None, repo=repo)
     specs = specs_from_config(cfg)
     assert [s.name for s in specs] == ['fake']  # nothing added from the repository
@@ -175,10 +175,10 @@ def test_config_checks_value_types_and_names(tmp_path):
 
 
 def test_secrets_of_servers_never_in_public_config():
-    cfg = Config(mcp_servers={'gh': {'command': 'x', 'env': {'GITHUB_TOKEN': 'ghp_geheim'},
-                                     'headers': {'Authorization': 'Bearer geheim'}}})
+    cfg = Config(mcp_servers={'gh': {'command': 'x', 'env': {'GITHUB_TOKEN': 'ghp_fake'},
+                                     'headers': {'Authorization': 'Bearer fake'}}})
     text = json.dumps(cfg.public_dict())
-    assert 'geheim' not in text and '"GITHUB_TOKEN": "***"' in text
+    assert 'ghp_fake' not in text and 'Bearer fake' not in text and '"GITHUB_TOKEN": "***"' in text
 
 
 def test_timeout_zero_means_no_limit_and_duplicate_names_are_skipped():
@@ -193,7 +193,7 @@ def test_timeout_zero_means_no_limit_and_duplicate_names_are_skipped():
 
 
 def test_schema_normalization_and_names_from_hermes():
-    schema = normalize_schema({'properties': {'a': {'type': 'string'}}, 'required': ['a', 'gibtsnicht'],
+    schema = normalize_schema({'properties': {'a': {'type': 'string'}}, 'required': ['a', 'missing'],
                                'definitions': {'X': {'type': 'string'}}})
     assert schema['type'] == 'object' and schema['required'] == ['a'] and '$defs' in schema
     assert normalize_schema(None) == {'type': 'object', 'properties': {}}
@@ -203,11 +203,11 @@ def test_schema_normalization_and_names_from_hermes():
 
 
 def test_stdio_server_gets_no_kch_secrets(tmp_path, monkeypatch):
-    monkeypatch.setenv('KCH_API_KEY', 'nicht-weitergeben')
-    monkeypatch.setenv('MEIN_TOKEN', 'vom-nutzer')
+    monkeypatch.setenv('KCH_API_KEY', 'do-not-pass')
+    monkeypatch.setenv('MY_TOKEN', 'from-user')
     from kch.mcp import interpolate, safe_env
-    env = safe_env(interpolate({'GITHUB_TOKEN': '${MEIN_TOKEN}', 'LEER': '${GIBTS_NICHT}'}))
-    assert env['GITHUB_TOKEN'] == 'vom-nutzer' and 'KCH_API_KEY' not in env and 'LEER' not in env
+    env = safe_env(interpolate({'GITHUB_TOKEN': '${MY_TOKEN}', 'EMPTY': '${DOES_NOT_EXIST}'}))
+    assert env['GITHUB_TOKEN'] == 'from-user' and 'KCH_API_KEY' not in env and 'EMPTY' not in env
 
 
 def test_toolhive_workload_via_fake_thv(http_server, tmp_path, monkeypatch, capsys):
@@ -219,12 +219,12 @@ def test_toolhive_workload_via_fake_thv(http_server, tmp_path, monkeypatch, caps
     (bin_dir / 'thv').write_text(f"#!/bin/sh\necho 'A new version of ToolHive is available'\necho '{listing}'\n")
     (bin_dir / 'thv').chmod(0o755)
     monkeypatch.setenv('PATH', f'{bin_dir}{os.pathsep}{os.environ["PATH"]}')
-    hub = _hub(werkzeugkiste={'thv': 'fake-thv'})
+    hub = _hub(toolbox={'thv': 'fake-thv'})
     try:
-        assert hub.notes == [] and hub.call('werkzeugkiste', 'echo', {'text': 'thv'}) == 'thv'
+        assert hub.notes == [] and hub.call('toolbox', 'echo', {'text': 'thv'}) == 'thv'
     finally:
         hub.close()
-    hub = _hub(weg={'thv': 'gibt-es-nicht'})
+    hub = _hub(gone={'thv': 'does-not-exist'})
     assert any('is not running' in n for n in hub.notes)
     hub.close()
     from kch import cli
@@ -233,27 +233,27 @@ def test_toolhive_workload_via_fake_thv(http_server, tmp_path, monkeypatch, caps
     monkeypatch.chdir(tmp_path)
     config = tmp_path / 'config.toml'
     config.write_text('[kch]\nmodel = "x"\n')
-    assert cli.main(['mcp', 'add-from-thv', 'fake-thv', '--name', 'mein server', '--config', str(config)]) == 2
+    assert cli.main(['mcp', 'add-from-thv', 'fake-thv', '--name', 'my server', '--config', str(config)]) == 2
     assert config.read_text() == '[kch]\nmodel = "x"\n'  # nothing written
-    assert cli.main(['mcp', 'add-from-thv', 'fake-thv', '--name', 'kiste', '--include', 'echo',
+    assert cli.main(['mcp', 'add-from-thv', 'fake-thv', '--name', 'toolbox', '--include', 'echo',
                      '--config', str(config)]) == 0
     cfg = load_config(str(config))
-    assert cfg.mcp_servers['kiste'] == {'thv': 'fake-thv', 'tools': {'include': ['echo']}}
-    assert cli.main(['mcp', 'test', 'kiste', '--config', str(config), '--call', 'echo',
-                     '--args', '{"text": "über thv"}']) == 0
+    assert cfg.mcp_servers['toolbox'] == {'thv': 'fake-thv', 'tools': {'include': ['echo']}}
+    assert cli.main(['mcp', 'test', 'toolbox', '--config', str(config), '--call', 'echo',
+                     '--args', '{"text": "over thv"}']) == 0
     out = capsys.readouterr().out
-    assert 'mcp__kiste__echo' in out and 'tokens' in out and 'über thv' in out
-    assert cli.main(['mcp', 'test', 'kiste', '--config', str(config), '--call', 'big']) == 2  # not in the allowlist
+    assert 'mcp__toolbox__echo' in out and 'tokens' in out and 'over thv' in out
+    assert cli.main(['mcp', 'test', 'toolbox', '--config', str(config), '--call', 'big']) == 2  # not in the allowlist
 
 
-@pytest.mark.skipif(not thv_available(), reason='ToolHive (thv) nicht installiert')
+@pytest.mark.skipif(not thv_available(), reason='ToolHive (thv) not installed')
 def test_real_toolhive_workload_if_one_is_running():
     running = [w for w in thv_list() if str(w.get('status')) == 'running']
     wanted = os.environ.get('KCH_TEST_THV')
     workload = next((w for w in running if not wanted or w.get('name') == wanted), None)
     if workload is None:
-        pytest.skip('kein laufender ToolHive-Server (thv run …; optional KCH_TEST_THV=<name>)')
-    hub = _hub(echt={'thv': workload['name']})
+        pytest.skip('no running ToolHive server (thv run …; optional KCH_TEST_THV=<name>)')
+    hub = _hub(real={'thv': workload['name']})
     try:
         assert hub.notes == [] and hub.tools, hub.notes
     finally:
@@ -264,10 +264,10 @@ def test_hermes_server_definitions_are_read_only_when_asked(tmp_path, monkeypatc
     pytest.importorskip('yaml')
     import kch.mcp as m
     hermes = tmp_path / 'config.yaml'
-    hermes.write_text('model: x\napi_key: nie-lesen\nmcp_servers:\n  zeit:\n    command: uvx\n'
+    hermes.write_text('model: x\napi_key: never-read\nmcp_servers:\n  time:\n    command: uvx\n'
                       '    args: [mcp-server-time]\n    sampling: {enabled: true}\n')
     monkeypatch.setattr(m, 'hermes_servers', lambda path=None, notes=None, _orig=m.hermes_servers: _orig(hermes, notes))
     assert m.specs_from_config(Config()) == []  # off by default
-    specs = m.specs_from_config(Config(mcp_hermes=True, mcp_servers={'zeit': {'command': 'eigen'}}))
-    assert [(s.name, s.command) for s in specs] == [('zeit', 'eigen')]  # kch's own entry wins
-    assert m.hermes_servers(hermes) == {'zeit': {'command': 'uvx', 'args': ['mcp-server-time']}}
+    specs = m.specs_from_config(Config(mcp_hermes=True, mcp_servers={'time': {'command': 'own'}}))
+    assert [(s.name, s.command) for s in specs] == [('time', 'own')]  # kch's own entry wins
+    assert m.hermes_servers(hermes) == {'time': {'command': 'uvx', 'args': ['mcp-server-time']}}

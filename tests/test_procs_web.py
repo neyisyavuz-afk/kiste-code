@@ -33,17 +33,17 @@ def run(ctx, name, search=False, **args):
 
 class Site:
     PAGES = {
-        '/doc': ('text/html; charset=utf-8', '<html><head><title>Doku</title><script>var x=1</script></head><body>'
-                 '<nav><a href="/">Start</a> Menü</nav><main><h1>API</h1><p>Die Funktion <code>add</code> addiert '
-                 '<b>zwei</b> Zahlen. Siehe <a href="/more">mehr</a>.</p><ul><li>eins</li><li>zwei</li></ul>'
+        '/doc': ('text/html; charset=utf-8', '<html><head><title>Docs</title><script>var x=1</script></head><body>'
+                 '<nav><a href="/">Home</a> Menu</nav><main><h1>API</h1><p>The function <code>add</code> adds '
+                 '<b>two</b> numbers. See <a href="/more">more</a>.</p><ul><li>one</li><li>two</li></ul>'
                  '<pre class="language-python">print(1)\n  print(2)</pre>'
                  '<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>'
-                 '<form><p>ungeschlossen<input name="q"></form><p>Nach dem Formular</p>'
-                 '<div hidden>versteckt</div><p>KEY: OPENAI_API_KEY=sk-abcdefghijklmnop1234</p></main>'
-                 '<footer>Impressum</footer></body></html>'),
+                 '<form><p>unclosed<input name="q"></form><p>After the form</p>'
+                 '<div hidden>hidden</div><p>KEY: OPENAI_API_KEY=sk-abc...1234</p></main>'
+                 '<footer>Imprint</footer></body></html>'),
         '/api': ('application/json', '{"ok": true, "items": [1, 2]}'),
-        '/long': ('text/plain', '\n'.join(f'Zeile {i} ' + 'x' * 60 for i in range(400))),
-        '/search': ('application/json', json.dumps({'results': [{'title': 'Treffer A', 'url': 'http://a.example/', 'content': 'Text A'}]})),
+        '/long': ('text/plain', '\n'.join(f'Line {i} ' + 'x' * 60 for i in range(400))),
+        '/search': ('application/json', json.dumps({'results': [{'title': 'Result A', 'url': 'http://a.example/', 'content': 'Text A'}]})),
     }
 
     def __init__(self):
@@ -88,10 +88,10 @@ def site():
 def test_web_fetch_html_to_markdown(ctx, site):
     out = run(ctx, 'web_fetch', url=site.url + '/doc')
     assert 'HTTP 200, HTML→Markdown' in out
-    assert '# API' in out and '`add`' in out and '**zwei**' in out and f'[mehr]({site.url}/more)' in out
-    assert '- eins' in out and '```python\nprint(1)\n  print(2)\n```' in out and '| A | B |' in out
-    assert 'Nach dem Formular' in out  # an unclosed tag inside a skipped form does not swallow the rest
-    assert 'Menü' not in out and 'Impressum' not in out and 'versteckt' not in out and 'var x' not in out
+    assert '# API' in out and '`add`' in out and '**two**' in out and f'[more]({site.url}/more)' in out
+    assert '- one' in out and '```python\nprint(1)\n  print(2)\n```' in out and '| A | B |' in out
+    assert 'After the form' in out  # an unclosed tag inside a skipped form does not swallow the rest
+    assert 'Menu' not in out and 'Imprint' not in out and 'hidden' not in out and 'var x' not in out
     assert 'sk-abcdefghijklmnop1234' not in out and 'sk-a…[redacted]' in out
     again = run(ctx, 'web_fetch', url=site.url + '/doc')
     assert again.startswith('(from the run cache') and site.hits.count('/doc') == 1
@@ -102,7 +102,7 @@ def test_web_fetch_json_long_and_errors(ctx, site):
     out = run(ctx, 'web_fetch', url=site.url + '/long')
     assert 'stored' in out and "read_output(id='T1', offset=" in out and len(out) <= ctx.inline_chars
     assert ctx.store.get('T1').count('\n') == 399
-    assert 'HTTP 404' in run(ctx, 'web_fetch', url=site.url + '/fehlt')
+    assert 'HTTP 404' in run(ctx, 'web_fetch', url=site.url + '/missing')
     with pytest.raises(ToolError) as err:
         run(ctx, 'web_fetch', url='file:///etc/passwd')
     assert 'allowed: http://' in str(err.value)
@@ -121,7 +121,7 @@ def test_web_search_only_with_provider(ctx, site):
     assert search_available(Config(search_provider='brave'))[0] is False
     ctx.cfg = cfg
     out = run(ctx, 'web_search', search=True, query='kch test')
-    assert '1. Treffer A' in out and 'http://a.example/' in out and any(h.startswith('/search?q=kch') for h in site.hits)
+    assert '1. Result A' in out and 'http://a.example/' in out and any(h.startswith('/search?q=kch') for h in site.hits)
     assert 'web_fetch' not in [t['function']['name'] for t in build_registry(Config(web=False)).schemas()]
 
 
@@ -135,15 +135,15 @@ def test_redact_patterns():
             'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abc123def4 -----BEGIN RSA PRIVATE KEY-----\nxyz\n-----END RSA PRIVATE KEY-----')
     out = redact(text)
     assert 'abcdefghijklmnopqrstuv' not in out and 'PRIVATE KEY-----\nxyz' not in out and 'eyJzdWIi' not in out
-    assert redact('normaler Text mit key=1') == 'normaler Text mit key=1'
+    assert redact('normal text with key=1') == 'normal text with key=1'
 
 
 def test_proc_start_wait_logs_stop(ctx, repo):
     script = repo / 'srv.py'
-    script.write_text('import time, sys\nprint("starte", flush=True)\ntime.sleep(0.5)\nprint("bereit auf 8000", flush=True)\n'
+    script.write_text('import time, sys\nprint("starting", flush=True)\ntime.sleep(0.5)\nprint("ready on 8000", flush=True)\n'
                       'while True:\n    time.sleep(1)\n')
-    out = run(ctx, 'proc_start', command=f'{sys.executable} srv.py', wait_for='bereit', timeout_s=20)
-    assert out.startswith('P1 started') and "log contains 'bereit'" in out and 'starte' in out
+    out = run(ctx, 'proc_start', command=f'{sys.executable} srv.py', wait_for='ready', timeout_s=20)
+    assert out.startswith('P1 started') and "log contains 'ready'" in out and 'starting' in out
     proc = ctx.procs.get('P1')
     assert proc.popen.poll() is None
     listing = run(ctx, 'proc_logs')
@@ -180,13 +180,13 @@ def test_proc_start_risky_needs_approval(ctx):
 
 
 def test_html_whole_page_in_form_and_head_without_end_tag():
-    _, md = html_to_markdown('<body><form id="aspnet"><h1>Seite</h1><p>Inhalt</p></form></body>')
-    assert '# Seite' in md and 'Inhalt' in md
-    title, md = html_to_markdown('<html><head><title>T</title><body><p>Text nach head</p>')
-    assert title == 'T' and 'Text nach head' in md
-    _, md = html_to_markdown('<pre><code class="language-js">let x = 1</code></pre><aside>Hinweis</aside>'
+    _, md = html_to_markdown('<body><form id="aspnet"><h1>Page</h1><p>Content</p></form></body>')
+    assert '# Page' in md and 'Content' in md
+    title, md = html_to_markdown('<html><head><title>T</title><body><p>Text after head</p>')
+    assert title == 'T' and 'Text after head' in md
+    _, md = html_to_markdown('<pre><code class="language-js">let x = 1</code></pre><aside>Hint</aside>'
                              '<ul><li>a<ul><li>b</li></ul></li></ul>')
-    assert '```js\nlet x = 1' in md and 'Hinweis' in md and '\n  - b' in md
+    assert '```js\nlet x = 1' in md and 'Hint' in md and '\n  - b' in md
 
 
 def test_stop_kills_group_after_leader_exited(ctx):

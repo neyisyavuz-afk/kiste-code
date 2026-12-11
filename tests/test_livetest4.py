@@ -34,8 +34,8 @@ def _tty(monkeypatch, answers):
 def test_always_for_a_deletion_covers_the_same_target_in_other_quoting(repo, monkeypatch):
     asked = _tty(monkeypatch, ['a'])
     shell = Shell(Workspace(repo), 'none', approver=TTYApprover())
-    assert shell.check('rm -rf $UNBEKANNT') is None and asked == [1]
-    for variant in ('rm -rf "$UNBEKANNT"', 'rm -rf "${UNBEKANNT}"', 'rm -rf ${UNBEKANNT}', "rm -rf '$UNBEKANNT'"):
+    assert shell.check('rm -rf $UNKNOWN') is None and asked == [1]
+    for variant in ('rm -rf "$UNKNOWN"', 'rm -rf "${UNKNOWN}"', 'rm -rf ${UNKNOWN}', "rm -rf '$UNKNOWN'"):
         assert shell.check(variant) is None, variant
     assert asked == [1]  # no new question for the same target
 
@@ -43,17 +43,17 @@ def test_always_for_a_deletion_covers_the_same_target_in_other_quoting(repo, mon
 def test_always_for_an_absolute_target_covers_its_other_spellings(repo, monkeypatch):
     asked = _tty(monkeypatch, ['a', 'n'])
     shell = Shell(Workspace(repo), 'none', approver=TTYApprover())
-    assert shell.check('rm -rf /opt/kch-opfer-nicht-da') is None
-    assert shell.check('rm -rf "/opt//kch-opfer-nicht-da"') is None and asked == [1]
-    assert shell.check("rm -rf '/opt/./x/../kch-opfer-nicht-da'") is None and asked == [1]
-    assert shell.check('rm -rf /opt/kch-anderes-ziel') is not None
+    assert shell.check('rm -rf /opt/kch-victim-not-there') is None
+    assert shell.check('rm -rf "/opt//kch-victim-not-there"') is None and asked == [1]
+    assert shell.check("rm -rf '/opt/./x/../kch-victim-not-there'") is None and asked == [1]
+    assert shell.check('rm -rf /opt/kch-other-target') is not None
     assert asked == [1, 1]  # another target asks
 
 
 def test_the_normalization_never_merges_different_targets():
     from kch.sandbox import risky_keys
     from pathlib import Path
-    repo = Path('/tmp/kch-nicht-da-repo')
+    repo = Path('/tmp/kch-not-there-repo')
 
     def key(command):
         return risky_keys(command, repo)
@@ -75,11 +75,11 @@ def test_a_no_is_not_remembered_and_tells_the_model_to_stop(repo, monkeypatch):
     """Like Hermes: a denial is stored nowhere; a repeat asks again, and the refusal forbids retrying."""
     asked = _tty(monkeypatch, ['n', 'n'])
     shell = Shell(Workspace(repo), 'none', approver=TTYApprover())
-    refusal = shell.check('rm -rf $UNBEKANNT')
+    refusal = shell.check('rm -rf $UNKNOWN')
     assert refusal is not None and asked == [1]
     assert 'did NOT agree' in refusal and 'Do not repeat' in refusal and 'do not rephrase' in refusal
-    again = shell.check('rm -rf "$UNBEKANNT"')
-    assert again is not None and asked == [1, 1] and 'bereits abgelehnt' not in again
+    again = shell.check('rm -rf "$UNKNOWN"')
+    assert again is not None and asked == [1, 1] and 'already declined' not in again
 
 
 def test_sudo_and_push_are_unchanged_by_the_key_normalization(repo, monkeypatch):
@@ -91,18 +91,18 @@ def test_sudo_and_push_are_unchanged_by_the_key_normalization(repo, monkeypatch)
 
 # ---- 2. notes turn facts: per task, per session, since the last notes_write; count + first paths --------
 def test_notes_facts_in_a_follow_up_task_name_the_sessions_changes(repo, cfg, monkeypatch):
-    first = CLEAN + [step(call('notes_write', state={'aufgaben': 'add erledigt'})),
-                     step(call('finish', summary='add repariert', result='geaendert', changed_files=['calc.py']))]
+    first = CLEAN + [step(call('notes_write', state={'aufgaben': 'add done'})),
+                     step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))]
 
     def script(messages, tools, i):
         if i < len(first):
             return first[i]
         user = [m for m in messages if m['role'] == 'user'][-1]['content']
         if user.startswith(NOTES_TURN):
-            return step(call('notes_write', state={'aufgaben': 'mul erklären'}))
-        return step(call('finish', summary='mul multipliziert', result='keine_aenderung_noetig'))
+            return step(call('notes_write', state={'aufgaben': 'explain mul'}))
+        return step(call('finish', summary='mul multiplies', result='keine_aenderung_noetig'))
     agent = Agent(cfg, ScriptedModel(script), repo)
-    assert agent.ask('Repariere add').status == 'abgeschlossen'
+    assert agent.ask('Fix add').status == 'abgeschlossen'
     system = json.dumps(agent.messages[0], ensure_ascii=False)
     fired = []
 
@@ -111,7 +111,7 @@ def test_notes_facts_in_a_follow_up_task_name_the_sessions_changes(repo, cfg, mo
             fired.append(1)
             agent._compact(99999)
     monkeypatch.setattr(agent, '_manage_context', once)
-    agent.ask('Erkläre mul')
+    agent.ask('Explain mul')
     agent.close()
     assert json.dumps(agent.messages[0], ensure_ascii=False) == system  # system prompt byte-stable
     notes = [e for e in _events(agent.run_dir) if e['kind'] == 'notes_turn']
@@ -122,20 +122,20 @@ def test_notes_facts_in_a_follow_up_task_name_the_sessions_changes(repo, cfg, mo
 
 
 def test_notes_facts_after_a_commit_between_tasks_and_after_resume(repo, cfg, monkeypatch):
-    first = CLEAN + [step(call('notes_write', state={'aufgaben': 'add erledigt'})),
-                     step(call('finish', summary='add repariert', result='geaendert', changed_files=['calc.py']))]
+    first = CLEAN + [step(call('notes_write', state={'aufgaben': 'add done'})),
+                     step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))]
 
     def script(messages, tools, i):
         if i < len(first):
             return first[i]
         user = [m for m in messages if m['role'] == 'user'][-1]['content']
         if user.startswith(NOTES_TURN):
-            return step(call('notes_write', state={'aufgaben': 'weiter'}))
-        return step(call('finish', summary='nichts', result='keine_aenderung_noetig'))
+            return step(call('notes_write', state={'aufgaben': 'continue'}))
+        return step(call('finish', summary='nothing', result='keine_aenderung_noetig'))
     agent = Agent(cfg, ScriptedModel(script), repo)
-    agent.ask('Repariere add')
-    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'vom Menschen')
-    agent.ask('Schau')  # a follow-up task on the new HEAD
+    agent.ask('Fix add')
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'from the human')
+    agent.ask('Look')  # a follow-up task on the new HEAD
     facts = agent.facts_text()
     assert 'Changed since the session started (all tasks): 1 file: calc.py' in facts, facts  # committed in between
     agent.close()
@@ -148,8 +148,8 @@ def test_notes_facts_cap_long_lists_with_an_exact_count(repo, cfg):
     def script(messages, tools, i):
         return step(call('notes_write', state={'aufgaben': 'x'}))
     agent = Agent(cfg, ScriptedModel(script), repo)
-    agent.start_messages('Viele Dateien')
-    agent.tasks = ['Viele Dateien']
+    agent.start_messages('Many files')
+    agent.tasks = ['Many files']
     for n in range(35):
         (repo / f'mod_{n:02d}.py').write_text(f'N = {n}\n')
     facts = agent.facts_text()
@@ -163,7 +163,7 @@ def test_k1_lists_actual_files_and_expected_values(repo, cfg):
     plan = CLEAN + [step(call('finish', summary='ok', result='keine_aenderung_noetig', changed_files=['tests/x.py'])),
                     step(call('finish', summary='ok', result='geaendert', changed_files=['calc.py']))]
     model = ScriptedModel(plan)
-    result = Agent(cfg, model, repo).run('Repariere add')
+    result = Agent(cfg, model, repo).run('Fix add')
     k1 = [f.text for f in result.findings_before if f.code == 'K1']
     assert len(k1) == 1, k1  # one finding with everything, not one per problem
     assert 'Actually changed in this task according to git' in k1[0] and '1 file: calc.py' in k1[0]
@@ -184,7 +184,7 @@ def test_shell_has_no_default_time_limit():
     assert Config().shell_timeout_s == 0
     schema = next(t for t in build_registry(Config()).schemas() if t['function']['name'] == 'shell')
     text = json.dumps(schema, ensure_ascii=False)
-    assert 'Standard 900' not in text and 'kleinen, begrenzten Eingaben' not in text and 'timeout 60' not in text
+    assert 'Standard 900' not in text and 'small, bounded input' not in text and 'timeout 60' not in text
 
 
 def test_a_long_command_is_not_killed_and_reports_progress(repo):
@@ -193,9 +193,9 @@ def test_a_long_command_is_not_killed_and_reports_progress(repo):
     notes = []
     shell.progress_every = 0.3
     shell.progress = lambda command, seconds, last, log: notes.append((seconds, last))
-    result = shell.run('echo begonnen; sleep 1.3; echo fertig')
-    assert result.exit_code == 0 and not result.timed_out and 'fertig' in result.output
-    assert len(notes) >= 2 and any(last == 'begonnen' for _, last in notes), notes
+    result = shell.run('echo started; sleep 1.3; echo done')
+    assert result.exit_code == 0 and not result.timed_out and 'done' in result.output
+    assert len(notes) >= 2 and any(last == 'started' for _, last in notes), notes
 
 
 def test_progress_appears_in_trace_and_terminal(repo, tmp_path):
@@ -203,23 +203,23 @@ def test_progress_appears_in_trace_and_terminal(repo, tmp_path):
     cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q',
                  shell_progress_s=0.3)
     log = io.StringIO()
-    plan = [step(call('shell', command='echo los; sleep 1')),
-            step(call('finish', summary='nur geschaut', result='keine_aenderung_noetig'))]
-    result = Agent(cfg, ScriptedModel(plan), repo, log=log).run('Schau')
+    plan = [step(call('shell', command='echo go; sleep 1')),
+            step(call('finish', summary='just looked', result='keine_aenderung_noetig'))]
+    result = Agent(cfg, ScriptedModel(plan), repo, log=log).run('Look')
     progress = [e for e in _events(result.run_dir) if e['kind'] == 'shell_progress']
-    assert progress and any(p['last'] == 'los' for p in progress) and progress[0]['log'].endswith('.log')
+    assert progress and any(p['last'] == 'go' for p in progress) and progress[0]['log'].endswith('.log')
     assert 'running for' in log.getvalue() and 'Ctrl-C ends only this command' in log.getvalue()
-    assert 'los' in open(progress[0]['log'], encoding='utf-8').read()  # streamed to the run log
+    assert 'go' in open(progress[0]['log'], encoding='utf-8').read()  # streamed to the run log
 
 
 def test_an_interactive_prompt_does_not_hang(repo):
     shell = Shell(Workspace(repo), 'none')
     start = time.monotonic()
-    result = shell.run('read -p "Weiter? " x; echo "antwort:[$x]"; '
+    result = shell.run('read -p "Continue? " x; echo "answer:[$x]"; '
                        'python3 -c "input(\'Name? \')" 2>&1 | tail -1; '
                        'read y < /dev/tty; echo tty:$?')
     assert time.monotonic() - start < 20
-    assert 'antwort:[]' in result.output and 'EOFError' in result.output
+    assert 'answer:[]' in result.output and 'EOFError' in result.output
     assert 'tty:1' in result.output, result.output  # no controlling terminal: /dev/tty fails at once
 
 
@@ -269,13 +269,13 @@ def test_shell_log_is_capped_on_disk_and_never_appended_to(repo, tmp_path, monke
     shell = Shell(Workspace(repo), 'none')
     shell.log_dir = tmp_path / 'shell'
     (shell.log_dir).mkdir()
-    (shell.log_dir / 'shell-0001.log').write_text('aus dem früheren Lauf\n')  # e.g. before kch resume
-    result = shell.run('head -c 5000 /dev/zero | tr "\\0" x; echo; echo ende')
-    assert result.exit_code == 0 and 'ende' in result.output  # the pipe is read to the end
+    (shell.log_dir / 'shell-0001.log').write_text('from the earlier run\n')  # e.g. before kch resume
+    result = shell.run('head -c 5000 /dev/zero | tr "\\0" x; echo; echo end')
+    assert result.exit_code == 0 and 'end' in result.output  # the pipe is read to the end
     assert result.log.endswith('shell-0002.log')
     log = open(result.log, encoding='utf-8').read()
     assert 'log ended at 0 MB' in log and len(log) < 1200
-    assert (shell.log_dir / 'shell-0001.log').read_text() == 'aus dem früheren Lauf\n'
+    assert (shell.log_dir / 'shell-0001.log').read_text() == 'from the earlier run\n'
 
 
 def test_a_negative_configured_timeout_means_none(repo):

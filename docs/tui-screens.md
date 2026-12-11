@@ -1,16 +1,16 @@
-# kch-TUI: Bildschirmabzüge (100 × 40)
+# kch TUI: screen captures (100 × 40)
 
-Echte Terminal-Abzüge: prompt_toolkit schreibt seine Escape-Sequenzen in einen Terminal-Emulator (pyte), der Text ist das, was ein Mensch sieht (ohne Farben). Erzeugt und geprüft von `tests/test_tui_snapshots.py` (Snapshot-Tests; neu erzeugen mit `KCH_UPDATE_SNAPSHOTS=1`). Variable Werte (Zeiten, Token, Laufnamen) sind ersetzt.
+Real terminal captures: prompt_toolkit writes its escape sequences into a terminal emulator (pyte); the text is what a human sees (without colors). Produced and checked by `tests/test_tui_snapshots.py` (snapshot tests; regenerate with `KCH_UPDATE_SNAPSHOTS=1`). Variable values (times, tokens, run names) are replaced.
 
-Farben (Theme `dark`, auch `light`/`mono`): Akzent KIste-Rot für Marke, Eingabe-Prompt und Rahmen; Grün für `●` fertiger Werkzeuge, „Tests grün“ und Diff-Zeilen mit `+`; Rot für Fehler, Diff mit `−` und den Modus „Alles erlaubt“; Blau für „Fragen“, Violett für „Plan“; alles Nebensächliche gedämpft grau.
+Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, input prompt and borders; green for `●` finished tools, "Tests green" and diff lines with `+`; red for errors, diff with `−` and the "Allow all" mode; blue for "Ask", violet for "Plan"; everything secondary dimmed gray.
 
-## Ein Auftrag: Werkzeuge, Diff, Markdown-Antwort, kompakter Bericht
+## One task: tools, diff, Markdown answer, compact report
 
 ```text
- kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ ohne Sandbox                   ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
 ● edit_file  calc.py  +1 −1
-  ⎿ calc.py geändert.
+  ⎿ calc.py changed.
     --- a/calc.py
     +++ b/calc.py
     @@ -1,4 +1,4 @@
@@ -18,49 +18,47 @@ Farben (Theme `dark`, auch `light`/`mono`): Akzent KIste-Rot für Marke, Eingabe
     -    return a - b
     +    return a + b
 
-    … 1 weitere Zeilen (/trace, Bericht)
+    … 1 more line (/trace, report)
 ● run_tests
-  ⎿ Tests grün (exit 0, N.NNs): python -m pytest -q
-    Fakten: 2 passed · beim Start 2 Tests · neue Testfunktionen ±0
+  ⎿ Tests green (exit 0, N.NNs): python -m pytest -q
+    Facts: 2 passed · 2 tests at start · new test functions ±0
 
-    Ausgabe:
+    Output:
     ..                                                                       [100%]
     2 passed in N.NNs
-● Ergebnis
-  • calc.add addiert jetzt
-  • Tests grün
+● Result
+  • calc.add now adds
+  • Tests green
 
-● finish  add repariert
-── Bericht: abgeschlossen ────────────────────────────────────────────────────────────────────────
-  add repariert
-  Dateien
-    In diesem Auftrag geändert (laut kch): 1 Datei: calc.py
+● finish  add fixed
+── Report: completed ─────────────────────────────────────────────────────────────────────────────
+  add fixed
+  Files
+    Changed in this task (per kch): 1 file: calc.py
     calc.py | 2 +-
     1 file changed, 1 insertion(+), 1 deletion(-)
-  Tests  grün (exit 0) – 2 passed
-  /report zeigt den ganzen Bericht (Endkontrolle, Notizblock, Laufdaten)
+  Tests  green (exit 0) – 2 passed
+  /report shows the whole report (final check, notepad, run data)
 ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 ›
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- abgeschlossen                Tests grün · ↑N ↓N  Denken xhigh   ⏵ Auto-Bearbeiten  (Shift-Tab)
- /help Befehle · Shift-Tab Modus · Strg-O Denken · Strg-J Zeile · Strg-C Abbruch · Strg-D Ende
+ completed                        tests passed · ↑N ↓N  effort xhigh   ⏵ Auto-edit  (Shift-Tab)
+ /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit
 ```
 
-## Freigabe-Dialog (git push) mit „immer in diesem Projekt“
+## Approval dialog (git push) with "always in this project"
 
 ```text
- kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ ohne Sandbox                   ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
-──── Neue Sitzung · Profil qwen38-uncensored · qwen3.8-27b-uncensored · Lauf JJJJMMTT-hhmmss… ────
+──── new session · profile qwen38-uncensored · qwen3.8-27b-uncensored · run YYYYMMDD-hhmmss-… ────
 
-› Veröffentliche den Stand
+› Publish the state
 
-● shell  git push origin main  läuft …
-
-
+● shell  git push origin main  running …
 
 
 
@@ -75,33 +73,35 @@ Farben (Theme `dark`, auch `light`/`mono`): Akzent KIste-Rot für Marke, Eingabe
 
 
 
-╭─ Freigabe nötig ──────────────────────────────────────────────────╮
-│ $ git push origin main                                            │
-│                                                                   │
-│ git push veröffentlicht Commits                                   │
-│                                                                   │
-│ ❯ 1. Ja, einmal                                                   │
-│   2. Immer (diese Sitzung)                                        │
-│   3. Immer in diesem Projekt (dauerhafte Regel)                   │
-│   4. Nein (Modell arbeitet ohne weiter)                           │
-│                                                                   │
-│ j einmal · a Sitzung · p Projekt · n nein · Esc/Strg-C = nein     │
-╰───────────────────────────────────────────────────────────────────╯
+
+
+╭─ Approval needed ───────────────────────────────────────────╮
+│ $ git push origin main                                      │
+│                                                             │
+│ git push publishes commits                                  │
+│                                                             │
+│ ❯ 1. Yes, once                                              │
+│   2. Always (this session)                                  │
+│   3. Always in this project (permanent rule)                │
+│   4. No (the model goes on without it)                      │
+│                                                             │
+│ y once · a session · p project · n no · Esc/Ctrl-C = no     │
+╰─────────────────────────────────────────────────────────────╯
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 ›
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- ⠿ ● shell läuft … (Strg-C bricht nur diesen Schritt ab) ↑N ↓N  Denken xhigh   ⏵ Auto-Bearbeiten
- /help Befehle · Shift-Tab Modus · Strg-O Denken · Strg-J Zeile · Strg-C Abbruch · Strg-D Ende
+ ⠿ ● shell running … (Ctrl-C aborts only this step) ↑N ↓N  effort xhigh   ⏵ Auto-edit  (Shift-Tab
+ /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit
 ```
 
-## Nach Shift-Tab: Plan-Modus in der Statuszeile
+## After Shift-Tab: Plan mode in the status line
 
 ```text
- kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ ohne Sandbox                   ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
-──── Neue Sitzung · Profil qwen38-uncensored · qwen3.8-27b-uncensored · Lauf JJJJMMTT-hhmmss… ────
+──── new session · profile qwen38-uncensored · qwen3.8-27b-uncensored · run YYYYMMDD-hhmmss-… ────
 
-  · Modus: Plan
+  · mode: Plan
 
 
 
@@ -135,6 +135,6 @@ Farben (Theme `dark`, auch `light`/`mono`): Akzent KIste-Rot für Marke, Eingabe
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 ›
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- bereit                                                   ↑N ↓N  Denken xhigh   ⏸ Plan  (Shift-Tab)
- /help Befehle · Shift-Tab Modus · Strg-O Denken · Strg-J Zeile · Strg-C Abbruch · Strg-D Ende
+ ready                                                    ↑N ↓N  effort xhigh   ⏸ Plan  (Shift-Tab)
+ /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit
 ```

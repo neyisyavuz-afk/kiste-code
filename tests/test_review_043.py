@@ -53,15 +53,15 @@ def test_apply_patch_is_all_or_nothing_also_when_a_write_fails(ctx, repo, monkey
 
 
 def test_each_mutation_is_a_trace_record(repo, cfg):
-    plan = [step(call('write_file', path='neu.py', content='x = 1\n')),
+    plan = [step(call('write_file', path='new.py', content='x = 1\n')),
             step(call('edit_file', path='calc.py', old_string='a - b', new_string='a + b')),
-            step(call('edit_file', path='calc.py', old_string='gibt es nicht', new_string='y')),
-            step(call('finish', summary='x', result='geaendert', changed_files=['neu.py', 'calc.py']))]
+            step(call('edit_file', path='calc.py', old_string='does not exist', new_string='y')),
+            step(call('finish', summary='x', result='geaendert', changed_files=['new.py', 'calc.py']))]
     agent = Agent(cfg, ScriptedModel(plan + [plan[-1]]), repo)
-    agent.run('Ändere')
+    agent.run('Change')
     tools = [e for e in _trace(agent) if e['kind'] == 'tool']
     new, edit, failed = tools[0], tools[1], tools[2]
-    assert new['mutations'] == [{'tool': 'write_file', 'path': 'neu.py', 'kind': 'new', 'sent_chars': 6,
+    assert new['mutations'] == [{'tool': 'write_file', 'path': 'new.py', 'kind': 'new', 'sent_chars': 6,
                                  'added': 1, 'removed': 0}]
     assert edit['mutations'][0]['kind'] == 'existing' and edit['mutations'][0]['sent_chars'] == 10
     assert edit['mutations'][0]['added'] == 1 and edit['mutations'][0]['removed'] == 1
@@ -69,11 +69,11 @@ def test_each_mutation_is_a_trace_record(repo, cfg):
 
 
 def test_edit_advice_comes_before_a_rewrite_at_the_first_long_read(ctx, repo):
-    (repo / 'lang.py').write_text(LONG)
-    (repo / 'lang2.py').write_text(LONG)
+    (repo / 'long.py').write_text(LONG)
+    (repo / 'long2.py').write_text(LONG)
     assert EDIT_HINT not in run(ctx, 'read_file', path='calc.py')  # short file: nothing
-    assert EDIT_HINT in run(ctx, 'read_file', path='lang.py')
-    assert EDIT_HINT not in run(ctx, 'read_file', path='lang2.py')  # once per context segment
+    assert EDIT_HINT in run(ctx, 'read_file', path='long.py')
+    assert EDIT_HINT not in run(ctx, 'read_file', path='long2.py')  # once per context segment
 
 
 def test_repeated_old_string_shows_the_places_with_neighbour_lines(ctx, repo):
@@ -85,9 +85,9 @@ def test_repeated_old_string_shows_the_places_with_neighbour_lines(ctx, repo):
 
 
 def test_rewrite_of_an_existing_file_answers_with_an_overview_not_the_whole_diff(ctx, repo):
-    (repo / 'lang.py').write_text(LONG)
-    run(ctx, 'read_file', path='lang.py')
-    out = run(ctx, 'write_file', path='lang.py', content=LONG.replace('return x +', 'return x -'))
+    (repo / 'long.py').write_text(LONG)
+    run(ctx, 'read_file', path='long.py')
+    out = run(ctx, 'write_file', path='long.py', content=LONG.replace('return x +', 'return x -'))
     assert "read_output(id='T1')" in out and 'return x - 7' not in out and '+20 −20' in out
     assert '-    return x + 7\n+    return x - 7' in ctx.store.get('T1')
 
@@ -113,9 +113,9 @@ def test_k10_is_a_hint_of_the_first_finish_and_never_opens_the_task(repo, cfg):
     plan = [step(call('write_file', path='calc.py', content=(repo / 'calc.py').read_text().replace(
         'def add(a, b):\n    return a - b\n', new))), step(call('run_tests')),
         step(call('finish', summary='x', result='geaendert', changed_files=['calc.py'])),
-        step(call('finish', summary='alte Aufrufform bewusst geändert', result='geaendert', changed_files=['calc.py']))]
+        step(call('finish', summary='old call form deliberately changed', result='geaendert', changed_files=['calc.py']))]
     model = ScriptedModel(plan)
-    result = Agent(cfg, model, repo).run('Signatur ändern')
+    result = Agent(cfg, model, repo).run('Change signature')
     answer = [m['content'] for m in model.requests[3]['messages'] if m['role'] == 'tool'][-1]
     assert '[K10, hint]' in answer and 'add(a, b) → add(a, c=0, b=0)' in answer
     assert result.status != 'abgebrochen' and not any(f.blocking for f in result.findings_after)
@@ -128,18 +128,18 @@ def test_k11_ui_change_needs_a_narrow_browser_check_of_its_current_state(repo, c
     (repo / 'style.css').write_text('.bar { display: flex; }\n')
     ws, facts = agent.ws, agent.facts
     # 0.4.4: K11 only when the task asks for a narrow/mobile view
-    assert not [f for f in run_checks(ws, facts, None, '', agent.baseline, browser=True, task='Farbe ändern')
+    assert not [f for f in run_checks(ws, facts, None, '', agent.baseline, browser=True, task='Change color')
                 if f.code == 'K11']
     from functools import partial
-    checks = partial(run_checks, task='Die Leiste muss mobil (Handy) passen')
+    checks = partial(run_checks, task='The bar must fit on mobile (phone)')
     found = [f for f in checks(ws, facts, None, '', agent.baseline, browser=True) if f.code == 'K11']
     assert found and not found[0].blocking and 'no successful browser check' in found[0].text
     assert not [f for f in checks(ws, facts, None, '', agent.baseline, browser=False) if f.code == 'K11']
     snap = take_snapshot(ws)
-    facts.probes.append(Probe(1, 'browser', 'http://127.0.0.1:8000/', '1280x900', 'kein Überlauf', snap))
+    facts.probes.append(Probe(1, 'browser', 'http://127.0.0.1:8000/', '1280x900', 'no overflow', snap))
     wide = [f for f in checks(ws, facts, None, '', agent.baseline, browser=True) if f.code == 'K11']
     assert wide and 'checked only at 1280x900' in wide[0].text
-    facts.probes.append(Probe(2, 'browser', 'http://127.0.0.1:8000/', '390x844', 'kein Überlauf', snap))
+    facts.probes.append(Probe(2, 'browser', 'http://127.0.0.1:8000/', '390x844', 'no overflow', snap))
     assert not [f for f in checks(ws, facts, None, '', agent.baseline, browser=True) if f.code == 'K11']
     (repo / 'style.css').write_text('.bar { display: flex; flex-wrap: wrap; }\n')  # changed since: stale again
     assert [f for f in checks(ws, facts, None, '', agent.baseline, browser=True) if f.code == 'K11']
@@ -148,9 +148,9 @@ def test_k11_ui_change_needs_a_narrow_browser_check_of_its_current_state(repo, c
 
 def test_probes_are_in_report_facts_and_session(repo, cfg):
     agent = Agent(cfg, ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))]), repo)
-    agent.facts.probes.append(Probe(0, 'browser', 'http://127.0.0.1:8000/', '390x844', 'kein Überlauf', {}))
+    agent.facts.probes.append(Probe(0, 'browser', 'http://127.0.0.1:8000/', '390x844', 'no overflow', {}))
     assert 'Browser 390x844' in agent.facts_text()
-    result = agent.run('Schau')
+    result = agent.run('Look')
     assert '## Further checks' in result.report and 'Browser 390x844: http://127.0.0.1:8000/' in result.report
     stored = json.loads((agent.run_dir / 'session.json').read_text())['facts']['probes']
     assert stored[0]['scope'] == '390x844'
@@ -170,15 +170,15 @@ def _chatty(stop_after=30):
         if i >= stop_after:
             return step(call('finish', summary='ok', result='keine_aenderung_noetig'), prompt_tokens=tokens)
         if i % 3 == 0:
-            return step(call('shell', command='echo kurz'), prompt_tokens=tokens)
-        return step(call('shell', command=f'python3 -c "print(\'zeile{i} \' * 600)"'), reasoning='x ' * 200,
+            return step(call('shell', command='echo short'), prompt_tokens=tokens)
+        return step(call('shell', command=f'python3 -c "print(\'line{i} \' * 600)"'), reasoning='x ' * 200,
                     prompt_tokens=tokens)
     return script
 
 
 def test_notes_turn_segment_and_measured_size_after_the_boundary_are_in_the_trace(repo, tmp_path):
     agent = Agent(_small(tmp_path), ScriptedModel(_chatty()), repo)
-    result = agent.run('Werte aus')
+    result = agent.run('Evaluate')
     assert result.compactions >= 1
     events = _trace(agent)
     done = [e for e in events if e['kind'] == 'notes_turn_done']
@@ -190,11 +190,11 @@ def test_notes_turn_segment_and_measured_size_after_the_boundary_are_in_the_trac
 
 def test_boundary_names_only_what_the_store_holds_short_results_included(repo, tmp_path):
     agent = Agent(_small(tmp_path), ScriptedModel(_chatty()), repo)
-    agent.run('Werte aus')
+    agent.run('Evaluate')
     short = [e for e in _trace(agent) if e['kind'] == 'tool' and e['name'] == 'shell' and e['chars'] < 100]
     assert short
     stored = [agent.store.get(i) for i in agent.store.ids()]
-    assert any(text.startswith('exit 0\nkurz') for text in stored)  # a short result that left the context
+    assert any(text.startswith('exit 0\nshort') for text in stored)  # a short result that left the context
 
 
 def test_meter_calibrates_the_estimate_with_the_last_measurement():
@@ -216,7 +216,7 @@ def test_a_read_that_comes_back_after_leaving_the_context_is_marked(repo, cfg):
         agent.ctx.reads.clear()
         return original(reply, *a, **k)
     agent._run_tools = forget
-    agent.run('Lies')
+    agent.run('Read')
     reads = [e for e in _trace(agent) if e['kind'] == 'tool' and e['name'] == 'read_file']
     assert 'reread' not in reads[0] and reads[1]['reread'] is True
 
@@ -228,7 +228,7 @@ def test_green_test_output_is_its_end_and_a_stored_reference(repo, cfg):
     cfg.test_command = PYTEST + ' -v'
     plan = [step(call('run_tests')), step(call('finish', summary='x', result='keine_aenderung_noetig'))]
     model = ScriptedModel(plan)
-    Agent(cfg, model, repo).run('Teste')
+    Agent(cfg, model, repo).run('Test')
     answer = [m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool'][-1]
     assert 'Tests green' in answer and 'read_output(id=' in answer and 'test_many.py::test_3 PASSED' not in answer
     assert 'passed' in answer.splitlines()[-1]
@@ -366,7 +366,7 @@ def test_bench_counts_only_tests_at_the_shared_recording_point(repo, cfg):
             step(call('shell', command=cfg.test_command)),
             step(call('finish', summary='x', result='keine_aenderung_noetig'))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
-    agent.run('Teste')
+    agent.run('Test')
     session = json.loads((agent.run_dir / 'session.json').read_text())
     assert [t['source'] for t in session['facts']['tests']] == ['run_tests', 'shell']
     assert parse_kch('', agent.run_dir)['recorded_tests'] == 2
@@ -431,7 +431,7 @@ def test_interrupt_preserves_backup_if_rollback_fails(ctx, repo, monkeypatch):
 
 
 def test_shell_trace_contains_command(repo, cfg):
-    plan = [step(call('shell', command='echo hello')), step(call('finish', summary='x', result='fertig'))]
+    plan = [step(call('shell', command='echo hello')), step(call('finish', summary='x', result='done'))]
     agent = Agent(cfg, ScriptedModel(plan + [plan[-1]]), repo)
-    agent.run('Ausgabe')
+    agent.run('Output')
     assert any(e.get('command') == 'echo hello' for e in _trace(agent) if e['kind'] == 'tool')

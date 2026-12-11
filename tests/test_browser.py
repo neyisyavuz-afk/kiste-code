@@ -17,23 +17,23 @@ from kch.tools import RunFacts, ToolContext, ToolError, build_registry
 from conftest import PYTEST
 
 AVAILABLE, WHY = browser_available(Config())
-pytestmark = pytest.mark.skipif(not AVAILABLE, reason=f'Browser nicht verfügbar: {WHY}')
+pytestmark = pytest.mark.skipif(not AVAILABLE, reason=f'Browser not available: {WHY}')
 
-PAGE = '''<!doctype html><html><head><meta charset="utf-8"><title>Testshop</title></head><body>
-<h1>Bestellung</h1>
+PAGE = '''<!doctype html><html><head><meta charset="utf-8"><title>Test shop</title></head><body>
+<h1>Order</h1>
 <label for="name">Name</label><input id="name">
-<label for="size">Größe</label><select id="size"><option value="s">Klein</option><option value="l">Groß</option></select>
-<button id="go" onclick="document.getElementById('out').textContent = 'Danke ' + document.getElementById('name').value + ' (' + document.getElementById('size').value + ')'">Absenden</button>
+<label for="size">Size</label><select id="size"><option value="s">Small</option><option value="l">Large</option></select>
+<button id="go" onclick="document.getElementById('out').textContent = 'Thanks ' + document.getElementById('name').value + ' (' + document.getElementById('size').value + ')'">Submit</button>
 <p id="out"></p>
-<button onclick="console.error('kaputt: Warenkorb leer')">Fehler</button>
-<button onclick="setTimeout(() => {const p = document.createElement('p'); p.textContent = 'spät da'; document.body.append(p)}, 300)">Später</button>
-<script>fetch('/fehlt.json').catch(() => {});</script>
+<button onclick="console.error('broken: cart empty')">Error</button>
+<button onclick="setTimeout(() => {const p = document.createElement('p'); p.textContent = 'late there'; document.body.append(p)}, 300)">Later</button>
+<script>fetch('/missing.json').catch(() => {});</script>
 </body></html>'''
 
 
 def _ref(snapshot: str, role: str, name: str) -> str:
     m = re.search(rf'{role} "{re.escape(name)}"[^\n]*\[ref=(\w+)\]', snapshot)
-    assert m, f'{role} {name!r} nicht im Snapshot:\n{snapshot}'
+    assert m, f'{role} {name!r} not in the snapshot:\n{snapshot}'
     return m.group(1)
 
 
@@ -70,36 +70,36 @@ def run(ctx, name, **args):
 def test_find_browser_never_downloads():
     path, how = find_browser(Config())
     assert path and how
-    assert find_browser(Config(browser_executable='/nicht/da'))[0] is None
+    assert find_browser(Config(browser_executable='/not/here'))[0] is None
     assert browser_available(Config(browser='off')) == (False, 'browser = off')
 
 
 def test_open_snapshot_type_select_click(ctx, site):
     out = run(ctx, 'browser_open', url=site + '/index.html')
-    assert 'HTTP 200' in out and 'Testshop' in out and 'heading "Bestellung"' in out
-    assert '404' in out and 'fehlt.json' in out  # failed request reported right away
+    assert 'HTTP 200' in out and 'Test shop' in out and 'heading "Order"' in out
+    assert '404' in out and 'missing.json' in out  # failed request reported right away
     name = _ref(out, 'textbox', 'Name')
     out = run(ctx, 'browser_type', ref=name, text='Ada')
-    size = _ref(out, 'combobox', 'Größe')
-    out = run(ctx, 'browser_select', ref=size, values=['Groß'])
+    size = _ref(out, 'combobox', 'Size')
+    out = run(ctx, 'browser_select', ref=size, values=['Large'])
     assert 'Selected' in out and ': l.' in out
-    out = run(ctx, 'browser_click', ref=_ref(out, 'button', 'Absenden'))
-    assert 'Danke Ada (l)' in out
-    assert '"Danke Ada (l)"' in run(ctx, 'browser_eval', expression="document.getElementById('out').textContent")
+    out = run(ctx, 'browser_click', ref=_ref(out, 'button', 'Submit'))
+    assert 'Thanks Ada (l)' in out
+    assert '"Thanks Ada (l)"' in run(ctx, 'browser_eval', expression="document.getElementById('out').textContent")
     value = run(ctx, 'browser_eval', expression='el => el.value', ref=name)
     assert '"Ada"' in value
 
 
 def test_console_errors_wait_and_stale_ref(ctx, site):
     out = run(ctx, 'browser_open', url=site + '/index.html')
-    out = run(ctx, 'browser_click', ref=_ref(out, 'button', 'Fehler'))
-    assert 'kaputt: Warenkorb leer' in out
+    out = run(ctx, 'browser_click', ref=_ref(out, 'button', 'Error'))
+    assert 'broken: cart empty' in out
     console = run(ctx, 'browser_console', kinds=['error'])
-    assert 'kaputt' in console
-    out = run(ctx, 'browser_click', ref=_ref(out, 'button', 'Später'), snapshot=False)
+    assert 'broken' in console
+    out = run(ctx, 'browser_click', ref=_ref(out, 'button', 'Later'), snapshot=False)
     assert 'Snapshot' not in out
-    out = run(ctx, 'browser_wait', text='spät da')
-    assert 'text \'spät da\' visible' in out
+    out = run(ctx, 'browser_wait', text='late there')
+    assert "text 'late there' visible" in out
     with pytest.raises(ToolError) as err:
         run(ctx, 'browser_click', ref='e999')
     assert 'read browser_snapshot again' in str(err.value)
@@ -122,23 +122,23 @@ def test_url_policy(ctx, site, repo):
     with pytest.raises(ToolError) as err:
         run(ctx, 'browser_open', url='file:///etc/passwd')
     assert 'only below' in str(err.value)
-    (repo / 'page.html').write_text('<h1>Lokal</h1>')
-    assert 'heading "Lokal"' in run(ctx, 'browser_open', url=f'file://{repo}/page.html')
+    (repo / 'page.html').write_text('<h1>Local</h1>')
+    assert 'heading "Local"' in run(ctx, 'browser_open', url=f'file://{repo}/page.html')
     ctx.cfg.sandbox_network = False
     with pytest.raises(ToolError) as err:
         run(ctx, 'browser_open', url='https://example.com/')
     assert 'network is off' in str(err.value)
-    assert 'Bestellung' in run(ctx, 'browser_open', url=site + '/index.html')
-    assert 'Bestellung' in run(ctx, 'browser_open', url='reload')
-    assert 'Bestellung' in run(ctx, 'browser_open', url=site.removeprefix('http://') + '/index.html')  # as typed
+    assert 'Order' in run(ctx, 'browser_open', url=site + '/index.html')
+    assert 'Order' in run(ctx, 'browser_open', url='reload')
+    assert 'Order' in run(ctx, 'browser_open', url=site.removeprefix('http://') + '/index.html')  # as typed
 
 
 def test_large_snapshot_is_stored_with_pointer(ctx, site, tmp_path):
     big = tmp_path / 'www' / 'big.html'
-    big.write_text('<ul>' + ''.join(f'<li><a href="/p{i}">Eintrag Nummer {i}</a></li>' for i in range(600)) + '</ul>')
+    big.write_text('<ul>' + ''.join(f'<li><a href="/p{i}">Entry number {i}</a></li>' for i in range(600)) + '</ul>')
     out = run(ctx, 'browser_open', url=site + '/big.html')
     assert "read_output(id='T1'" in out and len(out) <= ctx.inline_chars
-    assert 'Eintrag Nummer 599' in ctx.store.get('T1')
+    assert 'Entry number 599' in ctx.store.get('T1')
 
 
 def test_session_closes(ctx, site):
@@ -146,7 +146,7 @@ def test_session_closes(ctx, site):
     assert ctx.browser.running
     ctx.browser.close()
     assert not ctx.browser.running
-    assert 'Bestellung' in run(ctx, 'browser_open', url=site + '/index.html')  # restarts lazily
+    assert 'Order' in run(ctx, 'browser_open', url=site + '/index.html')  # restarts lazily
 
 
 def test_agent_run_uses_and_closes_browser(repo, tmp_path, site):
@@ -159,11 +159,11 @@ def test_agent_run_uses_and_closes_browser(repo, tmp_path, site):
         if i == 0:
             assert 'browser_open' in [t['function']['name'] for t in tools]
             return step(call('browser_open', url=site + '/index.html'))
-        return step(call('finish', summary='UI geprüft', result='keine_aenderung_noetig'))
+        return step(call('finish', summary='UI checked', result='keine_aenderung_noetig'))
     model = ScriptedModel(script)
     agent = Agent(cfg, model, repo)
-    result = agent.run('Prüfe die Seite')
+    result = agent.run('Check the page')
     assert result.status == 'abgeschlossen'
     tool_msgs = [m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool']
-    assert 'heading "Bestellung"' in tool_msgs[0]
+    assert 'heading "Order"' in tool_msgs[0]
     assert not agent.ctx.browser.running

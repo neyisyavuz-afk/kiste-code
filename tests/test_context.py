@@ -18,20 +18,20 @@ def chatty_script(stop_after=30, think=1):
     def script(messages, tools, i):
         tokens = estimate(messages)
         if last_user(messages).startswith('[Context boundary]'):
-            return step(call('notes_write', text=f'## Ziel\nLogausgabe auswerten\n## Plan\nSchritt {i}\n'
-                                                 f'- gelesen bis Schritt {i} [big.log:1]'),
-                        reasoning='Notizen sichern', prompt_tokens=tokens)
+            return step(call('notes_write', text=f'## Goal\nAnalyze log output\n## Plan\nStep {i}\n'
+                                                 f'- read up to step {i} [big.log:1]'),
+                        reasoning='save notes', prompt_tokens=tokens)
         if i >= stop_after:
-            return step(call('finish', summary='ausgewertet', result='keine_aenderung_noetig'), prompt_tokens=tokens)
-        return step(call('shell', command=f'python3 -c "print(\'zeile{i} \' * 600)"'),
-                    reasoning=f'Gedanke {i} ' * think, prompt_tokens=tokens)
+            return step(call('finish', summary='analyzed', result='keine_aenderung_noetig'), prompt_tokens=tokens)
+        return step(call('shell', command=f'python3 -c "print(\'line{i} \' * 600)"'),
+                    reasoning=f'thought {i} ' * think, prompt_tokens=tokens)
     return script
 
 
 def test_compaction_keeps_notepad_recent_tail_and_reasoning(repo, tmp_path):
     model = ScriptedModel(chatty_script(think=250))
     agent = Agent(small_cfg(tmp_path), model, repo)
-    result = agent.run('Werte Logs aus')
+    result = agent.run('Analyze logs')
     assert result.compactions >= 1
     notes_requests = [r for r in model.requests if last_user(r['messages']).startswith(NOTES_TURN)]
     assert notes_requests and not notes_requests[0]['strip_reasoning']
@@ -40,7 +40,7 @@ def test_compaction_keeps_notepad_recent_tail_and_reasoning(repo, tmp_path):
     after = next(r['messages'] for r in model.requests
                  if any(m['role'] == 'user' and m['content'].startswith('[Context compacted') for m in r['messages']))
     boundary = next(m['content'] for m in after if m['content'].startswith('[Context compacted'))
-    assert 'Logausgabe auswerten' in boundary and 'gelesen bis Schritt' in boundary  # notepad survives verbatim
+    assert 'Analyze log output' in boundary and 'read up to step' in boundary  # notepad survives verbatim
     assert after[0]['role'] == 'system' and after[1]['content'].startswith('Task')
     # The notes turn itself is not replayed; the recent tail is whole groups with reasoning.
     assert not any(m['role'] == 'user' and m['content'].startswith(NOTES_TURN) for m in after)
@@ -50,20 +50,20 @@ def test_compaction_keeps_notepad_recent_tail_and_reasoning(repo, tmp_path):
     ids = {c['id'] for m in tail for c in m.get('tool_calls') or []}
     assert all(m['tool_call_id'] in ids for m in tail if m['role'] == 'tool')  # no orphan results
     # The newest tool result before the boundary is still there in full.
-    assert any('zeile' in m['content'] and not m['content'].startswith('[offloaded') for m in tail if m['role'] == 'tool')
-    assert 'Logausgabe auswerten' in result.report
+    assert any('line' in m['content'] and not m['content'].startswith('[offloaded') for m in tail if m['role'] == 'tool')
+    assert 'Analyze log output' in result.report
 
 
 def test_old_results_offloaded_and_readable(repo, tmp_path):
     model = ScriptedModel(chatty_script(stop_after=20))
     agent = Agent(small_cfg(tmp_path), model, repo)
-    agent.run('Werte Logs aus')
+    agent.run('Analyze logs')
     assert agent.facts.offloaded >= 1
     stubs = [m['content'] for r in model.requests for m in r['messages']
              if m['role'] == 'tool' and m['content'].startswith('[offloaded')]
     assert stubs and "read_output(id='T" in stubs[0]
     ident = stubs[0].split(': ')[1].split(' ')[0]
-    assert 'zeile' in agent.store.get(ident)
+    assert 'line' in agent.store.get(ident)
 
 
 def test_notes_turn_retries_once_without_reasoning_on_length_error(repo, tmp_path):
@@ -72,7 +72,7 @@ def test_notes_turn_retries_once_without_reasoning_on_length_error(repo, tmp_pat
             return ContextLengthError('maximum context length exceeded')
         return None
     model = ScriptedModel(chatty_script(think=250), fail_with=fail)
-    result = Agent(small_cfg(tmp_path), model, repo).run('Werte Logs aus')
+    result = Agent(small_cfg(tmp_path), model, repo).run('Analyze logs')
     retry = [r for r in model.requests if r['strip_reasoning']]
     assert retry and all(last_user(r['messages']).startswith(NOTES_TURN) for r in retry)
     assert not any(m.get('reasoning_content') for m in retry[0]['messages'])
@@ -86,7 +86,7 @@ def test_only_notes_write_runs_in_notes_turn(repo, tmp_path):
     def script(messages, tools, i):
         tokens = estimate(messages)
         if last_user(messages).startswith(NOTES_TURN):
-            return step(call('write_file', path='x.txt', content='nein'),
+            return step(call('write_file', path='x.txt', content='no'),
                         call('notes_write', text='z'), prompt_tokens=tokens)
         if i >= 30:
             return step(call('finish', summary='s', result='keine_aenderung_noetig'), prompt_tokens=tokens)
@@ -108,7 +108,7 @@ def test_turn_budget_stores_results_beyond_budget(repo, cfg):
     agent.run('t')
     results = [m for m in model.requests[1]['messages'] if m['role'] == 'tool']
     assert sum(len(m['content']) for m in results) <= cfg.turn_budget_chars
-    assert 'gespeichert' in results[-1]['content'] or 'read_output' in results[-1]['content']
+    assert 'stored' in results[-1]['content'] or 'read_output' in results[-1]['content']
 
 
 def test_derived_budget_for_150k():

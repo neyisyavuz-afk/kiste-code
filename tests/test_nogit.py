@@ -1,4 +1,4 @@
-"""Paket 1: any folder works – without its own Git, diff, final check, report and undo run over kch's
+"""Package 1: any folder works – without its own Git, diff, final check, report and undo run over kch's
 shadow copy (the same shadow Git as the checkpoints); a folder with Git works exactly as before."""
 import subprocess
 
@@ -15,7 +15,7 @@ FIX = dict(path='calc.py', old_string='    return a - b', new_string='    return
 
 @pytest.fixture
 def folder(tmp_path):
-    root = tmp_path / 'ordner'
+    root = tmp_path / 'folder'
     (root / 'tests').mkdir(parents=True)
     (root / 'calc.py').write_text(CALC)
     (root / 'tests' / 'test_calc.py').write_text(TEST_CALC)
@@ -29,13 +29,13 @@ def fixing_script(messages, tools, i):
         return step(call('edit_file', **FIX))
     if not any('exit 0' in t for t in texts[-3:]):
         return step(call('run_tests'), call('git_diff'))
-    return step(call('finish', summary='add repariert', result='geaendert', changed_files=['calc.py']))
+    return step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))
 
 
 def test_folder_without_git_runs_checks_reports_and_undoes(folder, cfg):
     model = ScriptedModel(fixing_script)
     agent = Agent(cfg, model, folder)
-    result = agent.ask('Repariere add')
+    result = agent.ask('Fix add')
     assert result.status == 'abgeschlossen', result.report
     assert 'calc.py' in result.report and 'shadow copy' in result.report
     # the model saw its diff through git_diff although the folder has no Git
@@ -54,11 +54,11 @@ def test_second_task_counts_only_its_own_changes(folder, cfg):
     script = iter([step(call('edit_file', **FIX)), step(call('run_tests'), call('git_diff')),
                    step(call('finish', summary='ok', result='geaendert', changed_files=['calc.py'])),
                    step(call('git_status')),
-                   step(call('finish', summary='nichts zu tun', result='keine_aenderung_noetig'))])
+                   step(call('finish', summary='nothing to do', result='keine_aenderung_noetig'))])
     model = ScriptedModel(lambda m, t, i: next(script))
     agent = Agent(cfg, model, folder)
-    assert agent.ask('Repariere add').status == 'abgeschlossen'
-    second = agent.ask('Prüfe nur')
+    assert agent.ask('Fix add').status == 'abgeschlossen'
+    second = agent.ask('Just check')
     assert second.status == 'abgeschlossen', second.report  # calc.py of task 1 is no change of task 2
     agent.close()
 
@@ -67,7 +67,7 @@ def test_cli_run_in_folder_without_git(folder, cfg, monkeypatch, capsys):
     calls = iter([step(call('edit_file', **FIX)), step(call('run_tests'), call('git_diff')),
                   step(call('finish', summary='ok', result='geaendert', changed_files=['calc.py']))])
     monkeypatch.setattr('kch.cli.OpenAIChatModel', lambda cfg, **kw: ScriptedModel(lambda m, t, i: next(calls)))
-    code = main(['run', 'Repariere add', '--repo', str(folder), '--sandbox', 'none',
+    code = main(['run', 'Fix add', '--repo', str(folder), '--sandbox', 'none',
                  '--state-dir', cfg.state_dir, '--test-command', PYTEST + ' -q'])
     out = capsys.readouterr()
     assert code == 0, out.err
@@ -92,7 +92,7 @@ def test_home_and_root_are_refused(cfg, tmp_path, monkeypatch):
 def test_git_repo_unchanged(repo, cfg):
     model = ScriptedModel(fixing_script)
     agent = Agent(cfg, model, repo)
-    result = agent.ask('Repariere add')
+    result = agent.ask('Fix add')
     assert result.status == 'abgeschlossen'
     assert 'Schattenkopie' not in model.requests[0]['messages'][0]['content']
     assert 'Git repository' in model.requests[0]['messages'][0]['content']
@@ -104,7 +104,7 @@ def test_git_repo_unchanged(repo, cfg):
 def test_git_status_names_the_shadow_copy(folder, cfg):
     from kch.tools import t_git_status
     agent = Agent(cfg, ScriptedModel([]), folder)
-    (folder / 'neu.txt').write_text('x\n')
+    (folder / 'new.txt').write_text('x\n')
     text = t_git_status(agent.ctx, {})
-    assert 'Folder without Git' in text and '?? neu.txt' in text and 'master' not in text
+    assert 'Folder without Git' in text and '?? new.txt' in text and 'master' not in text
     agent.close()

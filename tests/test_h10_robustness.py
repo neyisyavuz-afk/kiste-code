@@ -72,13 +72,13 @@ def test_a_session_survives_a_null_name_from_a_real_endpoint(repo, tmp_path):
                 assert isinstance(wire['function']['name'], str)
         calls = [[{'id': 'x1', 'type': 'function', 'function': {'name': None, 'arguments': '{}'}}],
                  [{'id': 'x2', 'type': 'function', 'function': {
-                     'name': 'finish', 'arguments': json.dumps({'summary': 'nichts zu tun', 'result': 'keine_aenderung_noetig'})}}]]
+                     'name': 'finish', 'arguments': json.dumps({'summary': 'nothing to do', 'result': 'keine_aenderung_noetig'})}}]]
         return 200, {'choices': [{'message': {'content': '', 'tool_calls': calls[min(i, 1)]}, 'finish_reason': 'tool_calls'}]}
 
     server = FakeServer(script)
     try:
         cfg = Config(model=TEST_MODEL, base_url=server.url, sandbox='none', state_dir=str(tmp_path / 'state'))
-        result = Agent(cfg, OpenAIChatModel(cfg, retries=0), repo).run('Nur prüfen')
+        result = Agent(cfg, OpenAIChatModel(cfg, retries=0), repo).run('Just check')
     finally:
         server.close()
     assert result.status == 'abgeschlossen', result.report

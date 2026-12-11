@@ -48,7 +48,7 @@ class Terminal:
 
 
 def normalize(text: str, repo: Path) -> str:
-    text = re.sub(r'\d{8}-\d{6}(-\d+)?', 'JJJJMMTT-hhmmss', text)
+    text = re.sub(r'\d{8}-\d{6}(-\d+)?', 'YYYYMMDD-hhmmss', text)
     text = re.sub(r'~?\d+(\.\d+)?k/150k', '~N/150k', text)
     text = re.sub(r'ctx [▰▱]{10}', 'ctx ▱▱▱▱▱▱▱▱▱▱', text)  # the bar follows the token count (tool list per machine)
     text = re.sub(r'↑\S+ ↓\S+', '↑N ↓N', text)
@@ -106,35 +106,35 @@ async def _until(cond, timeout=20):
         if cond():
             return
         await asyncio.sleep(0.05)
-    raise AssertionError('Zeitüberschreitung')
+    raise AssertionError('Timeout')
 
 
 def test_snapshot_task_with_tools_markdown_and_report(args, repo):
-    script = [step(call('read_file', path='calc.py'), reasoning='erst lesen'), step(call('edit_file', **FIX)),
+    script = [step(call('read_file', path='calc.py'), reasoning='read first'), step(call('edit_file', **FIX)),
               step(call('run_tests')),
-              step(call('finish', summary='add repariert', result='geaendert', changed_files=['calc.py']),
-                   content='## Ergebnis\n- `calc.add` addiert jetzt\n- **Tests** grün')]
+              step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']),
+                   content='## Result\n- `calc.add` now adds\n- **Tests** green')]
 
     async def scenario(tui, inp):
         await _until(lambda: tui.agent is not None and not tui.busy)
-        inp.send_text('Behebe den Fehler in calc.add\r')
+        inp.send_text('Fix the bug in calc.add\r')
         await _until(lambda: tui.last_result is not None)
         await _until(lambda: not tui.busy)
         tui.scroll_back = 0
     tui, text = run(args, script, scenario)
     text = normalize(text, repo)
     assert '● edit_file  calc.py  +1 −1' in text and 'Auto-edit' in text
-    assert 'Ergebnis' in text and '• calc.add addiert jetzt' in text and '##' not in text
+    assert 'Result' in text and '• calc.add now adds' in text and '##' not in text
     snapshot('task', text)
 
 
 def test_snapshot_plan_mode_and_approval_dialog(args, repo):
     script = [step(call('shell', command='git push origin main')),
-              step(call('finish', summary='nicht gepusht', result='keine_aenderung_noetig'))]
+              step(call('finish', summary='not pushed', result='keine_aenderung_noetig'))]
 
     async def scenario(tui, inp):
         await _until(lambda: tui.agent is not None and not tui.busy)
-        inp.send_text('Veröffentliche den Stand\r')  # no "pushe": that asks for a grant first (M4)
+        inp.send_text('Publish the state\r')  # no "push": that asks for a grant first (M4)
         await _until(lambda: tui.modal is not None and tui.modal.kind == 'approval')
         await asyncio.sleep(0.5)
     tui, text = run(args, script, scenario)
@@ -146,7 +146,7 @@ def test_snapshot_plan_mode_and_approval_dialog(args, repo):
 def test_snapshot_mode_badges(args, repo):
     async def scenario(tui, inp):
         await _until(lambda: tui.agent is not None and not tui.busy)
-        inp.send_text('\x1b[Z')  # Shift-Tab: Auto-Bearbeiten -> Plan
+        inp.send_text('\x1b[Z')  # Shift-Tab: Auto-edit -> Plan
         await asyncio.sleep(0.3)
     tui, text = run(args, [], scenario)
     assert tui.agent.permissions.mode == 'plan'

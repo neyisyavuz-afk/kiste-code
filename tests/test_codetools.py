@@ -45,7 +45,7 @@ def test_multi_edit_is_all_or_nothing(ctx, repo):
     run(ctx, 'read_file', path='calc.py')
     with pytest.raises(ToolError) as err:
         run(ctx, 'multi_edit', path='calc.py', edits=[{'old_string': 'a - b', 'new_string': 'a + b'},
-                                                      {'old_string': 'gibt es nicht', 'new_string': 'x'}])
+                                                      {'old_string': 'does not exist', 'new_string': 'x'}])
     assert 'entry 2' in str(err.value) and 'none of the 2 edits' in str(err.value)
     assert 'a - b' in (repo / 'calc.py').read_text()
     out = run(ctx, 'multi_edit', path='calc.py', edits=[{'old_string': 'a - b', 'new_string': 'a + b'},
@@ -62,15 +62,15 @@ def test_apply_patch_multi_file_with_wrong_line_numbers(ctx, repo):
 -    return a - b
 +    return a + b
 --- /dev/null
-+++ b/notes/neu.md
++++ b/notes/new.md
 @@ -0,0 +1,2 @@
-+# Neu
-+Zeile
++# New
++Line
 '''
     out = run(ctx, 'apply_patch', patch=patch)
     assert 'Patch applied to 2 file(s)' in out
     assert 'return a + b' in (repo / 'calc.py').read_text()
-    assert (repo / 'notes' / 'neu.md').read_text() == '# Neu\nZeile\n'
+    assert (repo / 'notes' / 'new.md').read_text() == '# New\nLine\n'
 
 
 def test_apply_patch_failure_writes_nothing(ctx, repo):
@@ -83,7 +83,7 @@ def test_apply_patch_failure_writes_nothing(ctx, repo):
 --- a/tests/test_calc.py
 +++ b/tests/test_calc.py
 @@ -1,1 +1,1 @@
--from calc import nichts
+-from calc import missing
 +from calc import add
 '''
     with pytest.raises(ToolError) as err:
@@ -91,7 +91,7 @@ def test_apply_patch_failure_writes_nothing(ctx, repo):
     assert 'hunk 1 in tests/test_calc.py does not match' in str(err.value)
     assert 'a - b' in (repo / 'calc.py').read_text()
     with pytest.raises(ToolError) as err:
-        run(ctx, 'apply_patch', patch='nur Text')
+        run(ctx, 'apply_patch', patch='just text')
     assert 'unified diff' in str(err.value)
 
 
@@ -146,18 +146,18 @@ def test_diagnostics_uses_repo_local_checker(ctx, repo):
     bin_dir = repo / '.venv' / 'bin'
     bin_dir.mkdir(parents=True)
     fake = bin_dir / 'ruff'
-    fake.write_text('#!/bin/sh\necho "calc.py:2:5: F999 fake befund"\nexit 1\n')
+    fake.write_text('#!/bin/sh\necho "calc.py:2:5: F999 fake finding"\nexit 1\n')
     fake.chmod(0o755)
     out = run(ctx, 'diagnostics', paths=['calc.py'], checkers=['ruff'])
-    assert '## ruff: findings (exit 1)' in out and 'F999 fake befund' in out
+    assert '## ruff: findings (exit 1)' in out and 'F999 fake finding' in out
 
 
 def test_git_history_tools(ctx, repo):
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('a - b', 'a + b'))
-    git(repo, '-c', 'user.name=Erika', '-c', 'user.email=e@example.invalid', 'commit', '-qam', 'add repariert')
+    git(repo, '-c', 'user.name=Erika', '-c', 'user.email=e@example.invalid', 'commit', '-qam', 'add fixed')
     log = run(ctx, 'git_log', path='calc.py')
-    assert 'add repariert' in log and 'Erika' in log and 'start' in log
-    assert 'add repariert' in run(ctx, 'git_log', grep='repariert') and 'start' not in run(ctx, 'git_log', grep='repariert')
+    assert 'add fixed' in log and 'Erika' in log and 'start' in log
+    assert 'add fixed' in run(ctx, 'git_log', grep='fixed') and 'start' not in run(ctx, 'git_log', grep='fixed')
     show = run(ctx, 'git_show')
     assert 'Author: Erika' in show and '+    return a + b' in show
     old = run(ctx, 'git_show', rev='HEAD~1', path='calc.py', file_content=True)
@@ -196,21 +196,21 @@ def test_write_guard_warns_and_keeps_previous_content(ctx, repo):
     ident = out.split('stored as ')[1].split()[0]
     assert 'def add' in ctx.store.get(ident)
     run(ctx, 'read_file', path='calc.py')
-    (repo / 'calc.py').write_text('# extern geändert\n')
+    (repo / 'calc.py').write_text('# changed externally\n')
     out = run(ctx, 'write_file', path='calc.py', content='x = 2\n')
     assert 'changed since you read it' in out
     run(ctx, 'read_file', path='calc.py')
     assert 'Note:' not in run(ctx, 'write_file', path='calc.py', content='x = 3\n')
-    assert 'created' in run(ctx, 'write_file', path='frisch.py', content='y = 2\n')
+    assert 'created' in run(ctx, 'write_file', path='fresh.py', content='y = 2\n')
     ctx.cfg.write_guard = False
     (repo / 'calc.py').write_text('z = 3\n')
     assert 'Note:' not in run(ctx, 'write_file', path='calc.py', content='x = 1\n')
 
 
 def test_edit_unicode_drift_and_preexisting_syntax_error(ctx, repo):
-    (repo / 'q.py').write_text('msg = "Grüße – alle"\n')
-    out = run(ctx, 'edit_file', path='q.py', old_string='msg = “Grüße - alle”', new_string='msg = "Hallo"')
-    assert 'typographic' in out and (repo / 'q.py').read_text() == 'msg = "Hallo"\n'
+    (repo / 'q.py').write_text('msg = "Hello – all"\n')
+    out = run(ctx, 'edit_file', path='q.py', old_string='msg = “Hello - all”', new_string='msg = "Hi"')
+    assert 'typographic' in out and (repo / 'q.py').read_text() == 'msg = "Hi"\n'
     (repo / 'broken.py').write_text('def f(:\n    pass\nx = 1\n')
     out = run(ctx, 'edit_file', path='broken.py', old_string='x = 1', new_string='x = 2')
     assert 'existed before this change' in out and 'WARNING' not in out

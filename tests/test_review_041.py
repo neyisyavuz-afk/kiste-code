@@ -26,10 +26,10 @@ def _finish(**extra):
 @pytest.mark.parametrize('suffix', [' | tail -5', '; echo $?', ' || true'])
 def test_shell_test_run_through_a_pipe_with_red_summary_is_red(repo, cfg, suffix):
     plan = [step(call('edit_file', **NOOP)), step(call('shell', command=cfg.test_command + suffix)),
-            step(call('finish', summary='fertig', result='geaendert', changed_files=['calc.py']))]
+            step(call('finish', summary='done', result='geaendert', changed_files=['calc.py']))]
     model = ScriptedModel(plan)
     agent = Agent(cfg, model, repo)
-    result = agent.run('Schau')
+    result = agent.run('Look')
     run = agent.facts.tests[-1]
     assert run.counts.get('failed') == 1 and run.exit_code != 0, (run.exit_code, run.counts)
     answer = next(m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool'
@@ -45,7 +45,7 @@ def test_start_count_not_run_in_ask_mode_or_plan_mode_without_sandbox(repo, cfg,
     asked = []
     model = ScriptedModel([_finish()])
     agent = Agent(cfg, model, repo, approver=lambda *a, **k: asked.append(a) or True)
-    agent.run('Schau')
+    agent.run('Look')
     task = model.requests[0]['messages'][1]['content']
     assert 'test inventory not counted (mode' in task and agent.facts.tests_at_start is None
     assert asked == []  # the human was not asked for kch's own count
@@ -54,7 +54,7 @@ def test_start_count_not_run_in_ask_mode_or_plan_mode_without_sandbox(repo, cfg,
 def test_start_count_runs_in_auto_mode(repo, cfg):
     model = ScriptedModel([_finish()])
     agent = Agent(cfg, model, repo)
-    agent.run('Schau')
+    agent.run('Look')
     assert agent.facts.tests_at_start == 2
 
 
@@ -62,7 +62,7 @@ def test_start_count_runs_in_auto_mode(repo, cfg):
 def _stored_session(repo, cfg, level):
     agent = Agent(cfg, ScriptedModel([_finish()]), repo)
     agent.set_effort(level)
-    agent.ask('Erster')
+    agent.ask('First')
     agent.close()
     return agent.run_dir
 
@@ -123,7 +123,7 @@ def test_status_line_and_report_say_when_the_level_is_not_sent(repo, tmp_path):
     cfg = Config(sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q',
                  model='gpt-x', provider='openai')
     agent = Agent(cfg, ScriptedModel([_finish()]), repo)
-    result = agent.run('Schau')
+    result = agent.run('Look')
     assert 'effort xhigh (not sent)' in result.report
     pytest.importorskip('prompt_toolkit')
     from kch.tui.app import KchTUI
@@ -137,9 +137,9 @@ def test_status_line_and_report_say_when_the_level_is_not_sent(repo, tmp_path):
 # ---- L1: notes_write of 0.3 ----------------------------------------------------------------------------------
 def test_old_notes_write_with_add_and_retire_works():
     registry = build_registry(Config(model=TEST_MODEL))
-    _tool, args = registry.parse('notes_write', json.dumps({'state': '## Ziel\nadd fixen', 'add': ['- [ ] Tests'],
-                                                             'retire': ['alt']}))
-    assert args == {'text': '## Ziel\nadd fixen\n- [ ] Tests'}
+    _tool, args = registry.parse('notes_write', json.dumps({'state': '## Ziel\nfix add', 'add': ['- [ ] Tests'],
+                                                             'retire': ['old']}))
+    assert args == {'text': '## Ziel\nfix add\n- [ ] Tests'}
     _tool, args = registry.parse('notes_write', json.dumps({'add': ['a', 'b']}))
     assert args == {'text': 'a\nb'}
 
@@ -149,11 +149,11 @@ def test_correction_gets_its_own_steps_on_top_of_the_budget(repo, tmp_path):
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q',
                  max_steps=3, correction_steps=3)
     plan = [step(call('git_status')), step(call('edit_file', **FIX)),
-            step(call('finish', summary='fertig', result='geaendert', changed_files=['calc.py'])),  # step 3: findings
+            step(call('finish', summary='done', result='geaendert', changed_files=['calc.py'])),  # step 3: findings
             step(call('run_tests')),
-            step(call('finish', summary='fertig', result='geaendert', changed_files=['calc.py']))]
+            step(call('finish', summary='done', result='geaendert', changed_files=['calc.py']))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
-    result = agent.run('Repariere add')
+    result = agent.run('Fix add')
     assert result.status == 'abgeschlossen' and result.correction_turns == 1, result.report
 
 
@@ -162,22 +162,22 @@ def test_cd_before_the_runner_is_a_selection_unless_configured(repo, tmp_path):
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q')
     plan = [step(call('shell', command=f'cd tests && {PYTEST} -q')), _finish()]
     agent = Agent(cfg, ScriptedModel(plan), repo)
-    agent.run('Schau')
+    agent.run('Look')
     assert [t.partial for t in agent.facts.tests] == [True]
     own = f'cd tests && {PYTEST} -q'
     cfg2 = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state2'), test_command=own)
     agent = Agent(cfg2, ScriptedModel([step(call('shell', command=own)), _finish()]), repo)
-    agent.run('Schau')
+    agent.run('Look')
     assert [t.partial for t in agent.facts.tests] == [False]
 
 
 # ---- L4: an unreadable start count is tried once ------------------------------------------------------------
 def test_unreadable_start_count_is_not_repeated_on_resume(repo, tmp_path):
-    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command='pytest-gibt-es-nicht -q')
+    cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command='pytest-does-not-exist -q')
     agent = Agent(cfg, ScriptedModel([_finish()]), repo)
     first = agent.count_tests_at_start()
     assert 'not readable' in first and agent.facts.tests_count_tried
-    agent.ask('Schau')
+    agent.ask('Look')
     agent.close()
     resumed = Agent.resume(cfg, ScriptedModel([]), agent.run_dir)
     calls = []
@@ -206,11 +206,11 @@ def test_bench_reps_hold_in_counterbalance_and_levers_are_gone(tmp_path):
 
 # ---- answer without finish: the final check's facts once ----------------------------------------------------
 def test_plain_answer_with_findings_gets_one_factual_answer(repo, cfg):
-    plan = [step(call('edit_file', **FIX)), step(content='Fertig, add ist repariert.'),
-            step(content='Immer noch fertig.')]
+    plan = [step(call('edit_file', **FIX)), step(content='Done, add is fixed.'),
+            step(content='Still done.')]
     model = ScriptedModel(plan)
     agent = Agent(cfg, model, repo)
-    agent.run('Repariere add')
+    agent.run('Fix add')
     told = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'user'
             and m['content'].startswith('[Answer without finish]')]
     assert len(told) == 1 and '[K5]' in told[0] and '[K0, hint]' in told[0]
@@ -218,23 +218,23 @@ def test_plain_answer_with_findings_gets_one_factual_answer(repo, cfg):
 
 
 def test_plain_answer_with_findings_may_still_finish(repo, cfg):
-    plan = [step(call('edit_file', **FIX)), step(content='Fertig.'), step(call('run_tests')),
-            step(call('finish', summary='add repariert', result='geaendert', changed_files=['calc.py']))]
+    plan = [step(call('edit_file', **FIX)), step(content='Done.'), step(call('run_tests')),
+            step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
-    result = agent.run('Repariere add')
+    result = agent.run('Fix add')
     assert result.status == 'abgeschlossen', result.report
 
 
 def test_plain_answer_without_changes_is_asked_once_for_finish(repo, cfg):
     """0.4.4 (Blocker 5): kch run never takes a plain answer without any change as success unasked; one correction,
     then a finish with keine_aenderung_noetig ends an answer-only task cleanly."""
-    model = ScriptedModel([step(content='Das Repository enthält calc.py.'),
-                           step(call('finish', summary='calc.py und Tests', result='keine_aenderung_noetig'))])
-    result = Agent(cfg, model, repo).run('Was ist hier?')
+    model = ScriptedModel([step(content='The repository contains calc.py.'),
+                           step(call('finish', summary='calc.py and tests', result='keine_aenderung_noetig'))])
+    result = Agent(cfg, model, repo).run('What is here?')
     assert len(model.requests) == 2 and result.status == 'abgeschlossen', result.report
     assert prompt.PLAIN_END_OPEN.split('{')[0] in json.dumps(model.requests[-1]['messages'], ensure_ascii=False)
-    model = ScriptedModel([step(content='Erledigt.'), step(content='Wirklich erledigt.')])
-    result = Agent(cfg, model, repo).run('Repariere add')
+    model = ScriptedModel([step(content='Done.'), step(content='Really done.')])
+    result = Agent(cfg, model, repo).run('Fix add')
     assert result.status == 'abgeschlossen_mit_offenen_punkten' and '[K0]' in result.report
 
 
@@ -244,8 +244,8 @@ def test_start_count_only_for_a_plain_test_command(repo, tmp_path):
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=f'cd . && {PYTEST} -q')
     model = ScriptedModel([_finish()])
     agent = Agent(cfg, model, repo)
-    agent.run('Schau')
-    assert agent.facts.tests_at_start is None and 'Testbestand' not in model.requests[0]['messages'][1]['content']
+    agent.run('Look')
+    assert agent.facts.tests_at_start is None and 'test inventory at start' not in model.requests[0]['messages'][1]['content']
 
 
 def test_start_count_has_a_time_limit(repo, tmp_path, monkeypatch):
@@ -285,7 +285,7 @@ def test_runner_only_at_the_start_of_a_command_part(repo, cfg):
     plan = [step(call('shell', command='grep -rn pytest docs/')),
             step(call('shell', command=f'{PYTEST} -q --lf')), _finish()]
     agent = Agent(cfg, ScriptedModel(plan), repo)
-    agent.run('Schau')
+    agent.run('Look')
     assert [(t.command.endswith('--lf'), t.partial) for t in agent.facts.tests] == [(True, True)]
 
 
@@ -297,11 +297,11 @@ def test_run_tests_cargo_filter_and_last_failed_are_selections():
 
 # 4. calls behind finish in the same reply
 def test_finish_finish_does_not_skip_the_correction(repo, cfg):
-    done = dict(summary='fertig', result='geaendert', changed_files=['calc.py'])
+    done = dict(summary='done', result='geaendert', changed_files=['calc.py'])
     plan = [step(call('edit_file', **FIX)), step(call('finish', **done), call('finish', **done)),
             step(call('run_tests')), step(call('finish', **done))]
     model = ScriptedModel(plan)
-    result = Agent(cfg, model, repo).run('Repariere add')
+    result = Agent(cfg, model, repo).run('Fix add')
     tools = [m['content'] for m in model.requests[2]['messages'] if m['role'] == 'tool']
     assert tools[-2].startswith('Not done yet') and tools[-1] == 'not run: after finish'
     assert result.correction_turns == 1 and result.status == 'abgeschlossen', result.report
@@ -309,10 +309,10 @@ def test_finish_finish_does_not_skip_the_correction(repo, cfg):
 
 def test_calls_after_an_accepted_finish_are_not_run(repo, cfg):
     model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'),
-                                call('write_file', path='neu.txt', content='x'))])
+                                call('write_file', path='new.txt', content='x'))])
     agent = Agent(cfg, model, repo)
-    agent.run('Schau')
-    assert not (repo / 'neu.txt').exists()
+    agent.run('Look')
+    assert not (repo / 'new.txt').exists()
     assert agent.messages[-1]['content'] == 'not run: after finish'
 
 
@@ -329,16 +329,16 @@ def test_k2_is_gone(repo, cfg):
 def test_boundary_stat_and_new_files_are_bounded(repo, cfg):
     from conftest import git
     from kch.agent import BOUNDARY_FACTS_CHARS
-    pkg = repo / ('sehr_langer_paketname_' * 3)
+    pkg = repo / ('very_long_package_name_' * 3)
     pkg.mkdir()
     for i in range(60):
-        (pkg / f'modul_mit_langem_namen_{i:03}.py').write_text(f'def f{i}():\n    return {i}\n')
+        (pkg / f'module_with_long_name_{i:03}.py').write_text(f'def f{i}():\n    return {i}\n')
     git(repo, 'add', '-A')
-    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'viele')
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'many')
     agent = Agent(cfg, ScriptedModel([]), repo)
     for i in range(60):
-        (pkg / f'modul_mit_langem_namen_{i:03}.py').write_text(f'def f{i}():\n    return {i + 1}\n')
-        (pkg / f'neu_mit_langem_namen_{i:03}.py').write_text('x = 1\n')
+        (pkg / f'module_with_long_name_{i:03}.py').write_text(f'def f{i}():\n    return {i + 1}\n')
+        (pkg / f'new_with_long_name_{i:03}.py').write_text('x = 1\n')
     text = agent.boundary_structure()
     assert 'more changed file(s): git_diff shows them' in text
     assert 'more new file(s): git_status shows them' in text
@@ -349,11 +349,11 @@ def test_boundary_stat_and_new_files_are_bounded(repo, cfg):
 # 7. notepad of 0.3: an old state={…} keeps the rest of the notes
 def test_old_state_call_replaces_only_its_section(repo, cfg):
     agent = Agent(cfg, ScriptedModel([]), repo)
-    agent.notepad.write('## Ziel\nadd reparieren\n\n## Notizen\n- calc.py:2')
-    tool, args = agent.registry.parse('notes_write', json.dumps({'state': {'ziel': 'weiter', 'plan': '1. testen'},
-                                                                 'add': ['neu'], 'retire': ['N1']}))
+    agent.notepad.write('## Ziel\nfix add\n\n## Notizen\n- calc.py:2')
+    tool, args = agent.registry.parse('notes_write', json.dumps({'state': {'ziel': 'continue', 'plan': '1. test'},
+                                                                 'add': ['new'], 'retire': ['N1']}))
     tool.handler(agent.ctx, args)
-    assert agent.notepad.text == '## Goal\nweiter\n\n## Notizen\n- calc.py:2\n- neu\n\n## Plan\n1. testen'
+    assert agent.notepad.text == '## Goal\ncontinue\n\n## Notizen\n- calc.py:2\n- new\n\n## Plan\n1. test'
     agent.close()
 
 
@@ -361,7 +361,7 @@ def test_old_state_call_replaces_only_its_section(repo, cfg):
 def test_report_separates_human_refusals_from_kch_refusals(repo, cfg):
     from kch.sandbox import deny_all
     plan = [step(call('shell', command='sudo true')), step(call('shell', command='git push origin main')), _finish()]
-    result = Agent(cfg, ScriptedModel(plan), repo, approver=deny_all).run('Schau')
+    result = Agent(cfg, ScriptedModel(plan), repo, approver=deny_all).run('Look')
     kch_part = result.report.split('## Refused actions (by kch)', 1)[1].split('\n## ', 1)[0]
     human_part = result.report.split('## Refused by the human', 1)[1].split('\n## ', 1)[0]
     assert 'did NOT agree' not in kch_part
@@ -376,7 +376,7 @@ def test_human_refusal_lands_in_its_own_section(repo, cfg):
             self.denied = True
             return False
     plan = [step(call('shell', command='git push origin main')), _finish()]
-    result = Agent(cfg, ScriptedModel(plan), repo, approver=No()).run('Schau')
+    result = Agent(cfg, ScriptedModel(plan), repo, approver=No()).run('Look')
     kch_part = result.report.split('## Refused actions (by kch)', 1)[1].split('\n## ', 1)[0]
     human_part = result.report.split('## Refused by the human', 1)[1].split('\n## ', 1)[0]
     assert 'git push' in human_part and kch_part.strip() == 'none', result.report

@@ -44,20 +44,20 @@ def _modules_repo(repo):
 # ---- 2. notes facts: the current task is named, the session's changes in a follow-up task ---------------
 def test_notes_facts_name_the_current_task_and_the_sessions_changes(repo, cfg, monkeypatch):
     fix = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
-    first = [step(call('notes_write', state={'aufgaben': 'add reparieren'})), step(call('edit_file', **fix)),
+    first = [step(call('notes_write', state={'aufgaben': 'fix add'})), step(call('edit_file', **fix)),
              step(call('run_tests'), call('git_diff')),
-             step(call('finish', summary='add repariert', result='geaendert', changed_files=['calc.py']))]
+             step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))]
 
     def script(messages, tools, i):
         if i < len(first):
             return first[i]
         user = [m for m in messages if m['role'] == 'user'][-1]['content']
         if user.startswith(NOTES_TURN):
-            return step(call('notes_write', state={'aufgaben': 'mul erklären'}))
-        return step(call('finish', summary='erklärt', result='keine_aenderung_noetig'))
+            return step(call('notes_write', state={'aufgaben': 'explain mul'}))
+        return step(call('finish', summary='explained', result='keine_aenderung_noetig'))
     agent = Agent(cfg, ScriptedModel(script), repo)
-    agent.ask('Repariere add')
-    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'vom Menschen')
+    agent.ask('Fix add')
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'from the human')
     system = agent.messages[0]['content']
     fired = []
 
@@ -66,11 +66,11 @@ def test_notes_facts_name_the_current_task_and_the_sessions_changes(repo, cfg, m
             fired.append(1)
             agent._compact(99999)
     monkeypatch.setattr(agent, '_manage_context', once)
-    agent.ask('Erkläre mul\nausführlich')
+    agent.ask('Explain mul\nin detail')
     agent.close()
     notes = [e for e in _events(agent.run_dir) if e['kind'] == 'notes_turn']
     text = notes[0]['text']
-    assert 'Running task: No. 2: Erkläre mul …' in text
+    assert 'Running task: No. 2: Explain mul …' in text
     # the edit of task 1, committed by the human since: still a change of the session
     assert 'Changed in this task: none' in text and '(all tasks): 1 file: calc.py' in text
     assert agent.messages[0]['content'] == system  # system prompt byte-stable
@@ -81,14 +81,14 @@ def test_notes_facts_name_the_current_task_and_the_sessions_changes(repo, cfg, m
 def test_k1_message_end_to_end_with_inconsistent_result_and_changed_files(repo, tmp_path, monkeypatch, corrected):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))  # no personal kch configuration
     fix = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
-    wrong = xml_call('finish', summary='nichts zu tun', result='keine_aenderung_noetig', changed_files=['tests/x.py'])
+    wrong = xml_call('finish', summary='nothing to do', result='keine_aenderung_noetig', changed_files=['tests/x.py'])
     plan = [xml_call('edit_file', **fix), xml_call('run_tests') + xml_call('git_diff'), wrong,
-            xml_call('finish', summary='add repariert', result='geaendert', changed_files=['calc.py'])
+            xml_call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py'])
             if corrected else wrong]
-    server = FakeQwen(lambda body, i: '<think>weiter</think>' + plan[min(i, len(plan) - 1)])
+    server = FakeQwen(lambda body, i: '<think>continue</think>' + plan[min(i, len(plan) - 1)])
     state = tmp_path / 'state'
     try:
-        code = main(['run', 'Repariere add', '--repo', str(repo), '--state-dir', str(state), '--sandbox', 'none',
+        code = main(['run', 'Fix add', '--repo', str(repo), '--state-dir', str(state), '--sandbox', 'none',
                      '--base-url', server.url, '--model', TEST_MODEL, '--quiet', '--non-interactive', '--browser', 'off',
                      '--test-command', f'{sys.executable} -m pytest -q -p no:cacheprovider'])
     finally:

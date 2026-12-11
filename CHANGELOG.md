@@ -73,8 +73,8 @@ Fix round after an independent code review.
 ## 0.4.2 – 2026-11-28
 
 - Facts instead of rules: shell facts (exit code first, condensed Python tracebacks), failure locations for failing
-  tests, layout facts for `browser_open`/`browser_screenshot` (`viewport`), `read_file` answers "unchanged since step N"
-  while the earlier answer is still in context.
+  tests, layout facts for `browser_open`/`browser_screenshot` (`viewport`), `read_file` answers "unchanged since step 1,
+  that answer is above in the history" while the earlier answer is still in context.
 - Reasoning effort `off` maps to `enable_thinking=false`; trace events carry tool errors and cached tokens.
 - Removed: K2 ("changed file was read"), rule texts duplicated in tool descriptions.
 
