@@ -25,12 +25,12 @@ def finishing(edit=None, extra_first=()):
         recent = messages[-8:]
         done = lambda prefix: any(m['role'] == 'tool' and str(m['content']).startswith(prefix) for m in recent
                                   if messages.index(m) > max(j for j, x in enumerate(messages) if x['role'] == 'user'))
-        if edit and 'Folgeauftrag' not in user and not done('calc.py geändert') and 'a - b' in open(edit).read():
+        if edit and 'Follow-up task' not in user and not done('calc.py changed') and 'a - b' in open(edit).read():
             return step(*extra_first, call('edit_file', **FIX))
         if not done('Tests'):
             return step(call('run_tests'), call('git_diff'))
         start = max(j for j, x in enumerate(messages) if x['role'] == 'user' and not x['content'].startswith('[Endkontrolle]'))
-        edited = any(m['role'] == 'tool' and str(m['content']).startswith('calc.py geändert') for m in messages[start:])
+        edited = any(m['role'] == 'tool' and str(m['content']).startswith('calc.py changed') for m in messages[start:])
         return step(call('finish', summary='erledigt', result='geaendert' if edited else 'keine_aenderung_noetig'))
     return script
 
@@ -46,7 +46,7 @@ def test_chat_followup_undo_diff_notes(repo, cfg):
     assert last is not None and last.status == 'abgeschlossen'
     assert '/undo' in text and 'calc.py' in text and 'add reparieren' in text
     followups = [m for r in model.requests for m in r['messages'] if m['role'] == 'user'
-                 and m['content'].startswith('Folgeauftrag')]
+                 and m['content'].startswith('Follow-up task')]
     assert followups and 'Jetzt noch die Doku prüfen' in followups[0]['content']
     # Two undos: the second instruction changed nothing, the first undo of instruction 1 restores calc.py.
     assert 'return a - b' in (repo / 'calc.py').read_text()
@@ -79,8 +79,8 @@ def test_resume_continues_session(repo, cfg):
     assert again.tasks == ['Repariere add'] and again.facts.tests
     res2 = again.run('Noch einmal prüfen')
     sent = model2.requests[0]['messages']
-    assert sent[1]['content'].startswith('Auftrag:\nRepariere add')  # the old conversation is there
-    assert sent[-1]['content'].startswith('Folgeauftrag')
+    assert sent[1]['content'].startswith('Task:\nRepariere add')  # the old conversation is there
+    assert sent[-1]['content'].startswith('Follow-up task')
     assert res2.status == 'abgeschlossen'
 
 
@@ -169,7 +169,7 @@ def test_loop_hint_after_identical_failures(repo, cfg):
     model = ScriptedModel(script)
     Agent(cfg, model, repo).run('x')
     tools = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool']
-    assert '[Hinweis]' not in tools[0] and 'jetzt 2×' in tools[1] and 'jetzt 3×' in tools[2]
+    assert '[Note]' not in tools[0] and 'now come back with an error 2×' in tools[1] and 'now come back with an error 3×' in tools[2]
 
 
 def test_screenshot_message_and_offload(repo, cfg, tmp_path):
@@ -185,7 +185,7 @@ def test_screenshot_message_and_offload(repo, cfg, tmp_path):
         [{'role': 'assistant', 'content': 'x' * 30000}] * 3
     count, _ = offload_old_results(agent.messages, 2, Config(keep_recent_tokens=100, keep_recent_tool_results=0),
                                    agent.store)
-    assert count == 1 and agent.messages[2]['content'].startswith('[Bild ausgelagert')
+    assert count == 1 and agent.messages[2]['content'].startswith('[Image offloaded')
     agent.close()
 
 
@@ -240,8 +240,8 @@ def test_boundary_names_current_followup(repo, cfg):
     agent.messages.append({'role': 'user', 'content': 'Folgeauftrag ...'})
     agent._compact(99999)
     boundary = next(m['content'] for m in agent.messages if m.get('_boundary'))
-    assert 'Aktueller Folgeauftrag (Nr. 2)' in boundary and 'Doku schreiben' in boundary
-    assert 'Werkzeuge stehen weiter zur Verfügung' in boundary
+    assert 'Current follow-up task (no. 2)' in boundary and 'Doku schreiben' in boundary
+    assert 'tools are still available' in boundary
     agent.close()
 
 
@@ -308,16 +308,16 @@ def test_a_session_of_kch_03_resumes_with_its_notepad_as_text(repo, cfg):
     model = ScriptedModel([step(call('notes_write', state={'ziel': 'weiter'})),
                            step(call('finish', summary='weiter', result='keine_aenderung_noetig'))])
     again = Agent.resume(cfg, model, run)
-    assert again.notepad.text.startswith('## Ziel\nadd reparieren') and '- calc.py:2 subtrahiert' in again.notepad.text
+    assert again.notepad.text.startswith('## Goal\nadd reparieren') and '- calc.py:2 subtrahiert' in again.notepad.text
     result = again.ask('Weiter')
     again.close()
     assert result.status == 'abgeschlossen', result.report
     # an old-style call (state=…) replaces its section and keeps the rest of the migrated notes
-    assert again.notepad.text.startswith('## Ziel\nweiter\n\n## Aufgaben\n- [ ] testen')
+    assert again.notepad.text.startswith('## Goal\nweiter\n\n## Tasks\n- [ ] testen')
     assert '- calc.py:2 subtrahiert' in again.notepad.text
     told = [m['content'] for m in model.requests[0]['messages'] if m['role'] == 'user'
-            and 'Notizblock ist jetzt ein Text; notes_write(text) ersetzt ihn ganz' in m['content']]
+            and 'The notepad is now a text; notes_write(text) replaces it whole' in m['content']]
     assert len(told) == 1
     answer = next(m['content'] for m in model.requests[-1]['messages'][::-1] if m['role'] == 'tool'
-                  and m['content'].startswith('Notizblock gespeichert'))
-    assert 'Systemfakten:' in answer and 'Tests:' in answer
+                  and m['content'].startswith('Notepad saved'))
+    assert 'System facts:' in answer and 'Tests:' in answer

@@ -92,17 +92,17 @@ def t_glob(ctx: ToolContext, a: dict) -> str:
         hits.sort(key=lambda r: (ctx.ws.repo / r).stat().st_mtime, reverse=True)
     total = len(hits)
     if not total:
-        return (f'Keine Dateien zu pattern={pattern!r} unter {base} (.gitignore beachtet'
-                + ('' if a.get('include_ignored') else '; include_ignored=true zeigt ignorierte') + ')')
+        return (f'No files for pattern={pattern!r} under {base} (.gitignore respected'
+                + ('' if a.get('include_ignored') else '; include_ignored=true shows ignored ones') + ')')
     offset, limit = a.get('offset', 1), a.get('limit', GLOB_LIMIT)
     if offset > total:
-        raise ToolError(f'glob: offset erhalten {offset}; erlaubt: 1–{total}')
+        raise ToolError(f'glob: offset got {offset}; allowed: 1–{total}')
     page = hits[offset - 1: offset - 1 + limit]
     more = total - (offset - 1 + len(page))
     from .tools import _call
     nxt = _call('glob', a, ('pattern', 'path', 'sort', 'include_ignored', 'limit'), offset=offset + len(page))
-    tail = f'\n… weitere {more}: {nxt}' if more > 0 else ''
-    return f'Dateien {offset}–{offset + len(page) - 1} von {total}:\n' + '\n'.join(page) + tail
+    tail = f'\n… {more} more: {nxt}' if more > 0 else ''
+    return f'Files {offset}–{offset + len(page) - 1} of {total}:\n' + '\n'.join(page) + tail
 
 
 # ---- multi_edit --------------------------------------------------------------------------------
@@ -114,29 +114,29 @@ def t_multi_edit(ctx: ToolContext, a: dict) -> str:
     content, crlf = split_eol(raw)
     edits = a['edits']
     if not edits:
-        raise ToolError('multi_edit: edits erhalten []; erlaubt: Liste von {old_string, new_string[, replace_all]}')
+        raise ToolError('multi_edit: edits got []; allowed: list of {old_string, new_string[, replace_all]}')
     updated, notes = content, []
     for n, edit in enumerate(edits, 1):
         if not isinstance(edit, dict) or 'old_string' not in edit or 'new_string' not in edit:
-            raise ToolError(f'multi_edit: Eintrag {n} erhalten {edit!r}; erlaubt: {{old_string, new_string, '
-                            'replace_all?}} – nichts geändert')
-        label = f'multi_edit Eintrag {n}'
+            raise ToolError(f'multi_edit: entry {n} got {edit!r}; allowed: {{old_string, new_string, '
+                            'replace_all?}} – nothing changed')
+        label = f'multi_edit entry {n}'
         old = _coerce_arg(label, 'old_string', edit['old_string'], {'type': 'string'})
         new = _coerce_arg(label, 'new_string', edit['new_string'], {'type': 'string'})
         every = _coerce_arg(label, 'replace_all', edit.get('replace_all', False), {'type': 'boolean'})
         try:
             updated, note = apply_edit(updated, _lf(old), _lf(new), every, rel, tool=label)
         except ToolError as err:
-            raise ToolError(f'{err} – keine der {len(edits)} Änderungen geschrieben (alles oder nichts).') from None
+            raise ToolError(f'{err} – none of the {len(edits)} edits written (all or nothing).') from None
         if note:
-            notes.append(f'Eintrag {n}{note}')
+            notes.append(f'entry {n}{note}')
     if updated == content:
-        return f'{rel} unverändert ({len(edits)} Einträge ohne Wirkung).'
+        return f'{rel} unchanged ({len(edits)} entries without effect).'
     sent = sum(len(str(e.get('old_string', ''))) + len(str(e.get('new_string', ''))) for e in edits)
     after = FileState(join_eol(updated, crlf).encode(), original.mode)
     changes = commit(ctx, 'multi_edit', [Mutation(full, rel, original, after, sent)])
     extra = ('\n' + '; '.join(notes)) if notes else ''
-    return (f'{rel} geändert ({len(edits)} Änderungen).{extra}{_note_syntax(full, content)}'
+    return (f'{rel} changed ({len(edits)} edits).{extra}{_note_syntax(full, content)}'
             f'{edit_facts(ctx, rel, content, updated)}\n{_diff(rel, content, updated)}{changes.warning}')
 
 
@@ -193,8 +193,8 @@ def parse_unified(text: str) -> list[FilePatch]:
         m = re.match(r'@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@', line)
         if m:
             if current is None:
-                raise ToolError(f'apply_patch: Hunk in Zeile {i + 1} ohne vorherige ---/+++ Kopfzeilen; '
-                                'erlaubt: unified diff (--- a/datei, +++ b/datei, @@ … @@)')
+                raise ToolError(f'apply_patch: hunk at line {i + 1} without preceding ---/+++ header lines; '
+                                'allowed: unified diff (--- a/file, +++ b/file, @@ … @@)')
             hunk = Hunk(int(m.group(1)))
             current.hunks.append(hunk)
             i += 1
@@ -216,16 +216,16 @@ def parse_unified(text: str) -> list[FilePatch]:
                 elif body.startswith(_GIT_HEADER):
                     break
                 else:
-                    raise ToolError(f'apply_patch: Zeile {i + 1} im Hunk ohne Präfix (" ", "-" oder "+"): {body[:80]!r}; '
-                                    'jede Kontextzeile beginnt mit einem Leerzeichen. Nichts geschrieben.')
+                    raise ToolError(f'apply_patch: line {i + 1} in hunk without prefix (" ", "-" or "+"): {body[:80]!r}; '
+                                    'every context line starts with a space. Nothing written.')
                 i += 1
             while hunk.lines and hunk.lines[-1] == (' ', ''):
                 hunk.lines.pop()  # trailing blank lines from the transport, not context
             continue
         i += 1
     if not patches:
-        raise ToolError('apply_patch: kein Dateiabschnitt gefunden; erlaubt: unified diff mit '
-                        '"--- a/pfad", "+++ b/pfad" und "@@ -alt +neu @@"-Hunks (wie git diff)')
+        raise ToolError('apply_patch: no file section found; allowed: unified diff with '
+                        '"--- a/path", "+++ b/path" and "@@ -old +new @@" hunks (like git diff)')
     return patches
 
 
@@ -263,13 +263,13 @@ def _apply_hunks(rel: str, content: str, hunks: list[Hunk]) -> str:
         found = _find_block(lines, old, hunk.start - 1 + shift)
         if not found:
             preview = '\n'.join(old[:8])
-            raise ToolError(f'apply_patch: Hunk {number} in {rel} passt nicht (Kontext/entfernte Zeilen nicht '
-                            f'gefunden, auch nicht mit abweichenden Leerzeichen). Gesucht:\n{preview}\n'
-                            'Erlaubt: Kontext exakt aus read_file; nichts geschrieben.')
+            raise ToolError(f'apply_patch: hunk {number} in {rel} does not match (context/removed lines not '
+                            f'found, not even with different whitespace). Searched for:\n{preview}\n'
+                            'Allowed: context exactly as in read_file; nothing written.')
         pos = found[0]
         if len(found) > 1 and abs(found[1] - (hunk.start - 1 + shift)) == abs(pos - (hunk.start - 1 + shift)):
-            raise ToolError(f'apply_patch: Hunk {number} in {rel} passt mehrdeutig (Zeilen '
-                            f'{", ".join(str(f + 1) for f in found[:6])}); mehr Kontext angeben; nichts geschrieben.')
+            raise ToolError(f'apply_patch: hunk {number} in {rel} matches ambiguously (lines '
+                            f'{", ".join(str(f + 1) for f in found[:6])}); give more context; nothing written.')
         # Context lines keep the file's own text (the patch may differ in whitespace only).
         original = iter(lines[pos:pos + len(old)])
         replaced = []
@@ -299,17 +299,17 @@ def t_apply_patch(ctx: ToolContext, a: dict) -> str:
 
     for fp in parse_unified(a['patch']):
         if fp.old is None and fp.new is None:
-            raise ToolError('apply_patch: Dateiabschnitt mit /dev/null auf beiden Seiten; erlaubt: ein echter Pfad')
+            raise ToolError('apply_patch: file section with /dev/null on both sides; allowed: a real path')
         source = entry(fp.old) if fp.old is not None else None
         target = entry(fp.new) if fp.new is not None else None
         if source is not None and source.after is None:
-            raise ToolError(f'apply_patch: {source.rel} existiert im Patchplan nicht; nichts geschrieben.')
+            raise ToolError(f'apply_patch: {source.rel} does not exist in the patch plan; nothing written.')
         if target is not None and target is not source and target.after is not None:
-            raise ToolError(f'apply_patch: Ziel {target.rel} existiert bereits; nichts geschrieben.')
+            raise ToolError(f'apply_patch: target {target.rel} already exists; nothing written.')
         current = source.after if source is not None else None
         owner = target if target is not None else source
         if target is None and not fp.hunks and current and current.data:
-            raise ToolError(f'apply_patch: {source.rel} ist nicht leer; Löschhunks angeben; nichts geschrieben.')
+            raise ToolError(f'apply_patch: {source.rel} is not empty; give deletion hunks; nothing written.')
         if source is not None and target is not None and source is not target and not fp.hunks:
             source.after = None
             target.after = current
@@ -318,7 +318,7 @@ def t_apply_patch(ctx: ToolContext, a: dict) -> str:
         after = _apply_hunks(owner.rel, before, fp.hunks) if fp.hunks else before
         owner.sent += sum(len(text) + 2 for hunk in fp.hunks for _, text in hunk.lines)
         if target is None and fp.hunks and after:
-            raise ToolError(f'apply_patch: Löschhunks in {source.rel} lassen Inhalt übrig; nichts geschrieben.')
+            raise ToolError(f'apply_patch: deletion hunks in {source.rel} leave content behind; nothing written.')
         if source is not None and source is not target:
             source.after = None
         if target is not None:
@@ -331,13 +331,13 @@ def t_apply_patch(ctx: ToolContext, a: dict) -> str:
         if m.before is None and m.after is None:
             continue
         if m.after is None:
-            out.append(f'{m.rel} gelöscht')
+            out.append(f'{m.rel} deleted')
             continue
         before = m.before.data.decode('utf-8', 'replace') if m.before else ''
         after = m.after.data.decode('utf-8', 'replace')
-        out.append(f'{m.rel} {"neu angelegt" if m.before is None else "geändert"}.{_note_syntax(m.path, before)}'
+        out.append(f'{m.rel} {"created" if m.before is None else "changed"}.{_note_syntax(m.path, before)}'
                    f'{edit_facts(ctx, m.rel, before, after)}\n{_diff(m.rel, before, after)}')
-    return f'Patch angewendet auf {len(out)} Datei(en).\n' + '\n'.join(out) + changes.warning
+    return f'Patch applied to {len(out)} file(s).\n' + '\n'.join(out) + changes.warning
 
 
 # ---- outline -----------------------------------------------------------------------------------
@@ -419,7 +419,7 @@ def outline_entries(text: str, suffix: str, regex: bool = True) -> tuple[Optiona
             return _py_outline(text), 'Python-AST'
         except SyntaxError as err:
             return ([f'{n:>5}       {l.rstrip()}' for n, l in enumerate(text.splitlines(), 1)
-                     if re.match(r'\s*(async\s+def|def|class)\s', l)], f'Regex (AST-Fehler Zeile {err.lineno}: {err.msg})')
+                     if re.match(r'\s*(async\s+def|def|class)\s', l)], f'regex (AST error line {err.lineno}: {err.msg})')
     if regex:
         entries = _regex_outline(suffix, text)
         if entries is not None:
@@ -484,7 +484,7 @@ def _regex_symbol(text: str, name: str) -> tuple[list, list]:
 
 
 def symbol_rows(ctx: ToolContext, root: Path, name: str, glob: str = '') -> tuple[list[str], list[str], str]:
-    """Definitions (datei:zeile: text) and references (datei:zeile) of ``name`` below ``root``: Python by AST,
+    """Definitions (file:line: text) and references (file:line) of ``name`` below ``root``: Python by AST,
     other files by pattern. Only files containing the name as a word are read (ripgrep -l, else a walk)."""
     from .tools import _walk
     files: list[Path] = []
@@ -513,12 +513,12 @@ def symbol_rows(ctx: ToolContext, root: Path, name: str, glob: str = '') -> tupl
             continue
         rel = ctx.ws.rel(path)
         found = _py_symbol(text, name) if path.suffix in ('.py', '.pyi') else None
-        methods.add('Python-AST' if found is not None else 'Muster')
+        methods.add('Python-AST' if found is not None else 'patterns')
         found_defs, found_refs = found if found is not None else _regex_symbol(text, name)
         lines = text.splitlines()
         defs += [f'{rel}:{n}: {lines[n - 1].strip()[:160]}' for n, _ in found_defs]
         refs += [f'{rel}:{n}' for n in found_refs]
-    return defs, refs, ' + '.join(sorted(methods)) or 'Muster'
+    return defs, refs, ' + '.join(sorted(methods)) or 'patterns'
 
 
 def t_outline(ctx: ToolContext, a: dict) -> str:
@@ -538,19 +538,19 @@ def t_outline(ctx: ToolContext, a: dict) -> str:
         entries = _regex_outline(suffix, text)
         method = 'Regex'
     if entries is None:
-        raise ToolError(f'outline: keine Gliederung für Dateityp {suffix or "(ohne Endung)"!r}; erlaubt: .py und '
-                        f'{", ".join(sorted({e for k in _REGEX_OUTLINE for e in k}))} (oder ctags installieren). '
-                        f'Alternativ search(pattern=..., path={rel!r})')
+        raise ToolError(f'outline: no outline for file type {suffix or "(no extension)"!r}; allowed: .py and '
+                        f'{", ".join(sorted({e for k in _REGEX_OUTLINE for e in k}))} (or install ctags). '
+                        f'Alternative: search(pattern=..., path={rel!r})')
     if not entries:
-        return f'{rel} ({total} Zeilen, {method}): keine Symbole gefunden'
+        return f'{rel} ({total} lines, {method}): no symbols found'
     offset, limit = a.get('offset', 1), a.get('limit', 400)
     page, first, last, count = page_lines('\n'.join(entries), offset, limit, ctx.inline_chars - 400)
     if offset > count:
-        raise ToolError(f'outline: offset erhalten {offset}; erlaubt: 1–{count}')
+        raise ToolError(f'outline: offset got {offset}; allowed: 1–{count}')
     more = count - last
-    tail = f'\n… weitere {more}: outline(path={rel!r}, offset={last + 1})' if more > 0 else ''
-    return (f'{rel} ({total} Zeilen, {method}) Symbole {first}–{last} von {count} (zeile[-ende] symbol); '
-            f'Inhalt mit read_file(path={rel!r}, offset=<zeile>):\n{page}{tail}')
+    tail = f'\n… {more} more: outline(path={rel!r}, offset={last + 1})' if more > 0 else ''
+    return (f'{rel} ({total} lines, {method}) symbols {first}–{last} of {count} (line[-end] symbol); '
+            f'content with read_file(path={rel!r}, offset=<line>):\n{page}{tail}')
 
 
 def _q(text: str) -> str:
@@ -598,13 +598,13 @@ def detect_checkers(ctx: ToolContext, files: list[str]) -> tuple[list[tuple[str,
         if eslint and _has_any(repo, 'eslint.config.*', '.eslintrc*'):
             run.append(('eslint', f'{_q(eslint)} --format unix {js}'))
         else:
-            missing.append('eslint (keine eslint-Konfiguration)' if eslint else 'eslint')
+            missing.append('eslint (no eslint config)' if eslint else 'eslint')
         if sfx & {'.ts', '.tsx', '.vue'}:
             tsc = _tool_path(ctx, 'tsc')
             if tsc and (repo / 'tsconfig.json').is_file():
                 run.append(('tsc', f'{_q(tsc)} --noEmit -p . --pretty false'))
             else:
-                missing.append('tsc' + (' (kein tsconfig.json)' if tsc else ''))
+                missing.append('tsc' + (' (no tsconfig.json)' if tsc else ''))
     if '.rs' in sfx:
         if shutil.which('cargo') and (repo / 'Cargo.toml').is_file():
             run.append(('cargo check', 'cargo check --quiet --message-format short'))
@@ -641,11 +641,11 @@ def t_diagnostics(ctx: ToolContext, a: dict) -> str:
     else:
         files = [p for p in changed_files(ctx.ws) if (ctx.ws.repo / p).is_file()]
     if not files:
-        return ('diagnostics: keine geänderten Dateien; erlaubt: paths=["src/x.py", "src/"] für bestimmte Dateien/'
-                'Verzeichnisse')
+        return ('diagnostics: no changed files; allowed: paths=["src/x.py", "src/"] for specific files/'
+                'directories')
     sections: list[str] = []
     builtin = [f'{f}: {problem}' for f in files if (problem := syntax_problem(ctx.ws.repo / f))]
-    sections.append(f'## Syntax (eingebaut): {"ohne Befund" if not builtin else f"{len(builtin)} Befunde"}'
+    sections.append(f'## Syntax (built-in): {"no findings" if not builtin else f"{len(builtin)} findings"}'
                     + ('\n' + '\n'.join(builtin) if builtin else ''))
     checkers, missing = detect_checkers(ctx, files)
     wanted = set(a.get('checkers') or [])
@@ -654,20 +654,20 @@ def t_diagnostics(ctx: ToolContext, a: dict) -> str:
             continue
         refusal = ctx.shell.check(command)  # the same decision as a visible shell command (rules, mode, plan)
         if refusal:
-            sections.append(f'## {name}: übersprungen (nicht ausgeführt)\n$ {command}\n{refusal}')
+            sections.append(f'## {name}: skipped (not run)\n$ {command}\n{refusal}')
             ctx.facts.refused.append(f'diagnostics ({name}): {refusal[:300]}')
             continue
         start = time.monotonic()
         result = ctx.shell.run(command, a.get('timeout_s'))
         body = result.output.strip()
-        state = 'ohne Befund' if result.exit_code == 0 else f'Befunde (exit {result.exit_code})'
+        state = 'no findings' if result.exit_code == 0 else f'findings (exit {result.exit_code})'
         sections.append(f'## {name}: {state}, {time.monotonic() - start:.1f}s\n$ {command}' + (f'\n{body}' if body else ''))
         if result.interrupted:  # Ctrl-C ends this diagnostics call, not only the one checker
-            sections.append('Weitere Prüfer übersprungen (Strg-C).')
+            sections.append('Remaining checkers skipped (Ctrl-C).')
             break
     if missing:
-        sections.append('Nicht verfügbar (übersprungen): ' + ', '.join(missing))
-    return f'Diagnose für {len(files)} Datei(en): {", ".join(files[:20])}{" …" if len(files) > 20 else ""}\n\n' + \
+        sections.append('Not available (skipped): ' + ', '.join(missing))
+    return f'Diagnostics for {len(files)} file(s): {", ".join(files[:20])}{" …" if len(files) > 20 else ""}\n\n' + \
         '\n\n'.join(sections)
 
 
@@ -675,19 +675,19 @@ def t_diagnostics(ctx: ToolContext, a: dict) -> str:
 def _rev(value: str, name: str = 'rev') -> str:
     value = value.strip()
     if not value or value.startswith('-') or any(c in value for c in '\n\0'):
-        raise ToolError(f'{name} erhalten {value!r}; erlaubt: Commit, Branch, Tag oder z. B. "HEAD~2" (ohne führendes "-")')
+        raise ToolError(f'{name} got {value!r}; allowed: commit, branch, tag or e.g. "HEAD~2" (no leading "-")')
     return value
 
 
 def _paged_git(ctx: ToolContext, tool: str, text: str, offset: int, limit: int, call: str) -> str:
     if not text.strip():
-        return f'{tool}: (keine Ausgabe)'
+        return f'{tool}: (no output)'
     page, first, last, total = page_lines(text, offset, limit, ctx.inline_chars - 300)
     if offset > total:
-        raise ToolError(f'{tool}: offset erhalten {offset}; erlaubt: 1–{total}')
+        raise ToolError(f'{tool}: offset got {offset}; allowed: 1–{total}')
     more = total - last
-    tail = f'\n… weitere {more} Zeilen: {call}offset={last + 1})' if more > 0 else ''
-    return f'{tool} Zeilen {first}–{last} von {total}:\n{page}{tail}'
+    tail = f'\n… {more} more lines: {call}offset={last + 1})' if more > 0 else ''
+    return f'{tool} lines {first}–{last} of {total}:\n{page}{tail}'
 
 
 def t_git_log(ctx: ToolContext, a: dict) -> str:

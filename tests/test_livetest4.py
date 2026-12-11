@@ -117,8 +117,8 @@ def test_notes_facts_in_a_follow_up_task_name_the_sessions_changes(repo, cfg, mo
     notes = [e for e in _events(agent.run_dir) if e['kind'] == 'notes_turn']
     assert len(notes) == 1
     text = notes[0]['text']
-    assert '- In diesem Auftrag geändert: nichts' in text  # this task changed nothing yet
-    assert 'Seit Sitzungsbeginn geändert (alle Aufträge): 1 Datei: calc.py' in text  # but the session did
+    assert '- Changed in this task: none' in text  # this task changed nothing yet
+    assert 'Changed since the session started (all tasks): 1 file: calc.py' in text  # but the session did
 
 
 def test_notes_facts_after_a_commit_between_tasks_and_after_resume(repo, cfg, monkeypatch):
@@ -137,10 +137,10 @@ def test_notes_facts_after_a_commit_between_tasks_and_after_resume(repo, cfg, mo
     git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'vom Menschen')
     agent.ask('Schau')  # a follow-up task on the new HEAD
     facts = agent.facts_text()
-    assert 'Seit Sitzungsbeginn geändert (alle Aufträge): 1 Datei: calc.py' in facts, facts  # committed in between
+    assert 'Changed since the session started (all tasks): 1 file: calc.py' in facts, facts  # committed in between
     agent.close()
     again = Agent.resume(cfg, ScriptedModel(script), agent.run_dir)
-    assert again.session_baseline == {} and '(alle Aufträge): 1 Datei: calc.py' in again.facts_text()
+    assert again.session_baseline == {} and '(all tasks): 1 file: calc.py' in again.facts_text()
     again.close()
 
 
@@ -154,8 +154,8 @@ def test_notes_facts_cap_long_lists_with_an_exact_count(repo, cfg):
         (repo / f'mod_{n:02d}.py').write_text(f'N = {n}\n')
     facts = agent.facts_text()
     agent.close()
-    assert 'In diesem Auftrag geändert: 35 Dateien, die ersten 30: mod_00.py, ' in facts
-    assert '+5 weitere' in facts and 'mod_34.py' not in facts
+    assert 'Changed in this task: 35 files, the first 30: mod_00.py, ' in facts
+    assert '+5 more' in facts and 'mod_34.py' not in facts
 
 
 # ---- 3. K1 names the actual files and the expected values, one correction suffices --------------------
@@ -166,8 +166,8 @@ def test_k1_lists_actual_files_and_expected_values(repo, cfg):
     result = Agent(cfg, model, repo).run('Repariere add')
     k1 = [f.text for f in result.findings_before if f.code == 'K1']
     assert len(k1) == 1, k1  # one finding with everything, not one per problem
-    assert 'Tatsächlich geändert in diesem Auftrag laut git' in k1[0] and '1 Datei: calc.py' in k1[0]
-    assert "Erwartet: result='geaendert', changed_files=[\"calc.py\"]" in k1[0], k1[0]
+    assert 'Actually changed in this task according to git' in k1[0] and '1 file: calc.py' in k1[0]
+    assert "Expected: result='geaendert', changed_files=[\"calc.py\"]" in k1[0], k1[0]
     assert 'tests/x.py' in k1[0]
     assert result.correction_turns == 1 and result.status == 'abgeschlossen', result.report
 
@@ -175,8 +175,8 @@ def test_k1_lists_actual_files_and_expected_values(repo, cfg):
 def test_finish_schema_says_what_changed_files_and_result_mean():
     schema = next(t for t in build_registry(Config()).schemas() if t['function']['name'] == 'finish')
     props = schema['function']['parameters']['properties']
-    assert 'dieser Auftrag' in props['changed_files']['description']
-    assert 'keine Datei geändert' in props['result']['description']
+    assert 'this task' in props['changed_files']['description']
+    assert 'no file changed' in props['result']['description']
 
 
 # ---- 4. shell: no fixed kill timeout, progress, explicit timeout, no hanging prompts, Ctrl-C --------------
@@ -294,4 +294,4 @@ def test_run_tests_interrupted_is_not_red(repo, cfg):
     agent.shell.progress = press_ctrl_c
     text = t_run_tests(agent.ctx, {'command': 'sleep 30'})
     agent.close()
-    assert text.startswith('Tests abgebrochen (Strg-C)'), text[:200]
+    assert text.startswith('Tests interrupted (Ctrl-C)'), text[:200]

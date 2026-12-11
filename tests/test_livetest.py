@@ -75,7 +75,7 @@ def test_missing_pytest_in_venv_names_the_exact_install_command(repo, tmp_path):
     with pytest.raises(ToolError) as err:
         tool(ctx, 'run_tests')
     text = str(err.value)
-    assert '.venv/bin/python -m pip install pytest' in text and 'nichts ausgeführt' in text and 'Shim' not in text
+    assert '.venv/bin/python -m pip install pytest' in text and 'nothing run' in text and 'Shim' not in text
     assert not ctx.facts.tests  # nothing ran, no red run to "repair"
     assert not (repo / '.venv' / 'bin' / 'AUSGEFUEHRT').exists()  # the env's python is never run outside the sandbox
 
@@ -375,7 +375,7 @@ def test_compaction_under_heavy_context_pressure_end_to_end(repo, tmp_path):
     def script(body, i):
         user = [m for m in body['messages'] if m['role'] == 'user'][-1]['content']
         done = progress(body)
-        if user.startswith('[Kontextgrenze]'):
+        if user.startswith('[Context boundary]'):
             return f'<think>Stand sichern.</think>\n{notes(done)}'
         todo = [w for w in names if w not in done]
         if todo:
@@ -385,7 +385,7 @@ def test_compaction_under_heavy_context_pressure_end_to_end(repo, tmp_path):
                     + xml_call('edit_file', path='werte.py', old_string=f'{w} = 0\n', new_string=f'{w} = {n * 10}\n')
                     + notes(done + [w]))
         tools_seen = [m['content'] for m in body['messages'] if m['role'] == 'tool']
-        if not any(t.startswith('Tests grün') for t in tools_seen[-3:]):
+        if not any(t.startswith('Tests green') for t in tools_seen[-3:]):
             return '<think>Alles gesetzt, jetzt testen.</think>\n' + xml_call('run_tests') + xml_call('git_diff')
         return xml_call('finish', summary='15 Werte gesetzt, Tests grün', result='geaendert', changed_files=['werte.py'])
 
@@ -406,5 +406,5 @@ def test_compaction_under_heavy_context_pressure_end_to_end(repo, tmp_path):
               and m['content'].startswith('Fehler')]
     assert not errors, errors[:2]  # no edit repeated or lost across the compactions
     boundaries = [m['content'] for r in server.requests for m in r['messages']
-                  if m['role'] == 'user' and m['content'].startswith('[Kontext kompaktiert')]
+                  if m['role'] == 'user' and m['content'].startswith('[Context compacted')]
     assert boundaries and all('erledigt:W1,' in b for b in boundaries)  # the notepad crossed verbatim

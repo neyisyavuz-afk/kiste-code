@@ -43,13 +43,13 @@ def _run(cfg, repo, edits, summary):
 def test_k8_duplicate_test_name_in_a_changed_test_file(repo, cfg):
     new_test = call('write_file', path='tests/test_more.py', content=DUP)
     result, model = _run(cfg, repo, [new_test], 'add repariert, 2 neue Tests')
-    assert any(f.code == 'K8' and 'test_add mehrfach' in f.text for f in result.findings_before), result.findings_before
+    assert any(f.code == 'K8' and 'test_add more than once' in f.text for f in result.findings_before), result.findings_before
     assert result.status == 'abgeschlossen_mit_offenen_punkten'  # still there after the one correction turn: open
 
 
 def test_rewrite_hint_names_the_targeted_tools():
     before = ''.join(f'zeile {i}\n' for i in range(60))
     hint = rewrite_hint('a.txt', before, 1)
-    assert '60 Zeilen' in hint and 'nur 1 Zeilen' in hint and 'edit_file' in hint
+    assert '60 lines' in hint and 'only 1 lines' in hint and 'edit_file' in hint
     assert rewrite_hint('a.txt', before, 60) == ''     # really a new content
     assert rewrite_hint('a.txt', 'kurz\n', 1) == ''           # small files: no hint

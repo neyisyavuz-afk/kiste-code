@@ -59,9 +59,9 @@ def test_diagnostics_checkers_obey_a_shell_deny_rule(repo, tmp_path, monkeypatch
     monkeypatch.setenv('PATH', f'{bin_dir}:{os.environ["PATH"]}')
     ctx = _ctx(repo, tmp_path, Permissions(deny=['shell:*ruff*']))
     out = run(ctx, 'diagnostics', paths=['calc.py'], checkers=['ruff'])
-    assert 'ruff: übersprungen' in out and 'deny' in out and not (tmp_path / 'RUFF_RAN').exists()
+    assert 'ruff: skipped' in out and 'deny' in out and not (tmp_path / 'RUFF_RAN').exists()
     assert ctx.facts.refused and 'diagnostics (ruff)' in ctx.facts.refused[0]
-    assert '## Syntax (eingebaut): ohne Befund' in out  # the built-in check is an internal read: it still runs
+    assert '## Syntax (built-in): no findings' in out  # the built-in check is an internal read: it still runs
 
 
 def test_diagnostics_in_plan_mode_without_sandbox_runs_no_external_checker(repo, tmp_path, monkeypatch):
@@ -72,7 +72,7 @@ def test_diagnostics_in_plan_mode_without_sandbox_runs_no_external_checker(repo,
     monkeypatch.setenv('PATH', f'{bin_dir}:{os.environ["PATH"]}')
     ctx = _ctx(repo, tmp_path, Permissions(mode='plan'))
     out = run(ctx, 'diagnostics', paths=['calc.py'], checkers=['ruff'])
-    assert 'übersprungen' in out and 'Plan-Modus' in out and not (tmp_path / 'RUFF_RAN').exists()
+    assert 'skipped' in out and 'Plan-Modus' in out and not (tmp_path / 'RUFF_RAN').exists()
 
 
 # ---- Blocker 2: the gate sees the patch's real paths; tool and path rules decide together ----------------------
@@ -112,7 +112,7 @@ def test_output_ids_are_internal_names_never_paths(repo, tmp_path):
         with pytest.raises(ToolError, match='ungültig'):
             run(ctx, 'read_output', id=bad)
     ident = ctx.store.put('a\nb', 'x')
-    assert run(ctx, 'read_output', id=f' {ident.lower()} ').startswith(f'{ident} (x) Zeilen 1–2')
+    assert run(ctx, 'read_output', id=f' {ident.lower()} ').startswith(f'{ident} (x) lines 1–2')
 
 
 # ---- Blocker 3: the undo journal is complete (mode, new and deleted files) and honest ---------------------------
@@ -200,24 +200,24 @@ def test_exit_zero_without_summary_is_not_green(repo, tmp_path):
     ctx = _ctx(repo, tmp_path)
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('a - b', 'a + b'))
     out = run(ctx, 'run_tests', command='true')
-    assert 'Ergebnis unbelegt' in out and ctx.facts.tests[-1].state == 'unbekannt'
+    assert 'result unverified' in out and ctx.facts.tests[-1].state == 'unbekannt'
     found = [f for f in run_checks(ctx.ws, ctx.facts, None, 'true', {}) if f.code == 'K5']
-    assert found and not found[0].blocking and 'ohne belastbares Ergebnis' in found[0].text
+    assert found and not found[0].blocking and 'without a reliable result' in found[0].text
 
 
 def test_a_red_summary_with_exit_zero_is_red_in_run_tests(repo, tmp_path):
     ctx = _ctx(repo, tmp_path)
     out = run(ctx, 'run_tests', command='echo "1 failed, 2 passed in 0.1s"')
-    assert out.startswith('Tests rot') and ctx.facts.tests[-1].state == 'rot'
+    assert out.startswith('Tests red') and ctx.facts.tests[-1].state == 'rot'
 
 
 def test_a_file_changed_by_the_test_command_makes_the_run_stale(repo, tmp_path):
     ctx = _ctx(repo, tmp_path)
     ctx.baseline = {}
     out = run(ctx, 'run_tests', command=f'{PYTEST} -q -p no:cacheprovider; echo "# neu" >> calc.py')
-    assert 'während des Laufs geändert' in out and 'calc.py' in out
+    assert 'changed during the run' in out and 'calc.py' in out
     found = [f for f in run_checks(ctx.ws, ctx.facts, None, PYTEST, {}) if f.code == 'K5']
-    assert found and 'Seit dem letzten Testlauf geändert' in found[0].text
+    assert found and 'Changed since the last test run' in found[0].text
 
 
 def test_artifacts_created_by_a_test_run_do_not_make_it_stale(repo, tmp_path):
@@ -250,13 +250,13 @@ def test_a_green_run_of_an_earlier_task_proves_nothing_for_the_next(repo, tmp_pa
     assert not [f for f in run_checks(ctx.ws, ctx.facts, None, PYTEST, {}) if f.code == 'K5']
     ctx.facts.epoch += 1  # the next task (Agent.ask): same file hashes, but the run belongs to the earlier task
     found = [f for f in run_checks(ctx.ws, ctx.facts, None, PYTEST, {}) if f.code == 'K5']
-    assert found and 'keine Tests' in found[0].text
+    assert found and 'no tests ran' in found[0].text
 
 
 # ---- Blocker 5: headless – no success after unusable answers or a bare claim -----------------------------------
 def test_headless_unusable_replies_stop_without_success(repo, cfg):
     result = Agent(cfg, ScriptedModel([step(content='')] * 5), repo).run('Repariere add')
-    assert result.status == 'abgebrochen' and 'keine brauchbare Antwort' in result.report
+    assert result.status == 'abgebrochen' and 'no usable answer' in result.report
 
 
 def test_headless_claim_without_any_change_stays_open(repo, cfg):
@@ -330,7 +330,7 @@ def test_no_fixed_step_limit_but_a_visible_stall_stop(repo, tmp_path):
     assert Config(model=TEST_MODEL).max_steps == 0 and Config(model=TEST_MODEL).correction_steps == 0
     model = ScriptedModel([step(call('read_file', path='gibt-es-nicht.py'))] * 20)
     result = Agent(cfg, model, repo).run('Lies')
-    assert result.status == 'abgebrochen' and 'Stillstand' in result.report and len(model.requests) == 5
+    assert result.status == 'abgebrochen' and 'Stall' in result.report and len(model.requests) == 5
 
 
 def test_progress_resets_the_stall_count(repo, tmp_path):
@@ -346,16 +346,16 @@ def test_progress_resets_the_stall_count(repo, tmp_path):
 def test_a_no_op_edit_is_a_success_without_a_write(repo, tmp_path):
     ctx = _ctx(repo, tmp_path)
     out = run(ctx, 'edit_file', path='calc.py', old_string='return a - b', new_string='return a - b')
-    assert out.startswith('calc.py unverändert') and not ctx.mutations
-    with pytest.raises(ToolError, match='nicht gefunden'):
+    assert out.startswith('calc.py unchanged') and not ctx.mutations
+    with pytest.raises(ToolError, match='not found'):
         run(ctx, 'edit_file', path='calc.py', old_string='gibt es nicht', new_string='gibt es nicht')
 
 
 def test_numbers_are_never_rounded_silently_and_nested_booleans_parse_like_top_level(repo, tmp_path):
     ctx = _ctx(repo, tmp_path)
-    with pytest.raises(ToolError, match='ohne Nachkommastellen'):
+    with pytest.raises(ToolError, match='no decimals'):
         run(ctx, 'read_file', path='calc.py', limit=2.5)
-    assert 'Zeilen 1–2' in run(ctx, 'read_file', path='calc.py', limit=2.0)
+    assert 'lines 1–2' in run(ctx, 'read_file', path='calc.py', limit=2.0)
     (repo / 'd.py').write_text('x = 1\nx = 1\n')
     with pytest.raises(ToolError, match='2×'):  # "false" as text is false, not True
         run(ctx, 'multi_edit', path='d.py', edits=[{'old_string': 'x = 1', 'new_string': 'x = 2', 'replace_all': 'false'}])
@@ -381,9 +381,9 @@ def test_prompt_has_no_rituals_and_names_tool_advice_as_advice(repo):
     from kch.prompt import system_prompt
     text = system_prompt(str(repo))
     assert 'Jede Antwort ruft' not in text and 'Halte zu Beginn' not in text and 'bis grün' not in text
-    assert 'Bei längerer Arbeit' in text and 'passende Prüfung' in text
+    assert 'for longer work' in text and 'a check that fits the task' in text
     edit = build_registry().tools['edit_file'].description
-    assert 'toleriert' in edit and 'muss exakt' not in edit
+    assert 'tolerated' in edit and 'must be exact' not in edit
 
 
 # ---- before the release: the effective request is the human's choice -------------------------------------------
@@ -435,9 +435,9 @@ def test_a_line_longer_than_a_page_goes_on_with_col(repo, tmp_path):
     first = run(ctx, 'read_output', id=ident)
     assert f"read_output(id='{ident}', offset=1, col=1001)" in first
     second = run(ctx, 'read_output', id=ident, offset=1, col=1001)
-    assert 'Zeichen 1001–2000 von 2500' in second and 'col=2001' in second
+    assert 'characters 1001–2000 of 2500' in second and 'col=2001' in second
     third = run(ctx, 'read_output', id=ident, offset=1, col=2001)
-    assert 'Zeichen 2001–2500' in third and f"read_output(id='{ident}', offset=2)" in third
+    assert 'characters 2001–2500' in third and f"read_output(id='{ident}', offset=2)" in third
 
 
 def test_read_output_fits_the_rest_of_the_step_budget(repo, tmp_path):
@@ -445,7 +445,7 @@ def test_read_output_fits_the_rest_of_the_step_budget(repo, tmp_path):
     ident = ctx.store.put('\n'.join('x' * 50 for _ in range(400)), 'gross')
     ctx.turn_room = 2000
     out = run(ctx, 'read_output', id=ident)
-    assert len(out) < 2100 and 'weitere' in out
+    assert len(out) < 2100 and 'more' in out
 
 
 def test_continuations_keep_every_option(repo, tmp_path):
@@ -564,7 +564,7 @@ def test_dead_helpers_are_gone_and_notes_read_gets_the_fact():
     assert not hasattr(sandbox, 'risky_reason') and not hasattr(notepad.Notepad, 'is_empty')
     with pytest.raises(ToolError) as err:
         build_registry().parse('notes_read', '{}')
-    assert 'kein Lesewerkzeug' in str(err.value) and 'Meintest du notes_write' not in str(err.value)
+    assert 'no read tool' in str(err.value) and 'Did you mean notes_write' not in str(err.value)
 
 
 def test_close_goes_on_after_a_failing_resource(repo, cfg, monkeypatch):

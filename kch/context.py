@@ -22,7 +22,7 @@ from typing import Optional
 from .config import ESTIMATE_CHARS_PER_TOKEN, Config
 
 OFFLOAD_MIN_CHARS = 600
-OFFLOAD_MARK = '[ausgelagert'
+OFFLOAD_MARK = ('[offloaded', '[ausgelagert')  # also the German stub of older sessions
 
 
 IMAGE_CHARS = 4500  # planning value for one screenshot (~1500 tokens) until the usage anchor measures it
@@ -126,7 +126,7 @@ def offload_old_results(messages: list[dict], start: int, cfg: Config, store) ->
     for msg in messages[start:limit]:
         if msg.get('_image') and isinstance(msg.get('content'), list):
             removed += content_chars(msg['content'])
-            msg['content'] = f'[Bild ausgelagert: {msg["_image"]} – bei Bedarf neuen Screenshot machen]'
+            msg['content'] = f'[Image offloaded: {msg["_image"]} – take a new screenshot if needed]'
             removed -= len(msg['content'])
             count += 1
             continue
@@ -135,7 +135,7 @@ def offload_old_results(messages: list[dict], start: int, cfg: Config, store) ->
             continue
         ident = msg.get('_stored') or store.put(content, msg.get('_label', 'Werkzeugausgabe'))
         msg['_stored'] = ident
-        msg['content'] = store.reference(ident, store.get(ident), 'ausgelagert')
+        msg['content'] = store.reference(ident, store.get(ident), 'offloaded')
         count += 1
         removed += len(content) - len(msg['content'])
     return count, removed

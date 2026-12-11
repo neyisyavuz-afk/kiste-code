@@ -59,7 +59,7 @@ def test_non_utf8_file_is_not_rewritten(ctx, repo):
             run(ctx, name, **args)
         assert 'UTF-8' in str(err.value)
     assert (repo / 'latin.py').read_bytes() == data
-    assert 'nicht UTF-8' in run(ctx, 'read_file', path='latin.py')
+    assert 'not UTF-8' in run(ctx, 'read_file', path='latin.py')
 
 
 # ---- apply_patch -------------------------------------------------------------------------------
@@ -68,7 +68,7 @@ def test_patch_line_without_prefix_is_an_error_not_a_partial_patch(ctx, repo):
              '\n\ndef mul(a, b):\n-    return a * b\n+    return a ** b\n')  # "def mul" lacks its " " prefix
     with pytest.raises(ToolError) as err:
         run(ctx, 'apply_patch', patch=patch)
-    assert 'Präfix' in str(err.value)
+    assert 'prefix' in str(err.value)
     assert 'return a - b' in (repo / 'calc.py').read_text()
 
 
@@ -294,7 +294,7 @@ def test_task_message_carries_orientation(repo, cfg):
     model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
     Agent(cfg, model, repo).run('Schau dich um')
     task = model.requests[0]['messages'][1]['content']
-    assert task.startswith('Auftrag:\nSchau dich um')
+    assert task.startswith('Task:\nSchau dich um')
     assert 'Branch main' in task and 'tests/ (1 Dateien)' in task and 'calc.py' in task and 'pytest' in task
 
 

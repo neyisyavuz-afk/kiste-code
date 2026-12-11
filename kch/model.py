@@ -169,7 +169,7 @@ def parse_text_tool_calls(content: str) -> tuple[str, list[ToolCall]]:
         try:
             data = load_arguments(block)
             if not isinstance(data, dict):
-                raise ValueError('kein Objekt')
+                raise ValueError('not an object')
         except ValueError:
             # The loop answers with a concrete JSON error (the name, if readable, for context).
             name = _JSON_NAME.search(block)
@@ -207,9 +207,9 @@ def reply_from_payload(payload: dict) -> Reply:
     try:
         choice = payload['choices'][0]
     except (KeyError, IndexError, TypeError):
-        raise ModelError(f'Antwort ohne choices: {str(payload)[:300]}') from None
+        raise ModelError(f'Reply without choices: {str(payload)[:300]}') from None
     if not isinstance(choice, dict):
-        raise ModelError(f'Antwort ohne lesbare choices: {str(payload)[:300]}')
+        raise ModelError(f'Reply without readable choices: {str(payload)[:300]}')
     msg = _dict(choice.get('message'))
     content = _text_of(msg.get('content'))
     reasoning = _text_of(msg.get('reasoning_content')) or _text_of(msg.get('reasoning'))
@@ -343,7 +343,7 @@ def _stream_payload(lines: Iterable[bytes], on_delta: Optional[Callable[[str, st
         if isinstance(chunk.get('usage'), dict):
             usage = chunk['usage']
         if chunk.get('error'):
-            raise ModelError(f'Fehler im Stream: {str(chunk["error"])[:500]}')
+            raise ModelError(f'Error in stream: {str(chunk["error"])[:500]}')
         for choice in chunk.get('choices') or []:
             if not isinstance(choice, dict):
                 continue
@@ -380,9 +380,9 @@ def _stream_payload(lines: Iterable[bytes], on_delta: Optional[Callable[[str, st
         try:
             return json.loads('\n'.join(other))
         except ValueError:
-            raise ModelError(f'Antwort weder Stream noch JSON: {" ".join(other)[:300]}') from None
+            raise ModelError(f'Reply neither stream nor JSON: {" ".join(other)[:300]}') from None
     if not done and not finish:  # a provider without [DONE] ends with a finish_reason; neither: cut in transport
-        raise StreamCutError('Stream ohne Ende ([DONE]/finish_reason) abgebrochen – Antwort unvollständig')
+        raise StreamCutError('Stream cut off without an end ([DONE]/finish_reason) – reply incomplete')
     message: dict[str, Any] = {'role': 'assistant', 'content': ''.join(content) or None}
     for key, parts in reasoning.items():
         message[key] = ''.join(parts)
@@ -575,25 +575,25 @@ class OpenAIChatModel:
                         delay *= 2
                         continue
                     raise ModelError(server_error) from None
-                raise ModelError(f'HTTP {err.code} von {url}: {text[:500]}') from None
+                raise ModelError(f'HTTP {err.code} from {url}: {text[:500]}') from None
             except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, OSError) as err:
                 if attempt < self.retries:  # a restarting vLLM: 2+4+8+16+32 s
                     self._back_off(delay)
                     delay *= 2
                     continue
                 if server_error:  # the 500 was the server dying; its hint matters more than the refused retries
-                    raise ModelError(f'{server_error} Danach nicht mehr erreichbar: {err} '
-                                     '(Sitzung bleibt gespeichert: kch resume last)') from None
-                raise ModelError(f'Endpoint {url} nicht erreichbar nach {self.retries + 1} Versuchen: {err} '
-                                 '(Sitzung bleibt gespeichert: kch resume last)') from None
+                    raise ModelError(f'{server_error} Unreachable afterwards: {err} '
+                                     '(session stays saved: kch resume last)') from None
+                raise ModelError(f'Endpoint {url} unreachable after {self.retries + 1} attempts: {err} '
+                                 '(session stays saved: kch resume last)') from None
         raise ModelError('unreachable')
 
 
 def _server_error(cfg: Config, url: str, code: int, text: str) -> str:
     from .models import server_error_hint
     hint = server_error_hint(cfg)
-    what = 'vLLM-Log prüfen (z. B. CUDA out of memory)' if _local(url) else 'Status/Log des Anbieters prüfen'
-    return f'Modellserver-Fehler {code} – {what}' + (f'; {hint}' if hint else '') + f'. Antwort von {url}: {text[:500]}'
+    what = 'check the vLLM log (e.g. CUDA out of memory)' if _local(url) else 'check the provider status/log'
+    return f'Model server error {code} – {what}' + (f'; {hint}' if hint else '') + f'. Reply from {url}: {text[:500]}'
 
 
 class ScriptedModel:
@@ -622,5 +622,5 @@ class ScriptedModel:
         if callable(self.script):
             return self.script(sent, tools, index)
         if index >= len(self.script):
-            return Reply(content='(Skript zu Ende)')
+            return Reply(content='(script ended)')
         return self.script[index]

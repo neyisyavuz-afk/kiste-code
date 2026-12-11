@@ -52,7 +52,7 @@ def test_call_cut_by_length_is_not_executed(repo, tmp_path):
     server, agent, result = run_fake(tmp_path, repo, script, max_reply_tokens=300)
     assert not (repo / 'big.py').exists()
     answer = tool_texts(server.requests[1])[-1]
-    assert 'abgeschnitten' in answer.lower() and 'nicht ausgeführt' in answer
+    assert 'cut off' in answer.lower() and 'not run' in answer
     assert result.status != 'abgebrochen' and not server.errors
 
 
@@ -66,7 +66,7 @@ def test_broken_json_tool_call_gets_error_and_replay_stays_valid(repo, tmp_path)
         return FINISH
     server, agent, result = run_fake(tmp_path, repo, script)
     assert not server.errors, server.errors
-    assert 'kein gültiges JSON' in tool_texts(server.requests[1])[-1]
+    assert 'not valid JSON' in tool_texts(server.requests[1])[-1]
     assert result.status != 'abgebrochen'
 
 
@@ -92,7 +92,7 @@ def test_reasoning_only_and_empty_replies_get_a_nudge(repo, tmp_path):
         return xml_call('finish', summary='Analyse fertig', result='keine_aenderung_noetig')
     server, agent, result = run_fake(tmp_path, repo, script)
     assert len(server.requests) == 3
-    assert any('weder einen Werkzeugaufruf' in u for u in users(server.requests[1]))
+    assert any('neither a tool call' in u for u in users(server.requests[1]))
     assert 'Analyse fertig' in result.report and result.status == 'abgeschlossen'
 
 
@@ -103,7 +103,7 @@ def test_broken_tool_markup_in_plain_text_is_not_a_finish(repo, tmp_path):
         return FINISH
     server, agent, result = run_fake(tmp_path, repo, script)
     assert len(server.requests) == 2
-    assert any('Werkzeugaufruf' in u and 'Format' in u for u in users(server.requests[1]))
+    assert any('tool call' in u and 'format' in u for u in users(server.requests[1]))
 
 
 def test_bare_function_block_without_tool_call_wrapper_runs(repo, tmp_path):
@@ -120,7 +120,7 @@ def test_endless_truncated_reasoning_stops_visibly(repo, tmp_path):
     server, agent, result = run_fake(tmp_path, repo, lambda body, i: '<think>' + 'hmm ' * 5000,
                                      max_reply_tokens=200, max_steps=20)
     assert len(server.requests) == 3
-    assert result.status == 'abgebrochen' and 'Antwortlimit' in result.report
+    assert result.status == 'abgebrochen' and 'answer limit' in result.report
 
 
 def test_served_window_smaller_than_configured_recovers(repo, tmp_path):
@@ -149,7 +149,7 @@ def test_hallucinated_parameter_names_and_tool_names(repo, tmp_path):
     server, agent, result = run_fake(tmp_path, repo, script)
     first, second = tool_texts(server.requests[1])[-2:]
     assert 'def add' in first
-    assert 'read_file' in second and 'Meintest du' in second
+    assert 'read_file' in second and 'Did you mean' in second
 
 
 def test_identical_successful_calls_get_a_hint(repo, cfg):
@@ -157,7 +157,7 @@ def test_identical_successful_calls_get_a_hint(repo, cfg):
     model = ScriptedModel(calls + [step(call('finish', summary='x', result='keine_aenderung_noetig'))])
     Agent(cfg, model, repo).run('Lies')
     last_result = [m for m in model.requests[3]['messages'] if m['role'] == 'tool'][-1]['content']
-    assert 'gleiches Ergebnis' in last_result
+    assert 'same result' in last_result
 
 
 def test_internal_error_still_writes_a_report(repo, cfg):

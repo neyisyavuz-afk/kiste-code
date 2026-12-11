@@ -46,7 +46,7 @@ def test_apply_patch_is_all_or_nothing_also_when_a_write_fails(ctx, repo, monkey
             raise OSError(28, 'No space left on device')
         return real(src, dst)
     monkeypatch.setattr(os, 'replace', failing)
-    with pytest.raises(ToolError, match='zurückgenommen'):
+    with pytest.raises(ToolError, match='rolled back'):
         run(ctx, 'apply_patch', patch=patch)
     assert (repo / 'calc.py').read_text() == before and (repo / 'b.py').read_text() == 'b = 1\n'
     assert not list(repo.rglob('.kch-*'))
@@ -81,7 +81,7 @@ def test_repeated_old_string_shows_the_places_with_neighbour_lines(ctx, repo):
     with pytest.raises(ToolError) as err:
         run(ctx, 'edit_file', path='dup.py', old_string='    return 0', new_string='    return 1')
     text = str(err.value)
-    assert '2× vor (Zeilen 2, 6)' in text and 'def a():' in text and 'def b():' in text and '    2*|' in text
+    assert 'occurs 2× (lines 2, 6)' in text and 'def a():' in text and 'def b():' in text and '    2*|' in text
 
 
 def test_rewrite_of_an_existing_file_answers_with_an_overview_not_the_whole_diff(ctx, repo):
@@ -95,7 +95,7 @@ def test_rewrite_of_an_existing_file_answers_with_an_overview_not_the_whole_diff
 # ---- P1 ------------------------------------------------------------------------------------------------------
 def test_rule_4_asks_for_a_proof_of_the_riskiest_contract_behaviour():
     # 0.4.4: the contract proof stays; no fixed browser size in the prompt (K11 only when the task asks for it)
-    assert 'Außenvertrag' in SYSTEM_PROMPT and '390x844' not in SYSTEM_PROMPT and 'Fehlerpfad samt Aufräumen' in SYSTEM_PROMPT
+    assert 'outside contract' in SYSTEM_PROMPT and '390x844' not in SYSTEM_PROMPT and 'error path including cleanup' in SYSTEM_PROMPT
 
 
 def test_signature_breaks_are_facts_of_the_two_asts():
@@ -104,8 +104,8 @@ def test_signature_breaks_are_facts_of_the_two_asts():
     assert signature_breaks(old, old.replace('path, default=None', 'path, default=None, region=None')) == []
     moved = signature_breaks(old, old.replace('path, default=None', 'path, region=None, default=None'))
     assert len(moved) == 1 and 'resolve(path, default=None) → resolve(path, region=None, default=None)' in moved[0]
-    assert 'neuer Pflichtparameter b' in signature_breaks(old, old.replace('self, a', 'self, a, b'))[0]
-    assert 'resolve entfernt' in signature_breaks(old, 'class R:\n    def __init__(self, a):\n        pass\n')
+    assert 'new required parameter b' in signature_breaks(old, old.replace('self, a', 'self, a, b'))[0]
+    assert 'resolve removed' in signature_breaks(old, 'class R:\n    def __init__(self, a):\n        pass\n')
 
 
 def test_k10_is_a_hint_of_the_first_finish_and_never_opens_the_task(repo, cfg):
@@ -117,7 +117,7 @@ def test_k10_is_a_hint_of_the_first_finish_and_never_opens_the_task(repo, cfg):
     model = ScriptedModel(plan)
     result = Agent(cfg, model, repo).run('Signatur ändern')
     answer = [m['content'] for m in model.requests[3]['messages'] if m['role'] == 'tool'][-1]
-    assert '[K10, Hinweis]' in answer and 'add(a, b) → add(a, c=0, b=0)' in answer
+    assert '[K10, hint]' in answer and 'add(a, b) → add(a, c=0, b=0)' in answer
     assert result.status != 'abgebrochen' and not any(f.blocking for f in result.findings_after)
     hints = result.report.split('## Hinweise', 1)[1].split('##', 1)[0]
     assert 'K10' in hints and 'K10' not in result.report.split('## Offene Punkte', 1)[1].split('##', 1)[0]
@@ -133,12 +133,12 @@ def test_k11_ui_change_needs_a_narrow_browser_check_of_its_current_state(repo, c
     from functools import partial
     checks = partial(run_checks, task='Die Leiste muss mobil (Handy) passen')
     found = [f for f in checks(ws, facts, None, '', agent.baseline, browser=True) if f.code == 'K11']
-    assert found and not found[0].blocking and 'kein erfolgreicher Browser-Check' in found[0].text
+    assert found and not found[0].blocking and 'no successful browser check' in found[0].text
     assert not [f for f in checks(ws, facts, None, '', agent.baseline, browser=False) if f.code == 'K11']
     snap = take_snapshot(ws)
     facts.probes.append(Probe(1, 'browser', 'http://127.0.0.1:8000/', '1280x900', 'kein Überlauf', snap))
     wide = [f for f in checks(ws, facts, None, '', agent.baseline, browser=True) if f.code == 'K11']
-    assert wide and 'geprüft nur bei 1280x900' in wide[0].text
+    assert wide and 'checked only at 1280x900' in wide[0].text
     facts.probes.append(Probe(2, 'browser', 'http://127.0.0.1:8000/', '390x844', 'kein Überlauf', snap))
     assert not [f for f in checks(ws, facts, None, '', agent.baseline, browser=True) if f.code == 'K11']
     (repo / 'style.css').write_text('.bar { display: flex; flex-wrap: wrap; }\n')  # changed since: stale again
@@ -165,7 +165,7 @@ def _small(tmp_path):
 def _chatty(stop_after=30):
     def script(messages, tools, i):
         tokens = estimate(messages)
-        if last_user(messages).startswith('[Kontextgrenze]'):
+        if last_user(messages).startswith('[Context boundary]'):
             return step(call('notes_write', text='## Ziel\nLogs\n'), prompt_tokens=tokens)
         if i >= stop_after:
             return step(call('finish', summary='ok', result='keine_aenderung_noetig'), prompt_tokens=tokens)
@@ -230,7 +230,7 @@ def test_green_test_output_is_its_end_and_a_stored_reference(repo, cfg):
     model = ScriptedModel(plan)
     Agent(cfg, model, repo).run('Teste')
     answer = [m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool'][-1]
-    assert 'Tests grün' in answer and 'read_output(id=' in answer and 'test_many.py::test_3 PASSED' not in answer
+    assert 'Tests green' in answer and 'read_output(id=' in answer and 'test_many.py::test_3 PASSED' not in answer
     assert 'passed' in answer.splitlines()[-1]
 
 
@@ -252,7 +252,7 @@ def test_staging_failure_removes_partial_file_and_created_parents(ctx, repo, mon
         return real_stage(path, state)
 
     monkeypatch.setattr(tools, '_stage', partial_write)
-    with pytest.raises(ToolError, match='nichts geschrieben'):
+    with pytest.raises(ToolError, match='nothing written'):
         run(ctx, 'apply_patch', patch=CHANGE_B + '--- /dev/null\n+++ b/new/deep/a.txt\n@@ -0,0 +1 @@\n+x\n')
     assert (repo / 'b.txt').read_text() == 'before\n'
     assert not (repo / 'new').exists()
@@ -284,11 +284,11 @@ def test_rollback_restores_crlf_and_mode_and_names_only_unrestored_paths(ctx, re
         backups = list(repo.rglob('.kch-*/before'))
         assert len(backups) == 1 and backups[0].read_bytes() == before
         assert str(backups[0]) in str(exc.value)
-        assert 'Teil-Rollback, nicht wiederhergestellt: calc.py' in str(exc.value)
+        assert 'partial rollback, not restored: calc.py' in str(exc.value)
         assert not calc.exists()
     else:
         assert not list(repo.rglob('.kch-*'))
-        assert 'zurückgenommen' in str(exc.value)
+        assert 'rolled back' in str(exc.value)
         assert calc.read_bytes() == before and calc.stat().st_mode & 0o777 == 0o751
 
 
@@ -308,7 +308,7 @@ def test_commit_refuses_a_competing_edit_before_touching_any_target(ctx, repo, m
         return written
 
     monkeypatch.setattr(tools, '_stage', stage_and_edit)
-    with pytest.raises(ToolError, match='Ausgangsstand.*geändert'):
+    with pytest.raises(ToolError, match='original state.*changed'):
         run(ctx, 'apply_patch', patch=DELETE_CALC + CHANGE_B)
     assert b_file.read_text() == 'human\n' and calc.read_bytes() == original
     assert not list(repo.rglob('.kch-*'))
@@ -329,12 +329,12 @@ def test_patch_rename_after_edit_has_one_state_per_path_and_keeps_crlf_and_mode(
 def test_patch_add_delete_and_delete_add_use_the_planned_state(ctx, repo):
     add = '--- /dev/null\n+++ b/a.txt\n@@ -0,0 +1 @@\n+new\n'
     delete = '--- a/a.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-new\n'
-    assert '0 Datei(en)' in run(ctx, 'apply_patch', patch=add + delete)
+    assert '0 file(s)' in run(ctx, 'apply_patch', patch=add + delete)
     assert not (repo / 'a.txt').exists() and ctx.mutations == []
     path = repo / 'a.txt'
     path.write_text('old\n')
     path.chmod(0o750)
-    assert '1 Datei(en)' in run(ctx, 'apply_patch', patch=delete.replace('-new', '-old') + add)
+    assert '1 file(s)' in run(ctx, 'apply_patch', patch=delete.replace('-new', '-old') + add)
     assert path.read_text() == 'new\n' and path.stat().st_mode & 0o777 == 0o750
     assert [m['kind'] for m in ctx.mutations] == ['existing']
 
@@ -342,7 +342,7 @@ def test_patch_add_delete_and_delete_add_use_the_planned_state(ctx, repo):
 def test_delete_requires_matching_hunks(ctx, repo):
     path = repo / 'calc.py'
     before = path.read_bytes()
-    with pytest.raises(ToolError, match='Hunk.*passt nicht'):
+    with pytest.raises(ToolError, match='hunk.*does not match'):
         run(ctx, 'apply_patch', patch=DELETE_CALC.replace('return a - b', 'unexpected'))
     assert path.read_bytes() == before
 
@@ -393,7 +393,7 @@ def test_cleanup_warning_records_success(ctx, repo, monkeypatch):
         raise OSError('cleanup failed')
     monkeypatch.setattr(tools.shutil, 'rmtree', fail)
     text = run(ctx, 'write_file', path='new.txt', content='hello')
-    assert 'Warnung: Aufräumen fehlgeschlagen' in text and text.endswith('.')
+    assert 'Warning: cleanup failed' in text and text.endswith('.')
     assert ctx.facts.known['new.txt'] == tools.file_hash(repo / 'new.txt')
     assert ctx.mutations[-1]['path'] == 'new.txt'
 
@@ -402,7 +402,7 @@ def test_patch_delete_requires_hunks_and_binary_rename(ctx, repo):
     src = repo / 'binary.dat'
     src.write_bytes(b'\xff\x00')
     src.chmod(0o751)
-    with pytest.raises(ToolError, match='Löschhunks'):
+    with pytest.raises(ToolError, match='deletion hunks'):
         run(ctx, 'apply_patch', patch='--- a/binary.dat\n+++ /dev/null\n')
     run(ctx, 'apply_patch', patch='--- a/binary.dat\n+++ b/moved.dat\n')
     assert not src.exists() and (repo / 'moved.dat').read_bytes() == b'\xff\x00'

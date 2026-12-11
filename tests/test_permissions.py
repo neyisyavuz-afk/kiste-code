@@ -113,9 +113,9 @@ def test_plan_mode_refuses_edits_and_tells_the_model(repo, cfg):
                            step(call('finish', summary='Plan: calc.add fixen', result='keine_aenderung_noetig'))])
     result = Agent(cfg, model, repo, approver=approve_all).run('Repariere add')
     assert result.status == 'abgeschlossen', result.report
-    assert 'Plan-Modus' in model.requests[0]['messages'][1]['content']
+    assert 'Plan mode' in model.requests[0]['messages'][1]['content']
     tools = [m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool']
-    assert tools[0].startswith('Notizblock') or 'notes' in tools[0].lower() or 'plan' in tools[0].lower()
+    assert tools[0].startswith('Notepad') or 'notes' in tools[0].lower() or 'plan' in tools[0].lower()
     assert 'Plan-Modus' in tools[1] and 'return a - b' in (repo / 'calc.py').read_text()
 
 

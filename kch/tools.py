@@ -2,7 +2,7 @@
 
 Rules every tool follows:
 * Results are small and paged (``offset``/``limit``); a short view names how much more there is
-  and the exact next call (``… weitere 120: search(..., offset=51)``).
+  and the exact next call (``… 120 more: search(..., offset=51)``).
 * A refusal or error names the value received and what is allowed, so the model can correct
   instead of trying again blindly.
 * File access stays inside the repository (``Workspace``); risky shell commands need a human.
@@ -194,16 +194,16 @@ def committed_since(ws: Workspace) -> tuple[int, list[str]]:
 PATHS_SHOWN = 30  # paths named in a fact line; the count is always exact
 
 
-def path_list(paths, shown: int = PATHS_SHOWN, empty: str = 'nichts') -> str:
-    """A count plus the first ``shown`` paths, e.g. "3 Dateien: a.py, b.py, c.py"."""
+def path_list(paths, shown: int = PATHS_SHOWN, empty: str = 'none') -> str:
+    """A count plus the first ``shown`` paths, e.g. "3 files: a.py, b.py, c.py"."""
     paths = sorted(paths)
     if not paths:
         return empty
     head = ', '.join(paths[:shown])
-    noun = 'Datei' if len(paths) == 1 else 'Dateien'
+    noun = 'file' if len(paths) == 1 else 'files'
     if len(paths) <= shown:
         return f'{len(paths)} {noun}: {head}'
-    return f'{len(paths)} {noun}, die ersten {shown}: {head} (+{len(paths) - shown} weitere, git_status zeigt alle)'
+    return f'{len(paths)} {noun}, the first {shown}: {head} (+{len(paths) - shown} more, git_status shows all)'
 
 
 def take_snapshot(ws: Workspace) -> dict:
@@ -218,7 +218,7 @@ class Probe:
     kind: str          # browser
     target: str        # URL (browser)
     scope: str         # viewport WxH (browser)
-    result: str        # the facts in one line, e.g. "kein Überlauf · Überlappungen: keine"
+    result: str        # the facts in one line, e.g. "no overflow · overlaps: none"
     snapshot: dict = field(default_factory=dict)
 
 
@@ -289,8 +289,8 @@ def _props(required: list[str] | None = None, **props: dict) -> dict:
             'additionalProperties': False}
 
 
-_TYPE_NAMES = {'string': 'Text', 'integer': 'ganze Zahl', 'boolean': 'true/false',
-               'array': 'Liste', 'object': 'Objekt'}
+_TYPE_NAMES = {'string': 'text', 'integer': 'integer', 'boolean': 'true/false',
+               'array': 'list', 'object': 'object'}
 
 
 def _coerce_arg(tool: str, name: str, value: Any, spec: dict) -> Any:
@@ -301,18 +301,18 @@ def _coerce_arg(tool: str, name: str, value: Any, spec: dict) -> Any:
         return value
     if kind == 'integer':
         if isinstance(value, bool) or not isinstance(value, (int, str, float)):
-            raise ToolError(f'{tool}: {name} erhalten {value!r}; erlaubt: ganze Zahl')
+            raise ToolError(f'{tool}: {name} got {value!r}; allowed: integer')
         try:
             number = float(str(value).strip()) if not isinstance(value, int) else value
         except ValueError:
-            raise ToolError(f'{tool}: {name} erhalten {value!r}; erlaubt: ganze Zahl') from None
+            raise ToolError(f'{tool}: {name} got {value!r}; allowed: integer') from None
         if isinstance(number, float):
             if not number.is_integer():  # never rounded silently: 2.5 lines is no line number
-                raise ToolError(f'{tool}: {name} erhalten {value!r}; erlaubt: ganze Zahl (ohne Nachkommastellen)')
+                raise ToolError(f'{tool}: {name} got {value!r}; allowed: integer (no decimals)')
             number = int(number)
         low = spec.get('minimum')
         if low is not None and number < low:
-            raise ToolError(f'{tool}: {name} erhalten {number}; erlaubt: ≥ {low}')
+            raise ToolError(f'{tool}: {name} got {number}; allowed: ≥ {low}')
         return number
     if kind == 'boolean':
         if isinstance(value, bool):
@@ -322,13 +322,13 @@ def _coerce_arg(tool: str, name: str, value: Any, spec: dict) -> Any:
             return True
         if text in ('false', '0', 'nein', 'no'):
             return False
-        raise ToolError(f'{tool}: {name} erhalten {value!r}; erlaubt: true oder false')
+        raise ToolError(f'{tool}: {name} got {value!r}; allowed: true or false')
     if kind == 'string':
         if isinstance(value, (dict, list)):
-            raise ToolError(f'{tool}: {name} erhalten {type(value).__name__}; erlaubt: Text')
+            raise ToolError(f'{tool}: {name} got {type(value).__name__}; allowed: text')
         value = str(value)
         if 'enum' in spec and value not in spec['enum']:
-            raise ToolError(f'{tool}: {name} erhalten {value!r}; erlaubt: {", ".join(map(str, spec["enum"]))}')
+            raise ToolError(f'{tool}: {name} got {value!r}; allowed: {", ".join(map(str, spec["enum"]))}')
         return value
     if kind == 'array' and isinstance(value, str):
         try:
@@ -357,8 +357,8 @@ TOOL_SUGGESTIONS = {'bash': 'shell', 'run_shell_command': 'shell', 'execute_comm
 
 
 # Invented tools whose nearest name would mislead (notes_read → notes_write would replace the notes): the fact instead.
-TOOL_FACTS = {'notes_read': ' Der Notizblock hat kein Lesewerkzeug: er steht nach jeder Kontextgrenze wörtlich im Kontext '
-                            '(notes_write ersetzt ihn ganz; ältere Werkzeugausgaben: read_output).'}
+TOOL_FACTS = {'notes_read': ' The notepad has no read tool: it is in the context verbatim after every context boundary '
+                            '(notes_write replaces it whole; older tool outputs: read_output).'}
 
 
 def _suggest(name: str, choices) -> str:
@@ -367,7 +367,7 @@ def _suggest(name: str, choices) -> str:
     choices = list(choices)
     hit = TOOL_SUGGESTIONS.get(name.lower())
     close = [hit] if hit in choices else difflib.get_close_matches(name, choices, n=2, cutoff=0.6)
-    return f' Meintest du {" oder ".join(close)}?' if close else ''
+    return f' Did you mean {" or ".join(close)}?' if close else ''
 
 
 class Registry:
@@ -380,16 +380,16 @@ class Registry:
     def parse(self, name: str, raw_args: str) -> tuple[Tool, dict]:
         tool = self.tools.get(name)
         if tool is None:
-            raise ToolError(f'Unbekanntes Werkzeug {name!r};{_suggest(name, self.tools)} erlaubt: {", ".join(self.tools)}')
+            raise ToolError(f'Unknown tool {name!r};{_suggest(name, self.tools)} allowed: {", ".join(self.tools)}')
         try:
             args = json.loads(raw_args, strict=False) if raw_args and raw_args.strip() else {}
         except json.JSONDecodeError as err:
             near = raw_args[max(0, err.pos - 30):err.pos + 30]
-            raise ToolError(f'{name}: Argumente sind kein gültiges JSON (Zeichen {err.pos + 1}, nahe {near!r}): '
-                            f'{err.msg}. Nichts ausgeführt. Erlaubt: ein JSON-Objekt mit '
+            raise ToolError(f'{name}: arguments are not valid JSON (character {err.pos + 1}, near {near!r}): '
+                            f'{err.msg}. Nothing run. Allowed: a JSON object with '
                             f'{", ".join(tool.parameters["properties"])}') from None
         if not isinstance(args, dict):
-            raise ToolError(f'{name}: Argumente erhalten {type(args).__name__}; erlaubt: JSON-Objekt')
+            raise ToolError(f'{name}: arguments got {type(args).__name__}; allowed: JSON object')
         props = tool.parameters['properties']
         if name == 'notes_write':
             args = _old_notes_args(args)
@@ -402,13 +402,13 @@ class Registry:
         unknown = [k for k in args if k not in props]
         if unknown and not tool.free_args:
             hints = [f'{k} -> {m[0]}' for k in unknown if (m := difflib.get_close_matches(k, props, n=1, cutoff=0.6))]
-            raise ToolError(f'{name}: unbekannte Parameter {", ".join(unknown)}; erlaubt: {", ".join(props)}'
-                            + (f' (Meintest du {", ".join(hints)}?)' if hints else ''))
+            raise ToolError(f'{name}: unknown parameters {", ".join(unknown)}; allowed: {", ".join(props)}'
+                            + (f' (Did you mean {", ".join(hints)}?)' if hints else ''))
         missing = [k for k in tool.parameters.get('required', []) if k not in args or args[k] is None]
         if missing:
-            needs = ', '.join(f'{k} ({_TYPE_NAMES.get(t, "Wert") if isinstance(t := (props[k] or {}).get("type") if isinstance(props[k], dict) else None, str) else "Wert"})'
+            needs = ', '.join(f'{k} ({_TYPE_NAMES.get(t, "value") if isinstance(t := (props[k] or {}).get("type") if isinstance(props[k], dict) else None, str) else "value"})'
                               for k in missing)
-            raise ToolError(f'{name}: Pflichtparameter fehlt: {needs}')
+            raise ToolError(f'{name}: required parameter missing: {needs}')
         clean = {k: v if k in tool.loose else _coerce_arg(name, k, v, props.get(k, {}))
                  for k, v in args.items() if v is not None}
         return tool, clean
@@ -416,7 +416,7 @@ class Registry:
 
 def _old_notes_args(args: dict) -> dict:
     """notes_write of 0.3 (state={…}, add=[…], retire=[…]): the sections of ``state`` are replaced or added in
-    the text and ``add`` goes to "## Notizen" – the rest of the notes stays (notepad.OldSections); ``retire``
+    the text and ``add`` goes to "## Notes" – the rest of the notes stays (notepad.OldSections); ``retire``
     has no place in a text notepad and is dropped. The call works instead of failing."""
     state = args.get('state')
     if 'add' not in args and 'retire' not in args and not isinstance(state, dict):
@@ -443,7 +443,7 @@ def _diff(rel: str, before: str, after: str) -> str:
     lines = list(difflib.unified_diff(before.splitlines(keepends=True), after.splitlines(keepends=True),
                                       f'a/{rel}', f'b/{rel}', n=2))
     if not lines:
-        return '(keine Änderung)'
+        return '(no change)'
     text = ''.join(l if l.endswith('\n') else l + '\n' for l in lines)
     return text.rstrip('\n')
 
@@ -479,7 +479,7 @@ def syntax_problem_text(text: str, suffix: str, name: str = '<text>') -> Optiona
                 return None
             yaml.safe_load(text)
     except SyntaxError as err:
-        return f'Zeile {err.lineno}: {err.msg}'
+        return f'line {err.lineno}: {err.msg}'
     except Exception as err:  # json/toml/yaml errors carry their own position
         return str(err)[:400]
     return None
@@ -554,27 +554,27 @@ def _note_syntax(full: Path, before: Optional[str] = None) -> str:
     if not problem:
         return ''
     if before and syntax_problem_text(before, full.suffix.lower(), str(full)):
-        return f'\nHinweis: Syntaxfehler bestand schon vor dieser Änderung: {problem}'
-    return f'\nACHTUNG Syntaxfehler: {problem}'
+        return f'\nNote: syntax error existed before this change: {problem}'
+    return f'\nWARNING syntax error: {problem}'
 
 
 def _read_text(full: Path, rel: str) -> str:
     """Read text for display, replacing undecodable bytes."""
     if full.is_dir():
-        raise ToolError(f'path {rel!r} ist ein Verzeichnis; erlaubt: Datei. Inhalt mit glob(path={rel!r})')
+        raise ToolError(f'path {rel!r} is a directory; allowed: file. Contents with glob(path={rel!r})')
     return _decode_text(full.read_bytes(), rel, for_edit=False)
 
 
 def _decode_text(data: bytes, rel: str, for_edit: bool = True) -> str:
     if b'\0' in data[:8192]:
-        raise ToolError(f'{rel!r} ist eine Binärdatei ({len(data)} Bytes); erlaubt: Textdateien')
+        raise ToolError(f'{rel!r} is a binary file ({len(data)} bytes); allowed: text files')
     try:
         return data.decode('utf-8')
     except UnicodeDecodeError as err:
         if for_edit:
-            raise ToolError(f'{rel!r} ist nicht UTF-8 kodiert (Byte {err.start}); nichts geändert. edit_file bearbeitet nur '
-                            'UTF-8 (andere Bytes würden zerstört). Alternative: write_file mit dem vollständigen neuen Inhalt '
-                            'oder Umwandeln per shell (z. B. iconv).') from None
+            raise ToolError(f'{rel!r} is not UTF-8 encoded (byte {err.start}); nothing changed. edit_file edits only '
+                            'UTF-8 (other bytes would be destroyed). Alternative: write_file with the complete new content '
+                            'or convert via shell (e.g. iconv).') from None
         return data.decode('utf-8', 'replace')
 
 
@@ -636,7 +636,7 @@ def _closest(content: str, old: str) -> str:
     if best < 0.4:
         return ''
     excerpt = '\n'.join(f'{best_i + k + 1:>5}| {l}' for k, l in enumerate(lines[best_i:best_i + n][:15]))
-    return f' Ähnlichste Stelle ab Zeile {best_i + 1} (Ähnlichkeit {best:.2f}):\n{excerpt}'
+    return f' Closest match from line {best_i + 1} (similarity {best:.2f}):\n{excerpt}'
 
 
 def stored_head(ctx: 'ToolContext', header: str, text: str, label: str) -> str:
@@ -659,8 +659,8 @@ def stored_head(ctx: 'ToolContext', header: str, text: str, label: str) -> str:
         nxt = f"read_output(id='{ident}', offset={shown}, col={col})"
     else:
         nxt = f"read_output(id='{ident}', offset={shown + 1}, limit=200)"
-    return (f'{header}\n{head}\n…[gekürzt: {total - shown + (1 if partial else 0)} weitere Zeilen; vollständig als '
-            f'{ident} gespeichert. Weiter mit {nxt}]')
+    return (f'{header}\n{head}\n…[truncated: {total - shown + (1 if partial else 0)} more lines; stored in full as '
+            f'{ident}. Continue with {nxt}]')
 
 
 # ---- handlers ----------------------------------------------------------------------------------
@@ -672,20 +672,20 @@ def t_read_file(ctx: ToolContext, a: dict) -> str:
     total = text.count('\n') + (0 if text.endswith('\n') or not text else 1)
     offset, limit = a.get('offset', 1), a.get('limit', DEFAULT_READ_LIMIT)
     if total == 0:
-        return f'{rel}: leere Datei'
+        return f'{rel}: empty file'
     if offset > total:
-        raise ToolError(f'read_file: offset erhalten {offset}; erlaubt: 1–{total} ({rel} hat {total} Zeilen)')
+        raise ToolError(f'read_file: offset got {offset}; allowed: 1–{total} ({rel} has {total} lines)')
     key, digest = (rel, offset, limit), file_hash(full)
     known = ctx.reads.get(key)
     if known and known[0] == digest:
-        return f'{known[2]}: unverändert seit Schritt {known[1]}, die Antwort von damals steht oben im Verlauf.'
+        return f'{known[2]}: unchanged since step {known[1]}, that answer is above in the history.'
     ctx.read_candidate = (key, digest)
     ctx.reread = ctx.read_seen.get(key) == digest  # P3 measurement: the same content again (left the context)
     ctx.read_seen[key] = digest
     page, first, last, _ = page_lines(text, offset, limit, ctx.inline_chars - 400, line_overhead=7,
-                                      rest=f"; Rest per shell: sed -n '{{line}}p' {_shq(rel)} | cut -c{{col}}-")
+                                      rest=f"; rest via shell: sed -n '{{line}}p' {_shq(rel)} | cut -c{{col}}-")
     numbered = '\n'.join(f'{first + i:>5}| {line}' for i, line in enumerate(page.split('\n')))
-    head = f'{rel} Zeilen {first}–{last} von {total}'
+    head = f'{rel} lines {first}–{last} of {total}'
     if ctx.read_candidate is not None:
         ctx.read_candidate = (*ctx.read_candidate, head)
     if total >= REWRITE_MIN_LINES and not ctx.edit_hint_shown:
@@ -693,9 +693,9 @@ def t_read_file(ctx: ToolContext, a: dict) -> str:
         ctx.edit_hint_shown = True
         head += ' ' + EDIT_HINT
     if '\ufffd' in page and not is_utf8(full):
-        head += ' (Hinweis: Datei ist nicht UTF-8, unlesbare Bytes als \ufffd gezeigt; nicht mit edit_file bearbeitbar)'
+        head += ' (note: file is not UTF-8, unreadable bytes shown as \ufffd; cannot be edited with edit_file)'
     more = total - last
-    tail = f'\n… weitere {more} Zeilen: read_file(path={rel!r}, offset={last + 1})' if more > 0 else ''
+    tail = f'\n… {more} more lines: read_file(path={rel!r}, offset={last + 1})' if more > 0 else ''
     return f'{head}\n{numbered}{tail}'
 
 
@@ -703,7 +703,7 @@ def t_write_file(ctx: ToolContext, a: dict) -> str:
     full = ctx.ws.resolve(a['path'])
     rel = ctx.ws.rel(full)
     if full.is_dir():
-        raise ToolError(f'path {rel!r} ist ein Verzeichnis; erlaubt: Dateipfad')
+        raise ToolError(f'path {rel!r} is a directory; allowed: file path')
     original = file_state(full)
     existed = original is not None
     before = original.data.decode('utf-8', 'replace') if original else ''
@@ -711,11 +711,11 @@ def t_write_file(ctx: ToolContext, a: dict) -> str:
     if existed and ctx.cfg.write_guard and ctx.facts.known.get(rel) != file_hash(full):
         # Never a refusal (it would only cost a step): the unknown content is kept as a stored
         # output, and the model is told to check what it replaced.
-        why = 'seit deinem Lesen geändert (vom Menschen?)' if rel in ctx.facts.known else 'in diesem Lauf nicht gelesen'
-        ident = ctx.store.put(before, f'vorheriger Inhalt von {rel}')
+        why = 'changed since you read it (by the human?)' if rel in ctx.facts.known else 'not read in this run'
+        ident = ctx.store.put(before, f'previous content of {rel}')
         ctx.facts.stored += 1
-        guard = (f'\nHinweis: {rel} war {why}; der vorherige Inhalt liegt als {ident} '
-                 f"(read_output(id='{ident}')) – Diff unten prüfen, ob nichts Wichtiges verloren ging.")
+        guard = (f'\nNote: {rel} was {why}; the previous content is stored as {ident} '
+                 f"(read_output(id='{ident}')) – check the diff below that nothing important was lost.")
     content = a['content']
     if before and '\r' not in content and split_eol(before)[1]:
         content = join_eol(content, True)  # an existing CRLF file stays CRLF
@@ -726,8 +726,8 @@ def t_write_file(ctx: ToolContext, a: dict) -> str:
     if not existed:
         # H2: a new file is not echoed back (the model just wrote it): its size, syntax and outline.
         return f'{new_file_summary(rel, a["content"], full)}{facts}{changes.warning}'
-    kind = 'geändert' if before else 'neu angelegt'
-    return (f'{rel} {kind} ({len(a["content"])} Zeichen).{guard}{_note_syntax(full, before)}'
+    kind = 'changed' if before else 'created'
+    return (f'{rel} {kind} ({len(a["content"])} characters).{guard}{_note_syntax(full, before)}'
             f'{rewrite_hint(rel, old, changes[rel])}{facts}\n{rewrite_diff(ctx, rel, old, a["content"])}{changes.warning}')
 
 
@@ -740,10 +740,10 @@ def rewrite_diff(ctx: ToolContext, rel: str, before: str, after: str) -> str:
     diff = _diff(rel, before, after)
     if diff.count('\n') < REWRITE_DIFF_LINES:
         return diff
-    ident = ctx.store.put(diff, f'Diff dieses Aufrufs für {rel}')
+    ident = ctx.store.put(diff, f'diff of this call for {rel}')
     ctx.facts.stored += 1
     return (diff_overview(diff).split('\n', 1)[1]
-            + f"\n(Vollständiger Diff dieses Aufrufs: read_output(id={ident!r}))")
+            + f"\n(Full diff of this call: read_output(id={ident!r}))")
 
 
 @dataclass(frozen=True)
@@ -755,13 +755,13 @@ class FileState:
 def file_state(path: Path) -> Optional[FileState]:
     # The workspace already resolved the path. Detect a replacement by a symlink.
     if path.resolve() != path:
-        raise ToolError(f'{path}: Pfad wurde während der Planung geändert.')
+        raise ToolError(f'{path}: path changed during planning.')
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
         with os.fdopen(fd, 'rb') as stream:
             mode = os.fstat(stream.fileno()).st_mode
             if not stat.S_ISREG(mode):
-                raise ToolError(f'{path}: erwartet wird eine reguläre Datei')
+                raise ToolError(f'{path}: a regular file is expected')
             return FileState(stream.read(), stat.S_IMODE(mode))
     except FileNotFoundError:
         return None
@@ -770,7 +770,7 @@ def file_state(path: Path) -> Optional[FileState]:
 def edit_state(path: Path, rel: str) -> FileState:
     original = file_state(path)
     if original is None:
-        raise ToolError(f'{rel}: Datei existiert nicht.')
+        raise ToolError(f'{rel}: file does not exist.')
     return original
 
 
@@ -824,12 +824,12 @@ def commit(ctx: ToolContext, tool: str, plan: list[Mutation]) -> dict[str, int]:
 
     def check(m):
         if file_state(m.path) != m.before:
-            raise ToolError('Ausgangsstand hat sich seit der Planung geändert')
+            raise ToolError('original state changed since planning')
 
     try:
         for m in plan:
             if m.path.resolve() != m.path:
-                raise ToolError('Pfad wurde während der Planung geändert')
+                raise ToolError('path changed during planning')
             if m.before == m.after:
                 continue
             missing = []
@@ -880,7 +880,7 @@ def commit(ctx: ToolContext, tool: str, plan: list[Mutation]) -> dict[str, int]:
         del ctx.mutations[mutations_before:]
         if not isinstance(err, (OSError, ToolError)):
             interruption = err
-        error = f'{tool}: Schreiben fehlgeschlagen ({err or type(err).__name__})'
+        error = f'{tool}: write failed ({err or type(err).__name__})'
         # What is applied is read from the files, not only from the list: an interrupt (TUI: an asynchronous
         # one) right after a replace/unlink and before its record leaves that path in its planned state.
         recorded = {id(entry[0]) for entry in applied}
@@ -897,7 +897,7 @@ def commit(ctx: ToolContext, tool: str, plan: list[Mutation]) -> dict[str, int]:
         for entry, work, written in reversed(applied):
             try:
                 if file_state(entry.path) != written:
-                    raise ToolError('Pfad wurde nach dem Schreiben geändert')
+                    raise ToolError('path changed after writing')
                 if entry.before is None:
                     entry.path.unlink()
                 else:
@@ -906,7 +906,7 @@ def commit(ctx: ToolContext, tool: str, plan: list[Mutation]) -> dict[str, int]:
             except BaseException as rollback_error:  # also a second Ctrl-C: the backup stays, named below
                 if not isinstance(rollback_error, (OSError, ToolError)) and interruption is None:
                     interruption = rollback_error
-                failed.append(f'{entry.rel} ({rollback_error or type(rollback_error).__name__}; Sicherung: {work / "before"})')
+                failed.append(f'{entry.rel} ({rollback_error or type(rollback_error).__name__}; backup: {work / "before"})')
     finally:
         for work in reversed(staging):
             if work in preserved:
@@ -922,20 +922,20 @@ def commit(ctx: ToolContext, tool: str, plan: list[Mutation]) -> dict[str, int]:
                 except OSError as err:
                     cleanup.append(f'{parent} ({err})')
     if error:
-        message = error or f'{tool}: Dateiänderungen geschrieben'
+        message = error or f'{tool}: file changes written'
         if failed:
-            message += '; Teil-Rollback, nicht wiederhergestellt: ' + ', '.join(failed) + '.'
+            message += '; partial rollback, not restored: ' + ', '.join(failed) + '.'
         elif error:
-            message += '; alle Änderungen dieses Aufrufs zurückgenommen.' if applied else '; nichts geschrieben.'
+            message += '; all changes of this call rolled back.' if applied else '; nothing written.'
         if cleanup:
-            message += ' Aufräumen fehlgeschlagen: ' + ', '.join(cleanup) + '.'
+            message += ' Cleanup failed: ' + ', '.join(cleanup) + '.'
         if interruption is not None:
             interruption.add_note(message)
             raise interruption
         raise ToolError(message)
 
     if cleanup:
-        changes.warning = '\nWarnung: Aufräumen fehlgeschlagen: ' + ', '.join(cleanup) + '.'
+        changes.warning = '\nWarning: cleanup failed: ' + ', '.join(cleanup) + '.'
     return changes
 
 
@@ -961,16 +961,16 @@ SYNTAX_CHECKED = ('.py', '.pyi', '.json', '.toml', '.sh', '.bash')
 
 
 def new_file_summary(rel: str, content: str, full: Path) -> str:
-    """'neu, 120 Zeilen, Syntax ok' plus the outline of the new file (H2; read_file shows the content)."""
+    """'new, 120 lines, syntax ok' plus the outline of the new file (H2; read_file shows the content)."""
     from .codetools import outline_entries
     lines = content.count('\n') + (0 if content.endswith('\n') or not content else 1)
     problem = syntax_problem(full)
     suffix = full.suffix.lower()
     checked = suffix in SYNTAX_CHECKED or (suffix in ('.yaml', '.yml') and _has_yaml())
-    syntax = f', ACHTUNG Syntaxfehler: {problem}' if problem else (', Syntax ok' if checked else '')
+    syntax = f', WARNING syntax error: {problem}' if problem else (', syntax ok' if checked else '')
     entries, _method = outline_entries(content, suffix)
-    outline = ('\nGliederung (zeile[-ende] symbol):\n' + '\n'.join(entries)) if entries else ''
-    return f'{rel} neu angelegt: {lines} Zeilen, {len(content)} Zeichen{syntax}.{outline}'
+    outline = ('\nOutline (line[-end] symbol):\n' + '\n'.join(entries)) if entries else ''
+    return f'{rel} created: {lines} lines, {len(content)} characters{syntax}.{outline}'
 
 
 def _has_yaml() -> bool:
@@ -1003,34 +1003,34 @@ def rewrite_hint(rel: str, before: str, changed: int) -> str:
 def apply_edit(content: str, old: str, new: str, replace_all: bool, rel: str, tool: str = 'edit_file') -> tuple[str, str]:
     """One exact replacement (whitespace-tolerant fallback); returns (updated, note) or raises ToolError."""
     if not old:
-        raise ToolError(f'{tool}: old_string erhalten ""; erlaubt: vorhandener Text (für neue Dateien write_file)')
+        raise ToolError(f'{tool}: old_string got ""; allowed: existing text (for new files write_file)')
     if old == new:  # nothing to change: a success without a write, as long as the text is there
         if old in content or _match_lines(content, old) or _match_lines(content, old, lambda l: _unicode_ascii(l).strip()):
-            return content, ' (old_string und new_string gleich: nichts zu ändern)'
-        raise ToolError(f'{tool}: old_string nicht gefunden in {rel} (old_string und new_string sind gleich).'
+            return content, ' (old_string and new_string equal: nothing to change)'
+        raise ToolError(f'{tool}: old_string not found in {rel} (old_string and new_string are equal).'
                         f'{_closest(content, old)}')
     count = content.count(old)
     if count > 1 and not replace_all:
         starts = [content.count('\n', 0, m.start()) for m in re.finditer(re.escape(old), content)]
         where = ', '.join(str(n + 1) for n in starts[:20]) + (' …' if len(starts) > 20 else '')
-        raise ToolError(f'{tool}: old_string kommt {count}× vor (Zeilen {where}); nichts geändert. Fundstellen (Zeile davor, Treffer, '
-                        f'Zeile danach):\n{hit_excerpts(content, starts, old.count(chr(10)) + 1)}\n'
-                        'Erlaubt: old_string um eine Nachbarzeile erweitern, die nur an der gemeinten Stelle steht '
-                        '(kurz halten), oder replace_all=true')
+        raise ToolError(f'{tool}: old_string occurs {count}× (lines {where}); nothing changed. Matches (line before, match, '
+                        f'line after):\n{hit_excerpts(content, starts, old.count(chr(10)) + 1)}\n'
+                        'Allowed: extend old_string by a neighbouring line that occurs only at the intended place '
+                        '(keep it short), or replace_all=true')
     if count:
         return (content.replace(old, new) if replace_all else content.replace(old, new, 1)), ''
     windows = _match_lines(content, old)
-    note = ' (Treffer mit abweichenden Leerzeichen/Einrückung; Einrückung angepasst)'
+    note = ' (matched with different whitespace/indentation; indentation adjusted)'
     if not windows:
         windows = _match_lines(content, old, lambda l: _unicode_ascii(l).strip())
-        note = ' (Treffer erst nach Angleichen typografischer Zeichen wie „“ – \u00a0; Einrückung angepasst)'
+        note = ' (matched only after normalizing typographic characters like “” – \u00a0; indentation adjusted)'
     if len(windows) != 1:
         if len(windows) > 1:
             where = ', '.join(str(s + 1) for s, _ in windows[:8])
-            raise ToolError(f'{tool}: old_string passt nur mit abweichenden Leerzeichen und dann '
-                            f'{len(windows)}× (Zeilen {where}); erlaubt: eindeutiger, exakter old_string')
-        raise ToolError(f'{tool}: old_string nicht gefunden in {rel}.{_closest(content, old)}\n'
-                        f'Text exakt aus read_file übernehmen (ohne Zeilennummern-Präfix).')
+            raise ToolError(f'{tool}: old_string matches only with different whitespace, and then '
+                            f'{len(windows)}× (lines {where}); allowed: a unique, exact old_string')
+        raise ToolError(f'{tool}: old_string not found in {rel}.{_closest(content, old)}\n'
+                        f'Copy the text exactly from read_file (without the line number prefix).')
     start, end = windows[0]
     lines = content.splitlines(keepends=True)
     file_indent = re.match(r'\s*', lines[start]).group(0)
@@ -1056,7 +1056,7 @@ def hit_excerpts(content: str, starts: list[int], span: int) -> str:
     for start in starts[:HITS_SHOWN]:
         rows = range(max(start - 1, 0), min(start + span + 1, len(lines)))
         out.append('\n'.join(f'{n + 1:>5}{"*" if start <= n < start + span else " "}| {lines[n][:160]}' for n in rows))
-    more = f'\n… {len(starts) - HITS_SHOWN} weitere (Zeilen {", ".join(str(s + 1) for s in starts[HITS_SHOWN:][:20])})' \
+    more = f'\n… {len(starts) - HITS_SHOWN} more (lines {", ".join(str(s + 1) for s in starts[HITS_SHOWN:][:20])})' \
         if len(starts) > HITS_SHOWN else ''
     return '\n  --\n'.join(out) + more
 
@@ -1073,11 +1073,11 @@ def t_edit_file(ctx: ToolContext, a: dict) -> str:
     content, crlf = split_eol(raw)
     updated, note = apply_edit(content, _lf(a['old_string']), _lf(a['new_string']), bool(a.get('replace_all')), rel)
     if updated == content:
-        return f'{rel} unverändert{note}.'
+        return f'{rel} unchanged{note}.'
     after = FileState(join_eol(updated, crlf).encode(), original.mode)
     changes = commit(ctx, 'edit_file', [Mutation(full, rel, original, after,
                                        len(a['old_string']) + len(a['new_string']))])
-    return (f'{rel} geändert{note}.{_note_syntax(full, content)}{edit_facts(ctx, rel, content, updated)}\n'
+    return (f'{rel} changed{note}.{_note_syntax(full, content)}{edit_facts(ctx, rel, content, updated)}\n'
             f'{_diff(rel, content, updated)}{changes.warning}')
 
 
@@ -1099,21 +1099,21 @@ def t_symbol(ctx: ToolContext, a: dict, root: Path) -> str:
     from .codetools import symbol_rows
     name = a['symbol'].strip()
     if not re.fullmatch(r'[A-Za-z_$][\w$]*', name):
-        raise ToolError(f'search: symbol erhalten {name!r}; erlaubt: ein Bezeichner (z. B. "parse_row", "Invoice"), '
-                        'für Text/Regex pattern=')
+        raise ToolError(f'search: symbol got {name!r}; allowed: an identifier (e.g. "parse_row", "Invoice"), '
+                        'for text/regex pattern=')
     defs, refs, method = symbol_rows(ctx, root, name, a.get('glob') or '')
     if not defs and not refs:
-        return f'Symbol {name!r}: 0 Treffer unter {ctx.ws.rel(root)}'
-    rows = ([f'Definition {d}' for d in defs] + [f'Referenz {r}' for r in refs])
+        return f'Symbol {name!r}: 0 hits under {ctx.ws.rel(root)}'
+    rows = ([f'definition {d}' for d in defs] + [f'reference {r}' for r in refs])
     offset, limit = a.get('offset', 1), a.get('limit', 100)
     if offset > len(rows):
-        raise ToolError(f'search: offset erhalten {offset}; erlaubt: 1–{len(rows)}')
+        raise ToolError(f'search: offset got {offset}; allowed: 1–{len(rows)}')
     page = rows[offset - 1: offset - 1 + limit]
     more = len(rows) - (offset - 1 + len(page))
     nxt = _call('search', a, ('symbol', 'path', 'glob', 'limit'), offset=offset + len(page))
-    return (f'Symbol {name!r}: {len(defs)} Definitionen, {len(refs)} Referenzen ({method}); Einträge '
-            f'{offset}–{offset + len(page) - 1} von {len(rows)}:\n' + '\n'.join(page)
-            + (f'\n… weitere {more}: {nxt}' if more > 0 else ''))
+    return (f'Symbol {name!r}: {len(defs)} definitions, {len(refs)} references ({method}); entries '
+            f'{offset}–{offset + len(page) - 1} of {len(rows)}:\n' + '\n'.join(page)
+            + (f'\n… {more} more: {nxt}' if more > 0 else ''))
 
 
 def t_search(ctx: ToolContext, a: dict) -> str:
@@ -1121,8 +1121,8 @@ def t_search(ctx: ToolContext, a: dict) -> str:
     if a.get('symbol'):
         return t_symbol(ctx, a, root)
     if not a.get('pattern'):
-        raise ToolError('search: pattern oder symbol fehlt; pattern = Regex/Text, symbol = Name einer Funktion/Klasse/'
-                        'Variablen (Definitionen und Referenzen)')
+        raise ToolError('search: pattern or symbol missing; pattern = regex/text, symbol = name of a function/class/'
+                        'variable (definitions and references)')
     pattern = a['pattern']
     offset, limit = a.get('offset', 1), a.get('limit', SEARCH_LIMIT)
     warning = ''
@@ -1130,8 +1130,8 @@ def t_search(ctx: ToolContext, a: dict) -> str:
         try:
             re.compile(pattern)
         except re.error as err:
-            raise ToolError(f'search: pattern {pattern!r} ist kein gültiger regulärer Ausdruck ({err}); '
-                            'erlaubt: Regex oder fixed=true für wörtliche Suche')
+            raise ToolError(f'search: pattern {pattern!r} is not a valid regular expression ({err}); '
+                            'allowed: regex, or fixed=true for a literal search')
     if shutil.which('rg'):
         cmd = ['rg', '--line-number', '--no-heading', '--color=never', '--max-columns=300',
                '--max-columns-preview', '--hidden', '--glob', '!.git']
@@ -1146,7 +1146,7 @@ def t_search(ctx: ToolContext, a: dict) -> str:
         if proc.returncode == 2 and not proc.stdout:
             raise ToolError(f'search: {proc.stderr.strip()[:300]}')
         if proc.returncode == 2:  # some files unreadable: keep the hits, name the problem
-            warning = f'\n(Hinweis: {proc.stderr.strip().splitlines()[0][:200]})'
+            warning = f'\n(note: {proc.stderr.strip().splitlines()[0][:200]})'
         prefix = str(ctx.ws.repo) + '/'
         hits = [l[len(prefix):] if l.startswith(prefix) else l for l in proc.stdout.splitlines()]
     else:
@@ -1167,14 +1167,14 @@ def t_search(ctx: ToolContext, a: dict) -> str:
     hits.sort(key=_hit_key)  # ripgrep searches in parallel: a fixed order keeps offset paging consistent
     total = len(hits)
     if total == 0:
-        return f'Keine Treffer für {pattern!r} unter {ctx.ws.rel(root)}{warning}'
+        return f'No hits for {pattern!r} under {ctx.ws.rel(root)}{warning}'
     if offset > total:
-        raise ToolError(f'search: offset erhalten {offset}; erlaubt: 1–{total}')
+        raise ToolError(f'search: offset got {offset}; allowed: 1–{total}')
     page = hits[offset - 1: offset - 1 + limit]
     more = total - (offset - 1 + len(page))
     nxt = _call('search', a, ('pattern', 'path', 'glob', 'ignore_case', 'fixed', 'limit'), offset=offset + len(page))
-    tail = f'\n… weitere {more}: {nxt}' if more > 0 else ''
-    return (f'Treffer {offset}–{offset + len(page) - 1} von {total} (datei:zeile:text):\n' + '\n'.join(page)
+    tail = f'\n… {more} more: {nxt}' if more > 0 else ''
+    return (f'Hits {offset}–{offset + len(page) - 1} of {total} (file:line:text):\n' + '\n'.join(page)
             + tail + warning)
 
 
@@ -1213,13 +1213,13 @@ def t_shell(ctx: ToolContext, a: dict) -> str:
     # H: the exit code on top, then a Python traceback condensed (exception + innermost repo frame)
     from .facts import traceback_fact
     fact = traceback_fact(merged.output, ctx.ws.repo)
-    note += f'\nFakt: {fact}' if fact else ''
+    note += f'\nFact: {fact}' if fact else ''
     if result.stderr is not None:
         out, err = result.output.rstrip(), result.stderr.rstrip()
-        body = f'stdout:\n{out or "(leer)"}\n\nstderr:\n{err or "(leer)"}'
+        body = f'stdout:\n{out or "(empty)"}\n\nstderr:\n{err or "(empty)"}'
     else:
         body = result.output.rstrip()  # size handling (store + preview) is the loop's one job
-    return (f'exit {result.exit_code}{note}\n{body}' if body else f'exit {result.exit_code} (keine Ausgabe){note}')
+    return (f'exit {result.exit_code}{note}\n{body}' if body else f'exit {result.exit_code} (no output){note}')
 
 
 def record_shell_tests(ctx: 'ToolContext', command: str, result, before: Optional[dict] = None) -> str:
@@ -1248,8 +1248,8 @@ def record_shell_tests(ctx: 'ToolContext', command: str, result, before: Optiona
     record_test_run(ctx, TestRun(ctx.facts.step, command, exit_code, dict(snapshot), summary, partial=partial,
                                  counts=counts, failed=[list(f) for f in failed], source='shell', status=status,
                                  changed_during=during), before)
-    note = (f' · als Testlauf erfasst: {summary}' + (' (Teilauswahl)' if partial else '')
-            + (' · Summenzeile rot, als rot erfasst' if exit_code != result.exit_code else '')
+    note = (f' · recorded as test run: {summary}' + (' (selection)' if partial else '')
+            + (' · summary line red, recorded as red' if exit_code != result.exit_code else '')
             + (during_note(during) if during else ''))
     if failed:
         note += '\n' + failure_block(ctx, result.output, failed)
@@ -1257,7 +1257,7 @@ def record_shell_tests(ctx: 'ToolContext', command: str, result, before: Optiona
 
 
 def failure_block(ctx: 'ToolContext', output: str, failed: list) -> str:
-    """The failed tests with their cause and (failure_facts) datei:zeile, plus the L2 fact."""
+    """The failed tests with their cause and (failure_facts) file:line, plus the L2 fact."""
     from . import facts
     text = facts.failures_text(failed, facts.failure_locations(output, failed, ctx.ws.repo))
     known = red_before_text(ctx, failed)
@@ -1288,8 +1288,8 @@ def tested_state(ctx: 'ToolContext', before: Optional[dict]) -> tuple[dict, list
 
 
 def during_note(during: list[str]) -> str:
-    return (f'\nAchtung: während des Laufs geändert: {path_list(during, 10)} – der Lauf belegt den Stand davor; '
-            'nach der Änderung erneut testen.')
+    return (f'\nWarning: changed during the run: {path_list(during, 10)} – the run proves the state before; '
+            'test again after the change.')
 
 
 def record_test_run(ctx: 'ToolContext', run: TestRun, before: dict) -> None:
@@ -1303,11 +1303,11 @@ def record_test_run(ctx: 'ToolContext', run: TestRun, before: dict) -> None:
 
 
 def red_before_text(ctx: 'ToolContext', failed: list) -> str:
-    """'davon schon vor der ersten Änderung rot: …' for the failures of a run (L2)."""
+    """'of these red before the first change already: …' for the failures of a run (L2)."""
     known = [str(f[0]) for f in failed if str(f[0]) in (ctx.facts.red_before or [])]
     if not known:
         return ''
-    return (f'davon schon vor der ersten Änderung dieses Auftrags rot ({len(known)} von {len(failed)}): '
+    return (f'of these red before this task\'s first change already ({len(known)} of {len(failed)}): '
             + ', '.join(known[:10]) + (' …' if len(known) > 10 else ''))
 
 
@@ -1365,15 +1365,15 @@ def project_python(repo: Path) -> tuple[str, str]:
         py = (Path(rel) if os.path.isabs(rel) else repo / rel) / 'bin' / 'python'
         if os.access(py, os.X_OK):
             shown = str(py) if os.path.isabs(rel) else f'{rel}/bin/python'
-            return shown, f'Projektumgebung {rel}/'
+            return shown, f'project environment {rel}/'
     poetry = _poetry_python(repo)
     if poetry:
-        return poetry, 'Poetry-Umgebung'
+        return poetry, 'Poetry environment'
     if has_pytest('python3', repo):
-        return 'python3', 'System-Python'
+        return 'python3', 'system Python'
     if sys.executable and has_pytest(sys.executable, repo):
-        return sys.executable, 'Python von kch (keine Projektumgebung gefunden)'
-    return 'python3', 'System-Python'
+        return sys.executable, 'kch\'s Python (no project environment found)'
+    return 'python3', 'system Python'
 
 
 def _is_pytest_project(repo: Path) -> bool:
@@ -1423,14 +1423,14 @@ def missing_test_setup(repo: Path) -> str:
     python, origin = project_python(repo)
     if has_pytest(python, repo):
         return ''
-    if origin.startswith(('Projektumgebung', 'Poetry')):
-        return (f'pytest fehlt in der {origin} ({python}). Installieren in dieser Umgebung: '
-                f'"{python} -m pip install pytest" (mit uv: "uv pip install --python {python} pytest"; '
-                'Abhängigkeiten des Projekts ebenso, z. B. -e . oder -r requirements.txt).')
-    return ('Keine Projektumgebung (.venv) gefunden und python3 hat kein pytest. Anlegen und installieren: '
-            '"python3 -m venv .venv && .venv/bin/python -m pip install pytest" (fehlt das venv-Modul: '
-            '"uv venv .venv && uv pip install --python .venv/bin/python pytest"; Abhängigkeiten des Projekts '
-            'ebenso, z. B. -e . oder -r requirements.txt) – danach nutzt run_tests .venv/bin/python automatisch.')
+    if origin.startswith(('project environment', 'Poetry')):
+        return (f'pytest is missing in the {origin} ({python}). Install it in this environment: '
+                f'"{python} -m pip install pytest" (with uv: "uv pip install --python {python} pytest"; '
+                'the project\'s dependencies likewise, e.g. -e . or -r requirements.txt).')
+    return ('No project environment (.venv) found and python3 has no pytest. Create and install: '
+            '"python3 -m venv .venv && .venv/bin/python -m pip install pytest" (if the venv module is missing: '
+            '"uv venv .venv && uv pip install --python .venv/bin/python pytest"; the project\'s dependencies '
+            'likewise, e.g. -e . or -r requirements.txt) – then run_tests uses .venv/bin/python automatically.')
 
 
 def _safe_read(path: Path) -> str:
@@ -1479,12 +1479,12 @@ def with_selection(command: str, select: str) -> str:
 def t_run_tests(ctx: ToolContext, a: dict) -> str:
     base = a.get('command') or ctx.test_command or detect_test_command(ctx.ws.repo)
     if not base:
-        raise ToolError('run_tests: kein Testbefehl erkannt (kein pytest/package.json/Cargo.toml/go.mod/Makefile-test); '
-                        'erlaubt: command="<testbefehl>" angeben')
+        raise ToolError('run_tests: no test command detected (no pytest/package.json/Cargo.toml/go.mod/Makefile test); '
+                        'allowed: pass command="<test command>"')
     if not a.get('command') and not ctx.test_command:
         problem = missing_test_setup(ctx.ws.repo)
         if problem:  # a clear setup step instead of a red run (and no home-made pytest shim)
-            raise ToolError(f'run_tests: nichts ausgeführt ({base}). {problem}')
+            raise ToolError(f'run_tests: nothing run ({base}). {problem}')
     command = f'{base} {a["args"]}' if a.get('args') else base
     select = (a.get('select') or '').strip()
     if select:
@@ -1512,17 +1512,17 @@ def t_run_tests(ctx: ToolContext, a: dict) -> str:
                                  changed_during=during), before if ctx.baseline is not None else None)
     head = f'Tests {facts.STATUS_TEXT[status]} (exit {result.exit_code}, {seconds:.1f}s): {command}'
     if partial:
-        head += '\n(Teilauswahl – zählt nicht als ganzer Testlauf)'
+        head += '\n(selection – does not count as a full test run)'
     elif composite:
-        head += '\n(zusammengesetzter Befehl: welche Tests liefen, ist nicht lesbar – zählt als ganzer Lauf, im Bericht benannt)'
+        head += '\n(composite command: which tests ran cannot be read – counts as a full run, named in the report)'
     if status == 'rot' and result.exit_code == 0:
-        head += '\n(Summenzeile rot, exit 0 – als rot erfasst)'
+        head += '\n(summary line red, exit 0 – recorded as red)'
     head += '\n' + test_facts_line(ctx, counts, summary)
     if during:
         head += during_note(during)
     if failed:
         head += '\n' + failure_block(ctx, output, failed)
-    return f'{head}\n\nAusgabe:\n{green_output(ctx, output, command) if status == "gruen" else output}'
+    return f'{head}\n\nOutput:\n{green_output(ctx, output, command) if status == "gruen" else output}'
 
 
 # P3: a green run whose counts kch read needs no progress dots or test-by-test listing in the context: the end of the
@@ -1536,19 +1536,19 @@ def green_output(ctx: 'ToolContext', output: str, command: str) -> str:
         return output
     ident = ctx.store.put(output, f'run_tests {command}'[:120])
     ctx.facts.stored += 1
-    return (f'[grün, Zahlen oben; die ersten {len(lines) - GREEN_TAIL_LINES} von {len(lines)} Zeilen gespeichert als {ident}: '
+    return (f'[green, numbers above; the first {len(lines) - GREEN_TAIL_LINES} of {len(lines)} lines stored as {ident}: '
             f"read_output(id='{ident}')]\n" + '\n'.join(lines[-GREEN_TAIL_LINES:]))
 
 
 def test_facts_line(ctx: 'ToolContext', counts: dict, summary: str = '') -> str:
-    """'Fakten: 45 passed · beim Start 42 Tests · neue Testfunktionen +3 (tests/test_x.py +3)' (H1)."""
+    """'Facts: 45 passed · 42 tests at start · new test functions +3 (tests/test_x.py +3)' (H1)."""
     from . import facts
-    parts = [facts.counts_text(counts) if counts else f'Zusammenfassung: {summary.strip()[:200] or "nicht lesbar"}']
+    parts = [facts.counts_text(counts) if counts else f'Summary: {summary.strip()[:200] or "not readable"}']
     start = ctx.facts.tests_at_start
     if start is not None:
-        parts.append(f'beim Start {start} Tests')
+        parts.append(f'{start} tests at start')
     parts.append(facts.added_text(facts.added_tests(ctx.ws, changed_files(ctx.ws))))
-    return 'Fakten: ' + ' · '.join(parts)
+    return 'Facts: ' + ' · '.join(parts)
 
 
 def t_git_status(ctx: ToolContext, a: dict) -> str:
@@ -1556,8 +1556,8 @@ def t_git_status(ctx: ToolContext, a: dict) -> str:
     if proc.returncode:
         raise ToolError(f'git_status: {proc.stderr.strip()[:300]}')
     if ctx.ws.shadow:  # a folder without Git: the base is the state at the start of the task
-        return '## Ordner ohne Git – Änderungen seit Auftragsbeginn (Schattenkopie)\n' + (proc.stdout.strip() or '(sauber)')
-    return proc.stdout.strip() or '(sauber)'
+        return '## Folder without Git – changes since the task started (shadow copy)\n' + (proc.stdout.strip() or '(clean)')
+    return proc.stdout.strip() or '(clean)'
 
 
 def t_git_diff(ctx: ToolContext, a: dict) -> str:
@@ -1584,19 +1584,19 @@ def t_git_diff(ctx: ToolContext, a: dict) -> str:
             try:
                 text += _diff(rel, '', full.read_text(encoding='utf-8')).replace(f'--- a/{rel}', '--- /dev/null', 1) + '\n'
             except UnicodeDecodeError:
-                text += f'(neue Binärdatei {rel})\n'
+                text += f'(new binary file {rel})\n'
     if not text.strip():
-        return '(kein Diff)'
+        return '(no diff)'
     if (not path and 'offset' not in a and 'limit' not in a
             and len(text) > max(2000, ctx.inline_chars // 3)):
         return diff_overview(text, bool(a.get('staged')))  # H2: a large diff first as an overview
     offset, limit = a.get('offset', 1), a.get('limit', 600)
     page, first, last, total = page_lines(text, offset, limit, ctx.inline_chars - 300)
     if offset > total:
-        raise ToolError(f'git_diff: offset erhalten {offset}; erlaubt: 1–{total}')
+        raise ToolError(f'git_diff: offset got {offset}; allowed: 1–{total}')
     more = total - last
-    tail = f'\n… weitere {more} Zeilen: ' + _call('git_diff', a, ('path', 'staged', 'limit'), offset=last + 1) if more > 0 else ''
-    return f'Diff Zeilen {first}–{last} von {total}:\n{page}{tail}'
+    tail = f'\n… {more} more lines: ' + _call('git_diff', a, ('path', 'staged', 'limit'), offset=last + 1) if more > 0 else ''
+    return f'Diff lines {first}–{last} of {total}:\n{page}{tail}'
 
 
 _HUNK = re.compile(r'^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@')
@@ -1650,14 +1650,14 @@ def diff_overview(text: str, staged: bool = False) -> str:
         i += 1
     rows = []
     for f in files:
-        kind = ' (neu)' if f['new'] else ' (gelöscht)' if f['deleted'] else ''
-        hunks = ', '.join(f['hunks'][:12]) + (f', … {len(f["hunks"]) - 12} weitere' if len(f['hunks']) > 12 else '')
+        kind = ' (new)' if f['new'] else ' (deleted)' if f['deleted'] else ''
+        hunks = ', '.join(f['hunks'][:12]) + (f', … {len(f["hunks"]) - 12} more' if len(f['hunks']) > 12 else '')
         rows.append(f'- {f["path"]}{kind}: +{f["add"]} −{f["del"]}'
-                    + (f' · Hunks bei Zeile {hunks}' if hunks and not f['new'] and not f['deleted'] else ''))
+                    + (f' · hunks at line {hunks}' if hunks and not f['new'] and not f['deleted'] else ''))
     adds, dels = sum(f['add'] for f in files), sum(f['del'] for f in files)
     total = text.count('\n') + (0 if text.endswith('\n') else 1)
-    head = (f'Diff{" (staged)" if staged else ""}: {len(files)} Dateien, +{adds} −{dels} ({total} Zeilen) – Übersicht. '
-            'Inhalt gezielt: git_diff(path=…) je Datei oder git_diff(offset=1) seitenweise.')
+    head = (f'Diff{" (staged)" if staged else ""}: {len(files)} files, +{adds} −{dels} ({total} lines) – overview. '
+            'Content: git_diff(path=…) per file or git_diff(offset=1) page by page.')
     return head + '\n' + '\n'.join(rows)
 
 
@@ -1674,37 +1674,37 @@ def t_read_output(ctx: ToolContext, a: dict) -> str:
     lines = text.splitlines()
     total = len(lines)
     if offset > max(total, 1):
-        raise ToolError(f'read_output: offset erhalten {offset}; erlaubt: 1–{total}')
+        raise ToolError(f'read_output: offset got {offset}; allowed: 1–{total}')
     label = ctx.store.label(ident)
     if a.get('pattern'):
         return _output_hits(ident, label, lines, a['pattern'], offset, limit, room)
     if col > 1:  # the rest of one long line
         line = lines[offset - 1] if lines else ''
         if col > len(line) + 1:
-            raise ToolError(f'read_output: col erhalten {col}; Zeile {offset} hat {len(line)} Zeichen')
+            raise ToolError(f'read_output: col got {col}; line {offset} has {len(line)} characters')
         part = line[col - 1:col - 1 + room]
         end = col - 1 + len(part)
         nxt = (f"read_output(id='{ident}', offset={offset}, col={end + 1})" if end < len(line) else
                f"read_output(id='{ident}', offset={offset + 1})" if offset < total else '')
-        return (f'{ident} ({label}) Zeile {offset}, Zeichen {col}–{end} von {len(line)}:\n{part}'
-                + (f'\n… weiter: {nxt}' if nxt else ''))
+        return (f'{ident} ({label}) line {offset}, characters {col}–{end} of {len(line)}:\n{part}'
+                + (f'\n… continue: {nxt}' if nxt else ''))
     page, first, last, total = page_lines(text, offset, limit, room,
-                                          rest=f", Rest: read_output(id='{ident}', offset={{line}}, col={{col}})")
+                                          rest=f", rest: read_output(id='{ident}', offset={{line}}, col={{col}})")
     more = total - last
-    tail = f"\n… weitere {more} Zeilen: read_output(id='{ident}', offset={last + 1})" if more > 0 else ''
-    return f'{ident} ({label}) Zeilen {first}–{last} von {total}:\n{page}{tail}'
+    tail = f"\n… {more} more lines: read_output(id='{ident}', offset={last + 1})" if more > 0 else ''
+    return f'{ident} ({label}) lines {first}–{last} of {total}:\n{page}{tail}'
 
 
 def _output_hits(ident: str, label: str, lines: list[str], pattern: str, offset: int, limit: int, room: int) -> str:
-    """read_output with pattern: the matching lines (regex) from line ``offset`` on, as zeile:text."""
+    """read_output with pattern: the matching lines (regex) from line ``offset`` on, as line:text."""
     try:
         rx = re.compile(pattern)
     except re.error as err:
-        raise ToolError(f'read_output: pattern {pattern!r} ist kein gültiger regulärer Ausdruck ({err})') from None
+        raise ToolError(f'read_output: pattern {pattern!r} is not a valid regular expression ({err})') from None
     hits = [n for n in range(offset, len(lines) + 1) if rx.search(lines[n - 1])]
     total = sum(1 for line in lines if rx.search(line))
     if not hits:
-        return f'{ident} ({label}): keine Treffer für {pattern!r}' + (f' ab Zeile {offset}' if offset > 1 else '')
+        return f'{ident} ({label}): no hits for {pattern!r}' + (f' from line {offset}' if offset > 1 else '')
     out, used = [], 0
     for n in hits[:limit]:
         row = f'{n}:{lines[n - 1][:300]}'
@@ -1713,16 +1713,16 @@ def _output_hits(ident: str, label: str, lines: list[str], pattern: str, offset:
         out.append(row)
         used += len(row) + 1
     rest = len(hits) - len(out)
-    nxt = (f"\n… weitere {rest} Treffer: read_output(id='{ident}', pattern={pattern!r}, "
+    nxt = (f"\n… {rest} more hits: read_output(id='{ident}', pattern={pattern!r}, "
            f"offset={hits[len(out)]})" if rest > 0 else '')
-    return (f'{ident} ({label}): {total} Trefferzeilen für {pattern!r} (zeile:text; Umgebung mit '
-            f"read_output(id='{ident}', offset=<zeile>)):\n" + '\n'.join(out) + nxt)
+    return (f'{ident} ({label}): {total} matching lines for {pattern!r} (line:text; surroundings with '
+            f"read_output(id='{ident}', offset=<line>)):\n" + '\n'.join(out) + nxt)
 
 
 def t_notes_write(ctx: ToolContext, a: dict) -> str:
     saved = ctx.notepad.write(a.get('text'))
     facts = ctx.progress() if ctx.progress is not None else ''
-    return saved + (f'\n\n{facts}' if facts and not saved.startswith('Nichts') else '')
+    return saved + (f'\n\n{facts}' if facts and not saved.startswith('Nothing') else '')
 
 
 def t_finish(ctx: ToolContext, a: dict) -> str:
@@ -1730,12 +1730,12 @@ def t_finish(ctx: ToolContext, a: dict) -> str:
     the check, after it ran – a check that fails never leaves an unchecked finish behind)."""
     if ctx.finish_answer is None:
         ctx.finish_request = a
-        return 'Abschluss angenommen.'
+        return 'Completion accepted.'
     return ctx.finish_answer(a)
 
 
-_PAGE = {'offset': {'type': 'integer', 'minimum': 1, 'description': 'Erste Zeile/erster Treffer (1-basiert).'},
-         'limit': {'type': 'integer', 'minimum': 1, 'description': 'Anzahl Zeilen/Treffer.'}}
+_PAGE = {'offset': {'type': 'integer', 'minimum': 1, 'description': 'First line/hit (1-based).'},
+         'limit': {'type': 'integer', 'minimum': 1, 'description': 'Number of lines/hits.'}}
 
 
 def build_registry(cfg: Any = None, browser: bool = False, search: bool = False, mcp: Any = None,
@@ -1746,184 +1746,184 @@ def build_registry(cfg: Any = None, browser: bool = False, search: bool = False,
     from . import browser as br, codetools as ct, procs as pr, web as wb
     s = {'type': 'string'}
     b = {'type': 'boolean'}
-    path = {**s, 'description': 'Pfad relativ zum Repository.'}
-    snap = {'snapshot': {'type': 'boolean', 'description': 'Danach neuen Snapshot zeigen (Standard true).'}}
-    viewport = {'viewport': {**s, 'description': 'Fenstergröße BREITExHÖHE, z. B. "390x844" (Handy); gilt ab jetzt.'}}
-    ref = {**s, 'description': 'Element-ref aus dem Snapshot, z. B. "e5".'}
+    path = {**s, 'description': 'Path relative to the repository.'}
+    snap = {'snapshot': {'type': 'boolean', 'description': 'Show a new snapshot afterwards (default true).'}}
+    viewport = {'viewport': {**s, 'description': 'Window size WIDTHxHEIGHT, e.g. "390x844" (phone); applies from now on.'}}
+    ref = {**s, 'description': 'Element ref from the snapshot, e.g. "e5".'}
     tools = [
-        Tool('read_file', 'Textdatei seitenweise mit Zeilennummern lesen (Standard 400 Zeilen). '
-             'Die Antwort nennt die nächste Seite.',
+        Tool('read_file', 'Read a text file page by page with line numbers (default 400 lines). '
+             'The answer names the next page.',
              _props(['path'], path=path, **_PAGE), t_read_file),
-        Tool('write_file', ('Neue Datei anlegen oder eine Datei ersetzen, deren Inhalt sich größtenteils ändert. Für '
-             'Änderungen an bestehenden Dateien edit_file/multi_edit/apply_patch nutzen (gezielt, kürzer). Antwort: neue Datei – '
-             'Zeilen, Syntax, Gliederung; sonst der Diff.'),
-             _props(['path', 'content'], path=s, content={**s, 'description': 'Vollständiger neuer Inhalt.'}),
+        Tool('write_file', ('Create a new file or replace a file whose content mostly changes. For '
+             'changes to existing files use edit_file/multi_edit/apply_patch (targeted, shorter). Answer: new file – '
+             'lines, syntax, outline; else the diff.'),
+             _props(['path', 'content'], path=s, content={**s, 'description': 'Complete new content.'}),
              t_write_file, mutates=True),
-        Tool('edit_file', 'Text in einer Datei ersetzen. old_string: Text aus der Datei (ohne Zeilennummern), eindeutig '
-             'oder replace_all=true. Abweichende Einrückung oder typografische Zeichen werden toleriert, wenn der Treffer '
-             'dann eindeutig ist (die Antwort sagt es). Antwort: Diff und ggf. Syntaxfehler.',
+        Tool('edit_file', 'Replace text in a file. old_string: text from the file (without line numbers), unique '
+             'or replace_all=true. Different indentation or typographic characters are tolerated if the match '
+             'is then unique (the answer says so). Answer: diff and any syntax errors.',
              _props(['path', 'old_string', 'new_string'], path=s, old_string=s, new_string=s,
-                    replace_all={'type': 'boolean', 'description': 'Alle Vorkommen ersetzen (Standard false).'}),
+                    replace_all={'type': 'boolean', 'description': 'Replace all occurrences (default false).'}),
              t_edit_file, mutates=True),
-        Tool('multi_edit', 'Mehrere Ersetzungen in EINER Datei nacheinander, alles oder nichts (schlägt eine fehl, '
-             'wird nichts geschrieben). Jede wie edit_file.',
+        Tool('multi_edit', 'Several replacements in ONE file in order, all or nothing (if one fails, '
+             'nothing is written). Each like edit_file.',
              _props(['path', 'edits'], path=s, edits={'type': 'array', 'items': {
                  'type': 'object', 'properties': {'old_string': s, 'new_string': s, 'replace_all': b},
                  'required': ['old_string', 'new_string']}}), ct.t_multi_edit, mutates=True),
-        Tool('apply_patch', 'Unified diff (wie git diff: "--- a/pfad", "+++ b/pfad", "@@ … @@", Zeilen mit " ", "-", "+") '
-             'auf eine oder mehrere Dateien anwenden. Zeilennummern dürfen ungenau sein, der Kontext muss stimmen. '
-             'Neue Datei: "--- /dev/null"; löschen: "+++ /dev/null". Alles oder nichts.',
+        Tool('apply_patch', 'Apply a unified diff (like git diff: "--- a/path", "+++ b/path", "@@ … @@", lines with " ", "-", "+") '
+             'to one or more files. Line numbers may be off, the context must match. '
+             'New file: "--- /dev/null"; delete: "+++ /dev/null". All or nothing.',
              _props(['patch'], patch=s), ct.t_apply_patch, mutates=True),
-        Tool('search', 'Regex-Suche im Repository (ripgrep). Ergebnis: datei:zeile:text, seitenweise (50). Mit symbol '
-             'statt pattern: wo ein Name definiert und verwendet wird (Python per AST, sonst Muster).',
-             _props([], pattern=s, symbol={**s, 'description': 'Name einer Funktion/Klasse/Variablen: Definitionen '
-                                                              'und Referenzen als datei:zeile.'},
-                    path={**s, 'description': 'Verzeichnis/Datei, Standard ".".'},
-                    glob={**s, 'description': 'Dateifilter, z. B. "*.py".'},
-                    ignore_case={'type': 'boolean'}, fixed={'type': 'boolean', 'description': 'Wörtlich statt Regex.'},
+        Tool('search', 'Regex search in the repository (ripgrep). Result: file:line:text, paged (50). With symbol '
+             'instead of pattern: where a name is defined and used (Python by AST, else patterns).',
+             _props([], pattern=s, symbol={**s, 'description': 'Name of a function/class/variable: definitions '
+                                                              'and references as file:line.'},
+                    path={**s, 'description': 'Directory/file, default ".".'},
+                    glob={**s, 'description': 'File filter, e.g. "*.py".'},
+                    ignore_case={'type': 'boolean'}, fixed={'type': 'boolean', 'description': 'Literal instead of regex.'},
                     **_PAGE), t_search),
-        Tool('glob', 'Dateien nach Muster finden (.gitignore beachtet, versionierte + neue Dateien), seitenweise (200). '
-             'Muster ohne "/" gilt für den Dateinamen ("*.py"), mit "/" für den Pfad ("src/**/*.ts", "**/test_*.py").',
-             _props([], pattern={**s, 'description': 'Glob, Standard "**/*".'}, path=s,
-                    sort={'type': 'string', 'enum': ['name', 'mtime'], 'description': 'mtime = zuletzt geänderte zuerst.'},
-                    include_ignored={'type': 'boolean', 'description': 'Auch von .gitignore ausgeschlossene Dateien.'},
+        Tool('glob', 'Find files by pattern (.gitignore respected, tracked + new files), paged (200). '
+             'A pattern without "/" matches the file name ("*.py"), with "/" the path ("src/**/*.ts", "**/test_*.py").',
+             _props([], pattern={**s, 'description': 'Glob, default "**/*".'}, path=s,
+                    sort={'type': 'string', 'enum': ['name', 'mtime'], 'description': 'mtime = most recently changed first.'},
+                    include_ignored={'type': 'boolean', 'description': 'Also files excluded by .gitignore.'},
                     **_PAGE), ct.t_glob),
-        Tool('outline', 'Gliederung einer Datei: Klassen, Funktionen, Methoden mit Zeilen (Python per AST, sonst '
-             'ctags oder Muster). Schneller Überblick vor read_file.',
+        Tool('outline', 'Outline of a file: classes, functions, methods with lines (Python by AST, else '
+             'ctags or patterns). Quick overview before read_file.',
              _props(['path'], path=path, **_PAGE), ct.t_outline),
-        Tool('shell', 'Shell-Befehl im Repository (Sandbox). Große Ausgaben werden gespeichert und mit '
-             'Anfang/Ende plus read_output-Verweis gezeigt. Normale Arbeit im Repository läuft ohne Rückfrage; '
-             'Löschen außerhalb des Repos, Verwerfen von Änderungen (git reset --hard/clean/checkout --/stash), '
-             'commit/push und sudo brauchen eine Freigabe oder Erlaubnis des Menschen. Ohne festes Zeitlimit: ein Befehl '
-             'läuft bis zu seinem Ende, stdin ist leer, Rückfragen enden sofort; läuft er nach einigen Minuten noch, '
-             'läuft er als Hintergrundprozess (P<n>) weiter und du bekommst die Kontrolle zurück (proc_logs/proc_stop).'
-             ' Für Server/Watcher proc_start. Für Dateiinhalte und gezielte Änderungen sind read_file/edit_file meist '
-             'besser (Zeilennummern, Seiten, Diff), suchen mit search/glob; die Shell bleibt für alles andere, auch '
-             'Bytes, Zeilenlängen und projektübliche Massenoperationen.',
+        Tool('shell', 'Shell command in the repository (sandbox). Large outputs are stored and shown as '
+             'head/tail plus a read_output pointer. Normal work in the repository runs without asking; '
+             'deleting outside the repo, discarding changes (git reset --hard/clean/checkout --/stash), '
+             'commit/push and sudo need the human\'s approval or permission. No fixed time limit: a command '
+             'runs until it ends, stdin is empty, prompts end at once; if it still runs after a few minutes, '
+             'it goes on as a background process (P<n>) and you get control back (proc_logs/proc_stop).'
+             ' For servers/watchers proc_start. For file contents and targeted changes read_file/edit_file are usually '
+             'better (line numbers, pages, diff), search with search/glob; the shell is for everything else, also '
+             'bytes, line lengths and the project\'s usual bulk operations.',
              _props(['command'], command=s, timeout_s={'type': 'integer', 'minimum': 1,
-                                                        'description': 'Optionales Zeitlimit in Sekunden (Standard: keins).'},
-                    separate_stderr={'type': 'boolean', 'description': 'stdout und stderr getrennt zeigen '
-                                                                       '(Standard: zusammen, in Reihenfolge).'}),
+                                                        'description': 'Optional time limit in seconds (default: none).'},
+                    separate_stderr={'type': 'boolean', 'description': 'Show stdout and stderr separately '
+                                                                       '(default: together, in order).'}),
              t_shell, mutates=True),
-        Tool('run_tests', 'Tests ausführen (Befehl aus Konfiguration oder automatisch erkannt; ohne select der ganze Lauf). '
-             'Antwort: grün/rot, Zahlen, fehlgeschlagene Tests, Ausgabe.',
-             _props([], command={**s, 'description': 'Eigener Testbefehl (optional).'},
-                    select={**s, 'description': 'Nur diese Tests: Datei oder Test-ID, z. B. "tests/test_x.py::test_a" '
-                                                '(pytest), Testname (cargo/go -run), Pfad (npm/jest).'},
-                    args={**s, 'description': 'Zusätzliche Optionen, z. B. "-x -q".'},
+        Tool('run_tests', 'Run tests (command from config or auto-detected; without select the full run). '
+             'Answer: green/red, numbers, failed tests, output.',
+             _props([], command={**s, 'description': 'Own test command (optional).'},
+                    select={**s, 'description': 'Only these tests: file or test id, e.g. "tests/test_x.py::test_a" '
+                                                '(pytest), test name (cargo/go -run), path (npm/jest).'},
+                    args={**s, 'description': 'Extra options, e.g. "-x -q".'},
                     timeout_s={'type': 'integer', 'minimum': 1}), t_run_tests, mutates=True),
-        Tool('diagnostics', 'Linter/Typprüfer für geänderte (oder angegebene) Dateien: eingebaute Syntaxprüfung plus '
-             'vorhandene ruff, pyright, mypy, eslint, tsc, cargo check, go vet, shellcheck (automatisch erkannt).',
-             _props([], paths={'type': 'array', 'items': s, 'description': 'Dateien/Verzeichnisse; Standard: geänderte.'},
-                    checkers={'type': 'array', 'items': s, 'description': 'Nur diese, z. B. ["ruff"].'},
+        Tool('diagnostics', 'Linters/type checkers for changed (or given) files: built-in syntax check plus '
+             'installed ruff, pyright, mypy, eslint, tsc, cargo check, go vet, shellcheck (auto-detected).',
+             _props([], paths={'type': 'array', 'items': s, 'description': 'Files/directories; default: changed ones.'},
+                    checkers={'type': 'array', 'items': s, 'description': 'Only these, e.g. ["ruff"].'},
                     timeout_s={'type': 'integer', 'minimum': 1}), ct.t_diagnostics, mutates=True),
-        Tool('proc_start', 'Hintergrundprozess starten (Dev-Server, Watcher), Ausgabe in ein Log. wait_for wartet auf '
-             'eine Logzeile (Regex) oder "port:3000". Läuft bis proc_stop bzw. Laufende.',
-             _props(['command'], command=s, cwd={**s, 'description': 'Unterverzeichnis (optional).'},
-                    wait_for=s, timeout_s={'type': 'integer', 'minimum': 1, 'description': 'Für wait_for (Standard 60).'}),
+        Tool('proc_start', 'Start a background process (dev server, watcher), output to a log. wait_for waits for '
+             'a log line (regex) or "port:3000". Runs until proc_stop or the end of the run.',
+             _props(['command'], command=s, cwd={**s, 'description': 'Subdirectory (optional).'},
+                    wait_for=s, timeout_s={'type': 'integer', 'minimum': 1, 'description': 'For wait_for (default 60).'}),
              pr.t_proc_start, mutates=True),
-        Tool('proc_logs', 'Status und Log eines Hintergrundprozesses (ohne id: Liste). Ohne offset die letzten Zeilen, '
-             'mit offset seitenweise; wait_for wie bei proc_start, "exit" wartet auf das Ende.',
-             _props([], id={**s, 'description': 'z. B. "P1".'}, wait_for=s,
+        Tool('proc_logs', 'Status and log of a background process (without id: list). Without offset the last lines, '
+             'with offset page by page; wait_for as in proc_start, "exit" waits for the end.',
+             _props([], id={**s, 'description': 'e.g. "P1".'}, wait_for=s,
                     timeout_s={'type': 'integer', 'minimum': 1}, **_PAGE), pr.t_proc_logs),
-        Tool('proc_stop', 'Hintergrundprozess (genau diese Prozessgruppe) beenden.',
+        Tool('proc_stop', 'Stop a background process (exactly this process group).',
              _props(['id'], id=s), pr.t_proc_stop, mutates=True),
-        Tool('git_status', 'Kurzstatus des Arbeitsbaums (geänderte und neue Dateien).', _props([]), t_git_status),
-        Tool('git_diff', 'Diff des Arbeitsbaums inkl. neuer Dateien, seitenweise (600 Zeilen)'
-             + '; ein großer Diff ohne path zuerst als Übersicht (Dateien, +/−, Hunks).',
+        Tool('git_status', 'Short status of the working tree (changed and new files).', _props([]), t_git_status),
+        Tool('git_diff', 'Diff of the working tree incl. new files, paged (600 lines)'
+             + '; a large diff without path comes first as an overview (files, +/−, hunks).',
              _props([], path=s, staged={'type': 'boolean'}, **_PAGE), t_git_diff),
-        Tool('git_log', 'Commit-Historie (kurz: hash datum autor betreff), optional für einen Pfad, mit Suche im Betreff.',
-             _props([], path=s, rev={**s, 'description': 'Start, z. B. "main" oder "HEAD~20..HEAD".'},
-                    grep={**s, 'description': 'Text im Commit-Betreff.'}, stat={'type': 'boolean'}, **_PAGE), ct.t_git_log),
-        Tool('git_show', 'Einen Commit zeigen (Nachricht, Statistik, Patch), optional nur für einen Pfad; '
-             'file_content=true zeigt die Datei in dieser Version.',
-             _props([], rev={**s, 'description': 'Standard HEAD.'}, path=s, file_content={'type': 'boolean'}, **_PAGE),
+        Tool('git_log', 'Commit history (short: hash date author subject), optionally for a path, with search in the subject.',
+             _props([], path=s, rev={**s, 'description': 'Start, e.g. "main" or "HEAD~20..HEAD".'},
+                    grep={**s, 'description': 'Text in the commit subject.'}, stat={'type': 'boolean'}, **_PAGE), ct.t_git_log),
+        Tool('git_show', 'Show a commit (message, stat, patch), optionally only for one path; '
+             'file_content=true shows the file in that version.',
+             _props([], rev={**s, 'description': 'Default HEAD.'}, path=s, file_content={'type': 'boolean'}, **_PAGE),
              ct.t_git_show),
-        Tool('git_blame', 'Wer hat welche Zeilen zuletzt geändert (Commit, Autor, Datum).',
+        Tool('git_blame', 'Who last changed which lines (commit, author, date).',
              _props(['path'], path=s, start_line={'type': 'integer', 'minimum': 1},
                     end_line={'type': 'integer', 'minimum': 1}, rev=s, **_PAGE), ct.t_git_blame),
-        Tool('read_output', 'Gespeicherte Ausgabe (id T<n>) seitenweise lesen; mit pattern nur die passenden Zeilen.',
-             _props(['id'], id={**s, 'description': 'z. B. "T3".'}, **_PAGE,
-                    pattern={**s, 'description': 'Regex: nur passende Zeilen mit Zeilennummer (ab offset).'},
-                    col={'type': 'integer', 'minimum': 1, 'description': 'Erstes Zeichen in Zeile offset (sehr lange Zeilen).'}),
+        Tool('read_output', 'Read a stored output (id T<n>) page by page; with pattern only the matching lines.',
+             _props(['id'], id={**s, 'description': 'e.g. "T3".'}, **_PAGE,
+                    pattern={**s, 'description': 'Regex: only matching lines with line number (from offset).'},
+                    col={'type': 'integer', 'minimum': 1, 'description': 'First character in line offset (very long lines).'}),
              t_read_output),
     ]
     if cfg is None or cfg.web:
-        tools.append(Tool('web_fetch', 'Web-Seite (http/https) als lesbaren Markdown-Text holen (HTML→Markdown, JSON, '
-                          'Text). Lange Seiten: Anfang + read_output-Verweis. Für JavaScript-Seiten browser_open.',
-                          _props(['url'], url=s, refresh={'type': 'boolean', 'description': 'Lauf-Cache umgehen.'}),
+        tools.append(Tool('web_fetch', 'Fetch a web page (http/https) as readable Markdown text (HTML→Markdown, JSON, '
+                          'text). Long pages: head + read_output pointer. For JavaScript pages browser_open.',
+                          _props(['url'], url=s, refresh={'type': 'boolean', 'description': 'Bypass the run cache.'}),
                           wb.t_web_fetch))
     if github:
         from . import github as gh
-        tools.append(Tool('github', 'GitHub über gh: Fakten zu Branch/PR/CI/Issues/Reviews (lesen) und PR anlegen/'
-                          'kommentieren (veröffentlicht – fragt den Menschen). Branch, Commit, Push über git in der Shell.',
+        tools.append(Tool('github', 'GitHub via gh: facts on branch/PR/CI/issues/reviews (read) and create/comment on a PR '
+                          '(publishes – asks the human). Branch, commit, push via git in the shell.',
                           gh.tool_schema(), gh.t_github))
     if search:
-        tools.append(Tool('web_search', 'Websuche; Ergebnis: Titel, URL, Ausschnitt. Seiten danach mit web_fetch lesen.',
+        tools.append(Tool('web_search', 'Web search; result: title, URL, snippet. Then read pages with web_fetch.',
                           _props(['query'], query=s, count={'type': 'integer', 'minimum': 1}), wb.t_web_search))
     if browser:
         _bt = br.on_browser_thread
         tools += [
-            Tool('browser_open', 'Seite im Browser öffnen (http(s), z. B. lokaler Dev-Server, oder file:// im Repo); '
-                 'auch "back", "forward", "reload". Antwort: Status, neue Konsolenfehler, '
-                 + 'Layout-Fakten (Überlauf, abgeschnittene Elemente, Überlappungen), '
-                 + 'Snapshot mit refs.',
+            Tool('browser_open', 'Open a page in the browser (http(s), e.g. a local dev server, or file:// in the repo); '
+                 'also "back", "forward", "reload". Answer: status, new console errors, '
+                 + 'layout facts (overflow, clipped elements, overlaps), '
+                 + 'snapshot with refs.',
                  _props(['url'], url=s, wait_until={'type': 'string', 'enum': ['load', 'domcontentloaded', 'networkidle', 'commit']},
                         **viewport, **snap), _bt(br.t_browser_open)),
-            Tool('browser_snapshot', 'Barrierefreiheitsbaum der Seite als kompakter Text mit Element-refs ([ref=e5]); '
-                 'mit ref nur dieser Ausschnitt.', _props([], ref=ref), _bt(br.t_browser_snapshot)),
-            Tool('browser_click', 'Element per ref anklicken.',
+            Tool('browser_snapshot', 'Accessibility tree of the page as compact text with element refs ([ref=e5]); '
+                 'with ref only that part.', _props([], ref=ref), _bt(br.t_browser_snapshot)),
+            Tool('browser_click', 'Click an element by ref.',
                  _props(['ref'], ref=ref, double={'type': 'boolean'},
                         button={'type': 'string', 'enum': ['left', 'right', 'middle']}, **snap), _bt(br.t_browser_click)),
-            Tool('browser_type', 'Text in ein Eingabefeld (ref) eingeben; ersetzt den Inhalt (clear=false hängt an); '
-                 'submit=true drückt danach Enter.',
+            Tool('browser_type', 'Type text into an input field (ref); replaces the content (clear=false appends); '
+                 'submit=true presses Enter afterwards.',
                  _props(['ref', 'text'], ref=ref, text=s, submit={'type': 'boolean'}, clear={'type': 'boolean'},
-                        slowly={'type': 'boolean', 'description': 'Zeichenweise tippen (für Tasten-Handler).'}, **snap),
+                        slowly={'type': 'boolean', 'description': 'Type character by character (for key handlers).'}, **snap),
                  _bt(br.t_browser_type)),
-            Tool('browser_select', 'Option(en) in einer Auswahlliste (ref) wählen (Wert oder Beschriftung).',
+            Tool('browser_select', 'Select option(s) in a select list (ref) (value or label).',
                  _props(['ref', 'values'], ref=ref, values={'type': 'array', 'items': s}, **snap), _bt(br.t_browser_select)),
-            Tool('browser_press', 'Taste drücken, z. B. "Enter", "Escape", "Tab", "Control+A" (optional auf ein Element).',
+            Tool('browser_press', 'Press a key, e.g. "Enter", "Escape", "Tab", "Control+A" (optionally on an element).',
                  _props(['key'], key=s, ref=ref, **snap), _bt(br.t_browser_press)),
-            Tool('browser_wait', 'Warten bis Text sichtbar/verschwunden, Selektor da, URL erreicht, Ladezustand oder Sekunden.',
-                 _props([], text=s, text_gone=s, selector={**s, 'description': 'CSS-Selektor.'}, url=s,
+            Tool('browser_wait', 'Wait until text is visible/gone, a selector exists, a URL is reached, a load state, or seconds.',
+                 _props([], text=s, text_gone=s, selector={**s, 'description': 'CSS selector.'}, url=s,
                         load={'type': 'string', 'enum': ['load', 'domcontentloaded', 'networkidle']},
                         seconds={'type': 'integer', 'minimum': 1}, timeout_s={'type': 'integer', 'minimum': 1}, **snap),
                  _bt(br.t_browser_wait)),
-            Tool('browser_screenshot', 'Screenshot als Datei speichern (ganze Seite oder Element-ref)'
-                 + (' und dem Modell zeigen.' if cfg is not None and cfg.vision else '; Inhalt prüft man mit browser_snapshot.'),
+            Tool('browser_screenshot', 'Save a screenshot as a file (full page or element ref)'
+                 + (' and show it to the model.' if cfg is not None and cfg.vision else '; check content with browser_snapshot.'),
                  _props([], full_page={'type': 'boolean'}, ref=ref, **viewport), _bt(br.t_browser_screenshot)),
-            Tool('browser_console', 'Gesammelte Konsolenfehler/-warnungen, Seitenfehler, fehlgeschlagene Anfragen und '
-                 'HTTP-Fehler der Browsersitzung.',
+            Tool('browser_console', 'Collected console errors/warnings, page errors, failed requests and '
+                 'HTTP errors of the browser session.',
                  _props([], kinds={'type': 'array', 'items': {'type': 'string', 'enum': [
                      'error', 'warning', 'pageerror', 'requestfailed', 'http', 'dialog', 'blocked']}}),
                  _bt(br.t_browser_console)),
-            Tool('browser_eval', 'JavaScript-Ausdruck in der Seite auswerten (z. B. "document.title" oder '
-                 '"() => localStorage.length"); mit ref: Funktion bekommt das Element ("el => el.value"). Ergebnis als JSON.',
+            Tool('browser_eval', 'Evaluate a JavaScript expression in the page (e.g. "document.title" or '
+                 '"() => localStorage.length"); with ref: the function gets the element ("el => el.value"). Result as JSON.',
                  _props(['expression'], expression=s, ref=ref), _bt(br.t_browser_eval)),
         ]
     tools += [
-        Tool('notes_write', 'Eigenen Notizblock (Arbeitsstand als Markdown) ganz neu schreiben; er übersteht jede '
-             'Kontextgrenze wörtlich. Antwort: gespeichert plus die Systemfakten (geänderte Dateien, Tests).',
-             _props(['text'], text={**s, 'description': 'Der ganze Arbeitsstand (ersetzt den bisherigen).'}), t_notes_write,
+        Tool('notes_write', 'Rewrite your own notepad (working state as Markdown) in full; it survives every '
+             'context boundary verbatim. Answer: saved plus the system facts (changed files, tests).',
+             _props(['text'], text={**s, 'description': 'The whole working state (replaces the previous one).'}), t_notes_write,
              loose=frozenset({'text'})),
-        Tool('finish', 'Arbeit abschließen. Die Antwort ist das Ergebnis der Endkontrolle.',
+        Tool('finish', 'Finish the work. The answer is the result of the final check.',
              _props(['summary', 'result'],
-                    summary={**s, 'description': 'Ehrlicher Bericht: was getan, wie geprüft.'},
+                    summary={**s, 'description': 'Honest report: what was done, how it was checked.'},
                     result={'type': 'string', 'enum': ['geaendert', 'keine_aenderung_noetig', 'offen'],
-                            'description': 'geaendert = dieser Auftrag hat Dateien geändert (auch per Commit); '
-                                           'keine_aenderung_noetig = keine Datei geändert; offen = Auftrag nicht (ganz) '
-                                           'erledigt.'},
+                            'description': 'geaendert = this task changed files (also by commit); '
+                                           'keine_aenderung_noetig = no file changed; offen = task not (fully) '
+                                           'done.'},
                     changed_files={'type': 'array', 'items': {'type': 'string'},
-                                   'description': 'Genau die Dateien, die dieser Auftrag geändert, angelegt oder gelöscht '
-                                                  'hat (Pfade relativ zum Repository wie in git_status), nicht die früherer '
-                                                  'Aufträge der Sitzung. Leer bei keine_aenderung_noetig.'},
+                                   'description': 'Exactly the files this task changed, created or deleted '
+                                                  '(paths relative to the repository as in git_status), not those of earlier '
+                                                  'tasks of the session. Empty for keine_aenderung_noetig.'},
                     blockers={'type': 'array', 'items': {'type': 'string'},
-                              'description': 'Nur was den Auftrag unerledigt lässt oder den Menschen braucht '
-                                             '(Entscheidung, Erlaubnis, fehlende Angabe; rote Tests). Jeder Eintrag '
-                                             'macht den Auftrag offen. Leer lassen, wenn erledigt.'},
+                              'description': 'Only what leaves the task undone or needs the human '
+                                             '(decision, permission, missing information; red tests). Every entry '
+                                             'makes the task open. Leave empty when done.'},
                     hints={'type': 'array', 'items': {'type': 'string'},
-                           'description': 'Hinweise, die den Abschluss nicht hindern: Beobachtungen, Nebensächliches '
-                                          '(z. B. favicon 404), Probleme der Umgebung, die schon vorher bestanden.'}),
+                           'description': 'Hints that do not block completion: observations, side issues '
+                                          '(e.g. favicon 404), environment problems that existed before.'}),
              t_finish),
     ]
     for remote in (mcp.tools if mcp is not None else []):

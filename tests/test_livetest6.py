@@ -42,7 +42,7 @@ def _fail_500(cfg_kwargs, tmp_path, retries=2):
 
 def test_http_500_says_check_the_vllm_log_and_keeps_the_retry(tmp_path):
     text, waits, requests = _fail_500({}, tmp_path)
-    assert 'Modellserver-Fehler 500 – vLLM-Log prüfen (z. B. CUDA out of memory)' in text
+    assert 'Model server error 500 – check the vLLM log (e.g. CUDA out of memory)' in text
     assert 'EngineCore encountered an issue' in text  # the server's own words stay
     assert requests == 3 and waits == [2.0, 4.0]       # retry/back-off unchanged
 
@@ -135,7 +135,7 @@ def test_follow_start_can_be_stopped(tmp_path):
 def test_shell_description_points_to_read_file_and_edit_file(cfg):
     shell = build_registry(cfg).tools['shell']
     # 0.4.4: a recommendation, no ban – the shell stays right for bytes, line lengths and bulk operations
-    assert 'read_file/edit_file meist' in shell.description and 'Massenoperationen' in shell.description
+    assert 'read_file/edit_file are usually' in shell.description and 'bulk operations' in shell.description
     assert 'nicht cat/sed' not in shell.description
 
 
@@ -180,5 +180,5 @@ def test_http_500_of_a_dying_server_keeps_the_hint_after_refused_retries(tmp_pat
     with pytest.raises(ModelError) as err:
         model.complete([{'role': 'user', 'content': 'x'}], [])
     text = str(err.value)
-    assert 'Modellserver-Fehler 500 – vLLM-Log prüfen' in text and 'Log: /var/log/vllm.log' in text
-    assert 'Danach nicht mehr erreichbar' in text
+    assert 'Model server error 500 – check the vLLM log' in text and 'Log: /var/log/vllm.log' in text
+    assert 'Unreachable afterwards' in text

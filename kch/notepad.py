@@ -2,7 +2,7 @@
 
 Taken over in spirit from the KIste job notepad: the working model writes its own state; no helper
 model and no system summary writes on its behalf. ``notes_write(text)`` replaces the whole text (the
-model's own words, any structure it likes: goal, plan, done/open, next step, findings as datei:zeile).
+model's own words, any structure it likes: goal, plan, done/open, next step, findings as file:line).
 Nothing is refused for its shape and there is no size limit; the answer of ``notes_write`` puts the
 system facts next to it (what changed, the test facts), so the model compares its notes with them.
 
@@ -17,9 +17,12 @@ from pathlib import Path
 from typing import Any
 
 LARGE_CHARS = 12000  # a visible note only (never a limit): the notepad is part of every prompt after a boundary
-EMPTY_CALL_HINT = 'Nichts übergeben – der Notizblock bleibt, wie er ist.'
-_OLD_TITLES = {'ziel': 'Ziel', 'plan': 'Plan', 'aufgaben': 'Aufgaben', 'annahmen': 'Annahmen',
-               'offene_punkte': 'Offene Punkte', 'geaenderte_dateien': 'Geänderte Dateien'}
+EMPTY_CALL_HINT = 'Nothing passed – the notepad stays as it is.'
+_OLD_TITLES = {'ziel': 'Goal', 'plan': 'Plan', 'aufgaben': 'Tasks', 'annahmen': 'Assumptions',
+               'offene_punkte': 'Open points', 'geaenderte_dateien': 'Changed files'}
+# The German headings older kch versions wrote: an old-style call still finds and replaces them.
+_GERMAN_TITLES = {'ziel': 'Ziel', 'aufgaben': 'Aufgaben', 'annahmen': 'Annahmen', 'offene_punkte': 'Offene Punkte',
+                  'geaenderte_dateien': 'Geänderte Dateien'}
 
 
 def _text(value: Any) -> str:
@@ -41,14 +44,14 @@ def migrate_old(data: dict) -> str:
     parts = [f'## {_OLD_TITLES.get(k, k)}\n{state[k]}' for k in keys if str(state[k]).strip()]
     active = [e for e in data.get('entries') or [] if e.get('aktiv', True)]
     if active:
-        parts.append('## Notizen\n' + '\n'.join(
+        parts.append('## Notes\n' + '\n'.join(
             f'- {e.get("notiz", "")}' + (f' [{e["ref"]}]' if e.get('ref') else '') for e in active))
     return '\n\n'.join(parts)
 
 
 class OldSections(dict):
     """An old-style call ``notes_write(state={…}, add=[…])`` of kch ≤ 0.3: its sections go into the text (each
-    replaced or added), ``add`` into "## Notizen"; the rest of the text stays."""
+    replaced or added), ``add`` into "## Notes"; the rest of the text stays."""
 
     def __init__(self, sections: dict, add: list):
         super().__init__(sections)
@@ -59,7 +62,8 @@ def _merge(text: str, sections: dict, add: list) -> str:
     for key, value in sections.items():
         title = _OLD_TITLES.get(str(key).lower(), str(key))
         body = _text(value).strip()
-        names = '|'.join(re.escape(n) for n in dict.fromkeys([title, str(key)]))
+        names = '|'.join(re.escape(n) for n in dict.fromkeys(
+            [title, _GERMAN_TITLES.get(str(key).lower(), title), str(key)]))
         pattern = re.compile(rf'^## (?:{names})[ \t]*\n.*?(?=^## |\Z)', re.M | re.S | re.I)
         section = f'## {title}\n{body}\n\n'
         if pattern.search(text):
@@ -68,12 +72,12 @@ def _merge(text: str, sections: dict, add: list) -> str:
             text = text.rstrip() + ('\n\n' if text.strip() else '') + section
     if add:
         lines = '\n'.join(a if a.startswith('- ') else f'- {a}' for a in add)
-        notes = re.compile(r'^## Notizen[ \t]*\n.*?(?=^## |\Z)', re.M | re.S)
+        notes = re.compile(r'^## (?:Notes|Notizen)[ \t]*\n.*?(?=^## |\Z)', re.M | re.S)
         found = notes.search(text)
         if found:
             text = text[:found.end()].rstrip() + '\n' + lines + '\n\n' + text[found.end():]
         else:
-            text = text.rstrip() + ('\n\n' if text.strip() else '') + '## Notizen\n' + lines
+            text = text.rstrip() + ('\n\n' if text.strip() else '') + '## Notes\n' + lines
     return text.strip()
 
 
@@ -111,13 +115,13 @@ class Notepad:
         self.text = text
         self.revision += 1
         self.save()
-        note = (f' Hinweis: Er ist groß ({len(text)} Zeichen) und steht nach jeder Kontextgrenze im Prompt – '
-                'Erledigtes zusammenfassen.' if len(text) > LARGE_CHARS else '')
-        return f'Notizblock gespeichert (Revision {self.revision}, {len(text)} Zeichen).{note}'
+        note = (f' Note: it is large ({len(text)} characters) and is in the prompt after every context boundary – '
+                'summarize what is done.' if len(text) > LARGE_CHARS else '')
+        return f'Notepad saved (revision {self.revision}, {len(text)} characters).{note}'
 
     def save(self) -> None:
         if self.path:
             self.path.write_text(self.text, encoding='utf-8')
 
     def render(self) -> str:
-        return self.text if self.text.strip() else '(Notizblock leer)'
+        return self.text if self.text.strip() else '(notepad empty)'

@@ -34,7 +34,7 @@ def test_run_json_streams_events_and_ends_with_a_result(repo, cfg, monkeypatch, 
     assert kinds[0] == 'start' and 'tool_call' in kinds and 'tool_result' in kinds and kinds[-1] == 'result'
     result = lines[-1]
     assert result['status'] == 'abgeschlossen' and result['exit_code'] == 0 and result['files'] == ['calc.py']
-    assert result['tests'].startswith('grün') and result['mode'] == 'auto' and result['prompt_tokens'] > 0
+    assert result['tests'].startswith('green') and result['mode'] == 'auto' and result['prompt_tokens'] > 0
     assert '***' in json.dumps(lines[0]) or 'api_key' in json.dumps(lines[0])  # config is the masked public dict
 
 

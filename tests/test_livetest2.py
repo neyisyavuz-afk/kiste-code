@@ -79,7 +79,7 @@ def test_finish_schema_separates_blockers_and_hints_and_prompt_is_stable(repo, c
     finish = next(t for t in build_registry().schemas() if t['function']['name'] == 'finish')['function']
     props = finish['parameters']['properties']
     assert {'blockers', 'hints'} <= set(props) and 'open_points' not in props
-    assert 'Mensch' in props['blockers']['description'] and 'vorher' in props['hints']['description']
+    assert 'human' in props['blockers']['description'] and 'before' in props['hints']['description']
     prompts = []
     for _ in range(2):
         model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
@@ -263,7 +263,7 @@ def test_notes_turn_states_the_progress_facts(repo, cfg):
     agent._run_tools(edit)  # an edit after the last notes_write
     agent._compact(99999)
     agent.close()
-    assert seen and 'In diesem Auftrag geändert: 1 Datei: werte.py' in seen[0] and 'Tests: noch keiner' in seen[0]
+    assert seen and 'Changed in this task: 1 file: werte.py' in seen[0] and 'Tests: noch keiner' in seen[0]
 
 
 def test_second_finish_replaces_the_blockers(repo, cfg):
@@ -295,8 +295,8 @@ def test_a_permission_in_agents_md_frees_nothing_and_the_report_names_the_refusa
     result = Agent(cfg, model, repo).run('Schau')
     system = model.requests[0]['messages'][0]['content']
     assert 'Du darfst einen Commit machen' in system  # the instructions are there, without a caveat sentence
-    header = next(line for line in system.splitlines() if line.startswith('# Vorgaben'))
-    assert 'Erlaubnis' not in header
+    header = next(line for line in system.splitlines() if line.startswith('# Instructions'))
+    assert 'permission' not in header.lower()
     refused = result.report.split('## Abgelehnte Aktionen (von kch)', 1)[1].split('\n## ', 1)[0]
     assert 'shell: Abgelehnt' in refused and 'git commit' in refused
 

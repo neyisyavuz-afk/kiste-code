@@ -68,7 +68,7 @@ def test_a_shell_test_run_counts_for_the_final_check_and_the_facts(repo, cfg):
     assert result.correction_turns == 0 and result.status == 'abgeschlossen', result.report  # no K5: one truth
     shell_answer = next(m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool'
                         and m['content'].startswith('exit 0'))
-    assert 'als Testlauf erfasst: 2 passed' in shell_answer.splitlines()[0]
+    assert 'recorded as test run: 2 passed' in shell_answer.splitlines()[0]
     run = agent.facts.tests[-1]
     assert (run.source, run.counts, run.partial) == ('shell', {'passed': 2}, False)
     assert '2 passed (über die Shell)' in result.report or 'über die Shell' in result.report
@@ -94,10 +94,10 @@ def test_start_inventory_and_run_tests_puts_numbers_and_failures_on_top(repo, cf
     assert 'Testbestand beim Start: 2 Tests (pytest --collect-only)' in task
     answers = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool' and m['content'].startswith('Tests')]
     red, green = answers
-    head = red.split('\n\nAusgabe:', 1)[0]
-    assert 'Fakten: 3 passed, 1 failed · beim Start 2 Tests · neue Testfunktionen +2 (tests/test_more.py +2)' in head
-    assert 'Fehlgeschlagen (1):\n- tests/test_calc.py::test_add @ tests/test_calc.py:5 – assert -1 == 5' in head
-    assert green.splitlines()[1] == 'Fakten: 4 passed · beim Start 2 Tests · neue Testfunktionen +2 (tests/test_more.py +2)'
+    head = red.split('\n\nOutput:', 1)[0]
+    assert 'Facts: 3 passed, 1 failed · 2 tests at start · new test functions +2 (tests/test_more.py +2)' in head
+    assert 'Failed (1):\n- tests/test_calc.py::test_add @ tests/test_calc.py:5 – assert -1 == 5' in head
+    assert green.splitlines()[1] == 'Facts: 4 passed · 2 tests at start · new test functions +2 (tests/test_more.py +2)'
     stored = json.loads((agent.run_dir / 'session.json').read_text())['facts']
     assert stored['tests_at_start'] == 2 and stored['tests'][0]['failed'][0][0] == 'tests/test_calc.py::test_add'
 
@@ -108,6 +108,6 @@ def test_notes_write_answer_carries_the_test_facts(repo, cfg):
     model = ScriptedModel(plan)
     Agent(cfg, model, repo).run('Schau')
     answer = next(m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool'
-                  and m['content'].startswith('Notizblock gespeichert'))
-    assert 'Tests: rot (exit 1)' in answer and '1 passed, 1 failed' in answer
-    assert 'Testbestand beim Start: 2 Tests' in answer and 'neue Testfunktionen ±0' in answer
+                  and m['content'].startswith('Notepad saved'))
+    assert 'Tests: red (exit 1)' in answer and '1 passed, 1 failed' in answer
+    assert 'Testbestand beim Start: 2 Tests' in answer and 'new test functions ±0' in answer

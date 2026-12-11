@@ -49,11 +49,11 @@ def _fit(text: str, limit: int, where: str, store=None) -> str:
         head = head[:limit * 7 // 10]
     skipped = len(lines) - head_n - tail_n
     if store is not None:
-        ident = store.put(text, f'Vorgaben {where}')
+        ident = store.put(text, f'Instructions {where}')
         call = f"read_output(id='{ident}', offset={head_n + 1})"
     else:
         call = f'read_file(path={where!r}, offset={head_n + 1})'
-    return f'{head}\n…[{skipped} Zeilen ausgelassen – lesen mit {call}]…\n{tail}'
+    return f'{head}\n…[{skipped} lines skipped – read with {call}]…\n{tail}'
 
 
 def _strip_frontmatter(text: str) -> str:
@@ -72,13 +72,13 @@ def project_instructions(repo: Path, limit: int, store=None) -> tuple[str, list[
     if user.is_file():
         text = user.read_text(encoding='utf-8', errors='replace').strip()
         if text:
-            parts.append(f'## Persönliche Vorgaben ({user})\n{_fit(text, limit, str(user), store)}')
+            parts.append(f'## Personal instructions ({user})\n{_fit(text, limit, str(user), store)}')
             used.append(str(user))
     for kind in ROOT_KINDS:
         found = next((repo / n for n in kind if (repo / n).is_file() and (repo / n).stat().st_size), None)
         if found:
             text = _strip_frontmatter(found.read_text(encoding='utf-8', errors='replace')).strip()
-            parts.append(f'## Projektvorgaben ({found.name})\n{_fit(text, limit, found.name, store)}')
+            parts.append(f'## Project instructions ({found.name})\n{_fit(text, limit, found.name, store)}')
             used.append(found.name)
             break
     return '\n\n'.join(parts), used
@@ -127,6 +127,6 @@ class DirectoryHints:
             if path.is_file() and path.stat().st_size:
                 rel = str(path.relative_to(self.repo))
                 text = _strip_frontmatter(path.read_text(encoding='utf-8', errors='replace')).strip()
-                return f'[Vorgaben für {directory.relative_to(self.repo)}/ aus {rel} – gelten für Arbeit in diesem Verzeichnis]\n' \
+                return f'[Instructions for {directory.relative_to(self.repo)}/ from {rel} – apply to work in this directory]\n' \
                        + _fit(text, self.limit, rel, self.store)
         return None

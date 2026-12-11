@@ -1,26 +1,26 @@
-"""The fixed final check before "fertig": deterministic, no model call.
+"""The fixed final check before "done": deterministic, no model call.
 
 Taken over from the KIste job completion check: the checks read system facts (git, file hashes, the
 recorded test runs), never the model's prose. A run never loops on its checks.
 
 Checks (each one finding at most):
-  K1 Meldung passt zum Diff  – ``result=geaendert`` without a diff, or a diff reported as
+  K1 Report matches diff     – ``result=geaendert`` without a diff, or a diff reported as
                                ``keine_aenderung_noetig``; claimed files that did not change.
                                The task's own commits (since its start, ``ws.base_commit``) count
                                as changes: a commit the human asked for is no missing diff.
   K3 Syntax                  – changed .py/.json/.toml/.sh (and .yaml with PyYAML) parse.
-  K4 Konfliktmarker          – no ``<<<<<<<``/``>>>>>>>`` lines in changed files.
+  K4 Conflict markers        – no ``<<<<<<<``/``>>>>>>>`` lines in changed files.
   K5 Tests                   – with a diff and a test command: the last full test run (not a
                                ``select`` subset) covers the current state (same file hashes) and is green.
                                Changed since then only documentation (.md/.rst/.txt): a report fact, no finding.
                                Red only by tests that were red before the task's first change: a report fact.
-  K10 Außenvertrag (Hinweis) – a public Python function/method/constructor of a file that existed at the task's start
+  K10 Outside contract (hint)– a public Python function/method/constructor of a file that existed at the task's start
                                changed its signature so an old call binds differently or fails (positional parameter
                                inserted, removed, renamed or reordered; a new required parameter; *args/**kwargs or a
                                keyword-only parameter gone; the function removed). A fact of the two ASTs.
-  K11 Oberfläche (Hinweis)   – UI files (css/html/jsx/tsx/vue/svelte …) changed, a browser is available, and no browser
+  K11 UI (hint)              – UI files (css/html/jsx/tsx/vue/svelte …) changed, a browser is available, and no browser
                                layout check (Probe) holds for their current state at a narrow width (≤ 480 px).
-  K8 Doppelte Testnamen       – a changed Python test file defines the same test function twice in one
+  K8 Duplicate test names    – a changed Python test file defines the same test function twice in one
                                scope (module or class): the second definition replaces the first, which
                                never runs (read from the AST, a fact).
 
@@ -39,7 +39,7 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-from .facts import TEST_FILE, duplicate_defs
+from .facts import STATUS_TEXT, TEST_FILE, duplicate_defs
 from .sandbox import Workspace
 from .tools import PATHS_SHOWN, RunFacts, committed_since, detect_test_command, path_list, syntax_problem, take_snapshot
 
@@ -53,7 +53,7 @@ class Finding:
     blocking: bool = True  # False: a hint (asked once at the first finish, never an open point)
 
     def line(self) -> str:
-        return f'[{self.code}{"" if self.blocking else ", Hinweis"}] {self.text}'
+        return f'[{self.code}{"" if self.blocking else ", hint"}] {self.text}'
 
 
 def changed_since_start(snapshot: dict, baseline: Optional[dict]) -> list[str]:
@@ -83,33 +83,33 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
     commits, committed = committed_since(ws)
     problems = []
     if result == 'geaendert' and not changed and not commits:
-        problems.append('result=geaendert, aber der Arbeitsbaum hat keinen Diff (Änderung fehlt oder wurde verworfen)')
+        problems.append('result=geaendert, but the working tree has no diff (change missing or discarded)')
     elif result == 'keine_aenderung_noetig' and (changed or commits):
-        problems.append('result=keine_aenderung_noetig, aber Dateien sind geändert'
-                        + (' bzw. committet' if commits else ''))
+        problems.append('result=keine_aenderung_noetig, but files are changed'
+                        + (' or committed' if commits else ''))
     missing = [c for c in claimed if c not in changed and c not in committed]
     if missing:
-        problems.append(f'in changed_files genannt, aber in diesem Auftrag nicht geändert: {", ".join(missing)}')
+        problems.append(f'named in changed_files but not changed in this task: {", ".join(missing)}')
     if problems:
         actual = sorted(set(changed) | set(committed))
         expected_result = result if result == 'offen' else ('geaendert' if actual else 'keine_aenderung_noetig')
-        findings.append(Finding('K1', 'finish passt nicht zum Arbeitsbaum: ' + '; '.join(problems) + '. '
-                                f'Tatsächlich geändert in diesem Auftrag laut git (seit seinem Beginn): {path_list(actual)}. Erwartet: result={expected_result!r}, '
+        findings.append(Finding('K1', 'finish does not match the working tree: ' + '; '.join(problems) + '. '
+                                f'Actually changed in this task according to git (since its start): {path_list(actual)}. Expected: result={expected_result!r}, '
                                 f'changed_files={json.dumps(actual[:PATHS_SHOWN], ensure_ascii=False)}'
-                                + (' (gekürzt)' if len(actual) > PATHS_SHOWN else '') + '.'))
+                                + (' (truncated)' if len(actual) > PATHS_SHOWN else '') + '.'))
 
     # K3 / K4
     for rel in present:
         full = ws.repo / rel
         problem = syntax_problem(full)
         if problem:
-            findings.append(Finding('K3', f'Syntaxfehler in {rel}: {problem}'))
+            findings.append(Finding('K3', f'Syntax error in {rel}: {problem}'))
         try:
             text = full.read_text(encoding='utf-8')
         except UnicodeDecodeError:
             continue
         if _CONFLICT.search(text):
-            findings.append(Finding('K4', f'Konfliktmarker in {rel}.'))
+            findings.append(Finding('K4', f'Conflict markers in {rel}.'))
 
     # K5
     found = test_finding(facts, snapshot, changed, test_command or detect_test_command(ws.repo))
@@ -136,10 +136,10 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
             continue
         breaks = signature_breaks(old_text, now)
         if breaks:
-            findings.append(Finding('K10', f'Öffentliche Signatur in {rel} geändert, alte Aufrufe binden anders oder scheitern: '
-                                    + '; '.join(breaks[:6]) + (f' (+{len(breaks) - 6} weitere)' if len(breaks) > 6 else '')
-                                    + '. Kompatibel halten oder mit einem Test der alten Aufrufform belegen und im Bericht '
-                                    'nennen.', blocking=False))
+            findings.append(Finding('K10', f'Public signature in {rel} changed, old calls bind differently or fail: '
+                                    + '; '.join(breaks[:6]) + (f' (+{len(breaks) - 6} more)' if len(breaks) > 6 else '')
+                                    + '. Keep it compatible, or prove the old call form with a test and name it in the '
+                                    'report.', blocking=False))
 
     # K11: only when the task asks for a narrow/mobile view – then its proof: a successful page load at a narrow width
     # of the current state of the changed UI files
@@ -149,12 +149,12 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
                    and all(pr.snapshot.get(p) == snapshot.get(p) for p in ui)]
         narrow = [pr for pr in current if _width(pr.scope) <= NARROW_PX]
         if not narrow:
-            seen = (f'geprüft nur bei {", ".join(sorted({pr.scope for pr in current}))}' if current
-                    else 'kein erfolgreicher Browser-Check seit der letzten Änderung')
-            findings.append(Finding('K11', f'Der Auftrag verlangt eine schmale/mobile Ansicht; Oberfläche geändert '
-                                    f'({path_list(ui, 5)}), {seen}. Die betroffene Seite schmal prüfen, z. B. '
-                                    'browser_open(url, viewport="390x844") – die Antwort nennt Status, Überlauf, '
-                                    'Abgeschnittenes, Überlappungen.', blocking=False))
+            seen = (f'checked only at {", ".join(sorted({pr.scope for pr in current}))}' if current
+                    else 'no successful browser check since the last change')
+            findings.append(Finding('K11', f'The task asks for a narrow/mobile view; UI changed '
+                                    f'({path_list(ui, 5)}), {seen}. Check the affected page at a narrow width, e.g. '
+                                    'browser_open(url, viewport="390x844") – the answer names status, overflow, '
+                                    'clipped elements, overlaps.', blocking=False))
 
     # K8: duplicate test names (a fact of the AST)
     for rel in present:
@@ -165,8 +165,8 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
         for name, lines in duplicate_tests(ws.repo / rel):
             if name in before_dups:
                 continue  # was so before the task: not its change
-            findings.append(Finding('K8', f'{rel} definiert {name} mehrfach (Zeilen {", ".join(map(str, lines))}): die '
-                                    'letzte Definition ersetzt die früheren, sie laufen nie. Eindeutig umbenennen.'))
+            findings.append(Finding('K8', f'{rel} defines {name} more than once (lines {", ".join(map(str, lines))}): the '
+                                    'last definition replaces the earlier ones, they never run. Rename uniquely.'))
     return findings
 
 
@@ -177,15 +177,15 @@ def plain_finding(ws: Workspace, facts: RunFacts, baseline: Optional[dict]) -> O
     changed = changed_since_start(snapshot, baseline)
     commits, _ = committed_since(ws)
     if changed or commits:
-        return Finding('K0', 'Antwort ohne finish: den Abschluss mit finish (summary, result) bestätigen.', blocking=False)
-    return Finding('K0', 'Antwort ohne finish und ohne jede Dateiänderung in diesem Auftrag. Verlangt der Auftrag eine '
-                         'Änderung, ist sie nicht erfolgt; ist er erledigt (Auskunft, Prüfung, Aktion ohne Datei), mit '
-                         'finish(result="keine_aenderung_noetig") abschließen; braucht er den Menschen, mit '
+        return Finding('K0', 'Answer without finish: confirm completion with finish (summary, result).', blocking=False)
+    return Finding('K0', 'Answer without finish and without any file change in this task. If the task asks for a '
+                         'change, it has not happened; if it is done (information, check, action without a file), '
+                         'close with finish(result="keine_aenderung_noetig"); if it needs the human, with '
                          'finish(result="offen", blockers=[…]).')
 
 
 _NARROW_TASK = re.compile(r'mobil|handy|smartphone|responsive|schmal|viewport|breakpoint|tablet|\b\d{3}\s*px\b|'
-                          r'kleine[nr]? (?:bildschirm|display)|small screen|narrow', re.I)
+                          r'kleine[nr]? (?:bildschirm|display)|small screen|narrow|phone', re.I)
 
 
 def asks_narrow(task: str) -> bool:
@@ -196,7 +196,7 @@ def asks_narrow(task: str) -> bool:
 def probe_ok(probe) -> bool:
     """A layout check counts only for a page that loaded (no HTTP error/error page reported in its result)."""
     text = str(getattr(probe, 'result', ''))
-    return not re.search(r'HTTP [45]\d\d|Status [45]\d\d|Fehlerseite|nicht erreichbar|net::ERR', text)
+    return not re.search(r'HTTP [45]\d\d|Status [45]\d\d|error page|unreachable|Fehlerseite|nicht erreichbar|net::ERR', text)
 
 
 def _state(run) -> str:
@@ -213,8 +213,8 @@ def test_finding(facts: RunFacts, snapshot: dict, changed: list[str], command: s
         return None
     runs = facts.task_tests() if hasattr(facts, 'task_tests') else list(facts.tests)
     if not runs:
-        return Finding('K5', f'Dateien geändert, aber keine Tests gelaufen – eine für den Auftrag geeignete Prüfung '
-                             f'ausführen (run_tests: {command}).')
+        return Finding('K5', f'Files changed but no tests ran – run a check that fits the task '
+                             f'(run_tests: {command}).')
 
     def fresh(run) -> bool:
         since = since_test(run, snapshot)
@@ -225,24 +225,24 @@ def test_finding(facts: RunFacts, snapshot: dict, changed: list[str], command: s
         if getattr(newest, 'partial', False) and fresh(newest) and _state(newest) == 'gruen':
             if facts.red_before:
                 return None  # the suite was red before the task: a targeted green proof is the proof
-            return Finding('K5', f'Nur eine Teilauswahl ist für den aktuellen Stand grün ({newest.command}); ein ganzer '
-                                 f'Lauf fehlt. Einmal run_tests ohne select ({command}) oder im Bericht begründen.',
+            return Finding('K5', f'Only a selection is green for the current state ({newest.command}); a full '
+                                 f'run is missing. Run run_tests once without select ({command}) or justify it in the report.',
                            blocking=False)
         if last is None:
-            return Finding('K5', 'Nur Teilauswahlen getestet (run_tests select=…), keine grün für den aktuellen Stand – '
-                                 f'einmal run_tests ohne select für den ganzen Stand ausführen ({command}).')
-        return Finding('K5', 'Seit dem letzten Testlauf geändert: '
-                       + path_list([p for p in since_test(last, snapshot) if not is_doc(p)]) + ' – run_tests erneut ausführen.')
+            return Finding('K5', 'Only selections tested (run_tests select=…), none green for the current state – '
+                                 f'run run_tests once without select for the whole state ({command}).')
+        return Finding('K5', 'Changed since the last test run: '
+                       + path_list([p for p in since_test(last, snapshot) if not is_doc(p)]) + ' – run run_tests again.')
     state = _state(last)
     if state == 'unbekannt':
-        return Finding('K5', f'Letzter Testlauf ohne belastbares Ergebnis (exit {last.exit_code}, keine lesbare '
-                             f'Testzusammenfassung oder kein Test gelaufen): {last.command}. Einen Befehl mit lesbarem '
-                             'Ergebnis ausführen oder die Prüfung im Bericht belegen.', blocking=False)
+        return Finding('K5', f'Last test run without a reliable result (exit {last.exit_code}, no readable '
+                             f'test summary or no test ran): {last.command}. Run a command with a readable '
+                             'result or prove the check in the report.', blocking=False)
     if state != 'gruen' and not red_known(facts, last):
         detail = f' ({last.summary})' if last.summary else ''
         before = sorted(set(failed_ids(last)) & set(facts.red_before or []))
-        return Finding('K5', f'Letzter Testlauf {state}, exit {last.exit_code}{detail}: {last.command}'
-                       + (f' – davon schon vor der ersten Änderung rot: {", ".join(before[:10])}'
+        return Finding('K5', f'Last test run {STATUS_TEXT.get(state, state)}, exit {last.exit_code}{detail}: {last.command}'
+                       + (f' – of these red before the first change already: {", ".join(before[:10])}'
                           + (' …' if len(before) > 10 else '') if before else ''))
     return None
 
@@ -259,7 +259,7 @@ def _width(scope: str) -> int:
 
 def _public_signatures(text: str) -> dict:
     """name -> ast.arguments of public module functions, public methods of public classes and their constructors
-    (``Klasse()`` for ``__init__``); methods without self/cls."""
+    (``Class()`` for ``__init__``); methods without self/cls."""
     import ast
     try:
         tree = ast.parse(text)
@@ -298,7 +298,7 @@ def signature_breaks(old_text: str, new_text: str) -> list[str]:
     breaks = []
     for name, (before, bound) in old.items():
         if name not in new:
-            breaks.append(f'{name.removesuffix("()")} entfernt')
+            breaks.append(f'{name.removesuffix("()")} removed')
             continue
         after, _ = new[name]
         skip = 1 if bound else 0
@@ -310,15 +310,15 @@ def signature_breaks(old_text: str, new_text: str) -> list[str]:
         kw_new_required = {a.arg for a, d in zip(after.kwonlyargs, after.kw_defaults) if d is None}
         problems = []
         if pos_new[:len(pos_old)] != pos_old:
-            problems.append('Positionsparameter eingefügt, entfernt, umbenannt oder umgestellt')
+            problems.append('positional parameter inserted, removed, renamed or reordered')
         extra_required = [p for p in required_new if p not in pos_old]
         if extra_required or (kw_new_required - kw_old):
-            problems.append('neuer Pflichtparameter ' + ', '.join(extra_required + sorted(kw_new_required - kw_old)))
+            problems.append('new required parameter ' + ', '.join(extra_required + sorted(kw_new_required - kw_old)))
         if (before.vararg and not after.vararg) or (before.kwarg and not after.kwarg):
-            problems.append('*args/**kwargs entfernt')
+            problems.append('*args/**kwargs removed')
         gone = kw_old - {a.arg for a in after.kwonlyargs} - set(pos_new)
         if gone:
-            problems.append('Schlüsselwortparameter entfernt: ' + ', '.join(sorted(gone)))
+            problems.append('keyword parameter removed: ' + ', '.join(sorted(gone)))
         if problems:
             breaks.append(f'{_render(name, before, bound)} → {_render(name, after, bound)} ({"; ".join(problems)})')
     return breaks
@@ -381,23 +381,23 @@ def info_points(ws: Workspace, facts: RunFacts, test_command: str = '', browser:
     """Facts the report states without a correction (nothing the model could fix here)."""
     points = []
     if facts.snapshot and not (test_command or detect_test_command(ws.repo)):
-        points.append('Kein Testbefehl erkannt – Änderungen sind nicht durch Tests abgesichert.')
+        points.append('No test command detected – changes are not covered by tests.')
     ui = [p for p in facts.snapshot if p.lower().endswith(UI_SUFFIXES)] if facts.snapshot else []
     if ui and not browser:
-        points.append(f'Oberfläche geändert ({path_list(ui, 5)}), aber kein Browser in diesem Lauf – Layout ungeprüft.')
+        points.append(f'UI changed ({path_list(ui, 5)}), but no browser in this run – layout unchecked.')
     runs = facts.task_tests() if hasattr(facts, 'task_tests') else list(facts.tests)
     full = [t for t in runs if not getattr(t, 'partial', False)]
     if full and facts.snapshot:
         last = full[-1]
         since = since_test(last, facts.snapshot)
         if docs_only(since):
-            points.append(f'Nach dem letzten Testlauf nur Dokumentation geändert: {path_list(since)}.')
+            points.append(f'After the last test run only documentation changed: {path_list(since)}.')
         if _state(last) != 'gruen' and red_known(facts, last):
             ids = failed_ids(last)
-            points.append(f'Letzter Testlauf rot ({last.summary or f"exit {last.exit_code}"}), nur durch Tests, die schon '
-                          f'vor der ersten Änderung dieses Auftrags rot waren: {", ".join(ids[:10])}'
+            points.append(f'Last test run red ({last.summary or f"exit {last.exit_code}"}), only by tests that were red '
+                          f'before the task\'s first change: {", ".join(ids[:10])}'
                           + (' …' if len(ids) > 10 else '') + '.')
         if getattr(last, 'scope_unknown', False):
-            points.append(f'Letzter ganzer Testlauf war ein zusammengesetzter Befehl ({last.command}): welche Tests liefen, '
-                          'ist nicht lesbar.')
+            points.append(f'Last full test run was a composite command ({last.command}): which tests ran '
+                          'cannot be read.')
     return points

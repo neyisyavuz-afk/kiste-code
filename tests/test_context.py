@@ -17,7 +17,7 @@ def chatty_script(stop_after=30, think=1):
     """Reads chunks of output each step, writes notes when asked, finishes at the end."""
     def script(messages, tools, i):
         tokens = estimate(messages)
-        if last_user(messages).startswith('[Kontextgrenze]'):
+        if last_user(messages).startswith('[Context boundary]'):
             return step(call('notes_write', text=f'## Ziel\nLogausgabe auswerten\n## Plan\nSchritt {i}\n'
                                                  f'- gelesen bis Schritt {i} [big.log:1]'),
                         reasoning='Notizen sichern', prompt_tokens=tokens)
@@ -38,10 +38,10 @@ def test_compaction_keeps_notepad_recent_tail_and_reasoning(repo, tmp_path):
     # Replay is clean: the notes turn still carries the reasoning of earlier turns.
     assert any(m.get('reasoning_content') for m in notes_requests[0]['messages'] if m['role'] == 'assistant')
     after = next(r['messages'] for r in model.requests
-                 if any(m['role'] == 'user' and m['content'].startswith('[Kontext kompaktiert') for m in r['messages']))
-    boundary = next(m['content'] for m in after if m['content'].startswith('[Kontext kompaktiert'))
+                 if any(m['role'] == 'user' and m['content'].startswith('[Context compacted') for m in r['messages']))
+    boundary = next(m['content'] for m in after if m['content'].startswith('[Context compacted'))
     assert 'Logausgabe auswerten' in boundary and 'gelesen bis Schritt' in boundary  # notepad survives verbatim
-    assert after[0]['role'] == 'system' and after[1]['content'].startswith('Auftrag')
+    assert after[0]['role'] == 'system' and after[1]['content'].startswith('Task')
     # The notes turn itself is not replayed; the recent tail is whole groups with reasoning.
     assert not any(m['role'] == 'user' and m['content'].startswith(NOTES_TURN) for m in after)
     tail = after[3:]
@@ -50,7 +50,7 @@ def test_compaction_keeps_notepad_recent_tail_and_reasoning(repo, tmp_path):
     ids = {c['id'] for m in tail for c in m.get('tool_calls') or []}
     assert all(m['tool_call_id'] in ids for m in tail if m['role'] == 'tool')  # no orphan results
     # The newest tool result before the boundary is still there in full.
-    assert any('zeile' in m['content'] and not m['content'].startswith('[ausgelagert') for m in tail if m['role'] == 'tool')
+    assert any('zeile' in m['content'] and not m['content'].startswith('[offloaded') for m in tail if m['role'] == 'tool')
     assert 'Logausgabe auswerten' in result.report
 
 
@@ -60,7 +60,7 @@ def test_old_results_offloaded_and_readable(repo, tmp_path):
     agent.run('Werte Logs aus')
     assert agent.facts.offloaded >= 1
     stubs = [m['content'] for r in model.requests for m in r['messages']
-             if m['role'] == 'tool' and m['content'].startswith('[ausgelagert')]
+             if m['role'] == 'tool' and m['content'].startswith('[offloaded')]
     assert stubs and "read_output(id='T" in stubs[0]
     ident = stubs[0].split(': ')[1].split(' ')[0]
     assert 'zeile' in agent.store.get(ident)
