@@ -574,7 +574,7 @@ class KchTUI:
             if kind in ('reasoning', 'content'):
                 self.transcript.stream(kind, piece)
             elif kind == 'tool':
-                self.status = f'model is writing call {piece} …'
+                self.status = f'model is writing tool call {piece} …'
         self.invalidate()
 
     def on_event(self, kind: str, data: dict) -> None:

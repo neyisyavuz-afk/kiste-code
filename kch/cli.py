@@ -463,7 +463,7 @@ def model_command(args, out=None, ask=None) -> int:
         return 0 if health.usable else 1
     if args.action == 'use':
         if not in_repo:
-            print(f'error: {repo} is not a folder (--repo); globally, default_model in the configuration chooses.',
+            print(f'error: {repo} is not a folder (--repo); for all projects, set default_model in the configuration.',
                   file=sys.stderr)
             return 2
         mp.remember_profile(cfg.runs_dir(), repo, prof.name)
@@ -478,7 +478,7 @@ def model_command(args, out=None, ask=None) -> int:
     if not args.yes:
         confirm = ask or (lambda: _ask_terminal('Run? [y/N] '))
         if not confirm():
-            print('Nothing run (without a terminal: --yes).', file=sys.stderr)
+            print('Nothing was run (without a terminal: --yes).', file=sys.stderr)
             return 1
     log = mp.run_service_command(command, cfg.runs_dir().parent / 'dienste')
     print(f'Started (runs in the background, log: {log}). Status: kch model check {prof.name}', file=out)
@@ -616,7 +616,7 @@ def _find_run(cfg, name: str) -> Path:
     if len(matches) == 1:
         return matches[0]
     shown = ', '.join(p.name for p in matches[:10]) or 'none'
-    raise FileNotFoundError(f'run {name!r} not unique/found under {runs}; matching: {shown}')
+    raise FileNotFoundError(f'run {name!r} not found or ambiguous under {runs}; matching: {shown}')
 
 
 def _last_run_of_repo(cfg, repo: Path) -> Path:
@@ -721,9 +721,9 @@ def undo_run(args, confirm=None, confirm_conflicts=None) -> int:
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     tmp.replace(path)
     print(f'Taken back: {", ".join(outcome.lines()) or "nothing"}')
-    print(f'State before the undo stored (shadow Git {cp.git_dir}, commit {safety[:12]}).')
+    print(f'The state before the undo is stored (shadow Git {cp.git_dir}, commit {safety[:12]}).')
     if not outcome.ok:
-        print('Not everything taken back (see ERROR); the entry stays, kch undo again tries the rest.',
+        print('Not everything was taken back (see ERROR); the entry stays, and another kch undo tries the rest.',
               file=sys.stderr)
         return 1
     return 0
