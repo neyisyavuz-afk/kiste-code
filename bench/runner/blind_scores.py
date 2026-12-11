@@ -48,7 +48,7 @@ def export_pairs(directory, results):
                 if hashlib.sha256(diff).hexdigest() != run['diff_hash']:
                     raise ValueError(f"{run['run_id']}: Diff-Hash weicht ab")
                 (target / 'diff.patch').write_bytes(diff)
-                report = re.split(r'^## Laufdaten[ \t]*$', run['final_text'], maxsplit=1, flags=re.M)[0]
+                report = re.split(r'^## (?:Laufdaten|Run data)[ \t]*$', run['final_text'], maxsplit=1, flags=re.M)[0]
                 (target / 'final.txt').write_text(marker.sub('[redigiert]', report), encoding='utf-8')
                 write_json(target / 'hidden.json', {k: run['hidden'][k] for k in ('passed', 'failed', 'total')})
                 sides[side] = run['run_id']

@@ -314,7 +314,7 @@ def opencode_request(config_path=None):
 
 
 def parse_kch(stdout, run_dir, state_dir=None):
-    m = re.findall(r'Laufverzeichnis:\s*(\S+)', stdout)
+    m = re.findall(r'(?:Laufverzeichnis|Run directory):\s*(\S+)', stdout)
     if state_dir:  # only read trace files written in this run's dedicated state directory
         traces = list(Path(state_dir).rglob('trace.jsonl'))
         run_dir = traces[0].parent if len(traces) == 1 else None
