@@ -178,16 +178,19 @@ def test_blind_packages_preserve_diff_bytes_and_require_both_verdicts(tmp_path):
     bench = _module()
     _, results = block_fixture()
     diff = b'+kch 0.4.4\r\n'
-    for result in results:
+    for i, result in enumerate(results):
         path = tmp_path / (result['run_id'] + '.patch')
         path.write_bytes(diff)
+        # one side per heading: the German one (older reports) and the English one
+        heading = '## Laufdaten\nModellschritte 500' if i == 0 else '## Run data\nModel steps 500'
         result.update(diff_path=str(path), diff_hash=hashlib.sha256(diff).hexdigest(),
-                      task_text='Ticket', final_text='kch 0.4.4\n\n## Laufdaten\nModellschritte 500')
+                      task_text='Ticket', final_text='kch 0.4.4\n\n' + heading)
     output = blind_scores.export_pairs(tmp_path, results)
     pair, = output.iterdir()
     assert (pair / '1' / 'diff.patch').read_bytes() == diff
-    final = (pair / '1' / 'final.txt').read_text()
-    assert '0.4.4' not in final and 'Modellschritte' not in final
+    for side in ('1', '2'):
+        final = (pair / side / 'final.txt').read_text()
+        assert '0.4.4' not in final and 'Modellschritte' not in final and 'Model steps' not in final
     assert {p.name for p in (pair / '1').iterdir()} == {'diff.patch', 'final.txt', 'hidden.json'}
     score = dict.fromkeys(summarize.CRITERIA, 2)
     scores = {f'{pair.name}/1': score}

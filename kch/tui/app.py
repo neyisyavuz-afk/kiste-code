@@ -969,8 +969,8 @@ class KchTUI:
         elif name == '/mode':
             from ..permissions import LABELS, MODES
             names = {**{m: m for m in MODES}, **{v.lower(): k for k, v in LABELS.items()}, 'fragen': 'ask',
-                     'auto-bearbeiten': 'auto', 'alles': 'all', 'yolo': 'all', 'auto-edit': 'auto',
-                     'allow-all': 'all', 'allow all': 'all'}
+                     'auto-bearbeiten': 'auto', 'alles': 'all', 'alles erlaubt': 'all', 'yolo': 'all',
+                     'auto-edit': 'auto', 'allow-all': 'all', 'allow all': 'all'}
             if not arg:
                 self._note('info', f'mode: {LABELS[self.current_mode()]} – Shift-Tab cycles (ask → '
                            'auto → plan → all); /mode ask|auto|plan|all')
