@@ -1,8 +1,8 @@
-"""What the human hands over in a task text: ``@datei`` mentions and slash commands from Markdown files.
+"""What the human hands over in a task text: ``@file`` mentions and slash commands from Markdown files.
 
-``@pfad`` anywhere in a task attaches that file (text: its content up to a size, else name and size;
-an image: as a picture for a vision model, else named). A task that is only ``@datei`` stays "the task
-is in this file" (``kch run @auftrag.md``). Slash commands are Markdown prompt templates
+``@path`` anywhere in a task attaches that file (text: its content up to a size, else name and size;
+an image: as a picture for a vision model, else named). A task that is only ``@file`` stays "the task
+is in this file" (``kch run @task.md``). Slash commands are Markdown prompt templates
 (``.kch/commands/<name>.md`` in the project, ``~/.config/kch/commands/<name>.md``, compatible with
 ``.claude/commands/``) plus a few built in ones; ``$ARGUMENTS`` takes the rest of the line. A template
 is the human's own text (the human chose it): permissions it names are confirmed like any other.
@@ -42,10 +42,10 @@ def _hidden(full: Path, repo: Path) -> str:
     for raw in SANDBOX_HIDE:
         root = Path(os.path.expanduser(raw)).resolve()
         if full == root or root in full.parents:
-            return f'liegt in {raw} (verdeckt wie in der Sandbox)'
+            return f'inside {raw} (hidden as in the sandbox)'
     inside = full == repo or repo in full.parents
     if not inside and any(part.startswith('.') for part in full.relative_to(full.anchor).parts):
-        return 'versteckte Datei außerhalb des Projekts'
+        return 'hidden file outside the project'
     return ''
 
 
@@ -65,7 +65,7 @@ def find_mentions(text: str, repo: Path) -> list[Attachment]:
             shown = str(full)
         why = _hidden(full, repo)
         if why:
-            out.append(Attachment(full, shown, note=f'nicht angehängt: {why}'))
+            out.append(Attachment(full, shown, note=f'not attached: {why}'))
             continue
         if full.suffix.lower() in IMAGE_SUFFIXES:
             out.append(Attachment(full, shown, image=True))
@@ -73,15 +73,15 @@ def find_mentions(text: str, repo: Path) -> list[Attachment]:
         try:
             data = full.read_bytes()
         except OSError as err:
-            out.append(Attachment(full, shown, note=f'nicht lesbar ({err})'))
+            out.append(Attachment(full, shown, note=f'not readable ({err})'))
             continue
         if b'\0' in data[:4096]:
-            out.append(Attachment(full, shown, note=f'Binärdatei, {len(data)} Bytes'))
+            out.append(Attachment(full, shown, note=f'binary file, {len(data)} bytes'))
             continue
         content = data.decode('utf-8', 'replace')
         if len(content) > ATTACH_MAX_CHARS:
-            out.append(Attachment(full, shown, note=f'{content.count(chr(10)) + 1} Zeilen, {len(content)} Zeichen – '
-                                                    'zu groß zum Anhängen, mit read_file seitenweise lesen'))
+            out.append(Attachment(full, shown, note=f'{content.count(chr(10)) + 1} lines, {len(content)} characters – '
+                                                    'too large to attach; read it page by page with read_file'))
         else:
             out.append(Attachment(full, shown, text=redact(content)))
     return out
@@ -91,11 +91,11 @@ def attachment_text(items: list[Attachment], vision: bool) -> str:
     """The block appended to the task message (the human's attachments, not a tool result)."""
     if not items:
         return ''
-    parts = ['\n\n# Vom Menschen mit @ angehängt']
+    parts = ['\n\n# Attached by the human with @']
     for item in items:
         if item.image:
-            parts.append(f'\n## {item.shown} (Bild' + (', als Bild angehängt)' if vision else
-                                                      ' – das Modell sieht keine Bilder (vision aus); nur der Pfad)'))
+            parts.append(f'\n## {item.shown} (image' + (', attached as an image)' if vision else
+                                                       ' – the model sees no images (vision off); path only)'))
         elif item.text:
             fence = '````' if '```' in item.text else '```'
             parts.append(f'\n## {item.shown}\n{fence}\n{item.text.rstrip()}\n{fence}')
@@ -106,25 +106,25 @@ def attachment_text(items: list[Attachment], vision: bool) -> str:
 
 # ---- slash commands ----------------------------------------------------------------------------
 BUILTIN = {
-    'commit': ('Änderungen committen (Nachricht aus dem Diff)',
-               'Lege einen Commit mit den Änderungen an. Prüfe vorher git_status und git_diff, nimm nur zusammengehörige '
-               'Dateien auf (keine Umgebungen, Caches, Geheimnisse) und schreibe eine kurze Commit-Nachricht: erste Zeile '
-               'was, danach warum. Du darfst dafür committen. Nicht pushen. $ARGUMENTS'),
-    'pr': ('Branch, Commit, Push und Pull Request',
-           'Bereite einen Pull Request vor: Steht der Arbeitsbaum auf dem Standard-Branch, lege einen Branch mit '
-           'sprechendem Namen an (git switch -c …). Committe die zusammengehörigen Änderungen, pushe den Branch '
-           '(git push -u origin <branch>) und lege dann mit github action=pr_create den Pull Request an: Titel, '
-           'Beschreibung mit Was, Warum und Wie geprüft. Du darfst dafür committen, pushen und den Pull Request '
-           'anlegen. $ARGUMENTS'),
-    'review': ('Änderungen prüfen wie ein Reviewer (ändert nichts)',
-               'Prüfe die aktuellen Änderungen wie ein sorgfältiger Reviewer (git_diff; mit PR-Nummer zusätzlich github '
-               'action=pr_view): Fehler, Randfälle, fehlende Tests, Lesbarkeit, Widersprüche zur Beschreibung. Ändere '
-               'nichts. Nenne jeden Befund mit datei:zeile und Schwere in finish (result=keine_aenderung_noetig). '
+    'commit': ('commit changes (message from the diff)',
+               'Make a commit with the changes. Check git_status and git_diff first, take only related '
+               'files (no environments, caches, secrets) and write a short commit message: first line '
+               'what, then why. You may commit for this. Do not push. $ARGUMENTS'),
+    'pr': ('branch, commit, push and pull request',
+           'Prepare a pull request: if the working tree is on the default branch, create a branch with '
+           'a telling name (git switch -c …). Commit the related changes, push the branch '
+           '(git push -u origin <branch>) and then create the pull request with github action=pr_create: title, '
+           'description with what, why and how it was checked. You may commit, push and create the pull request '
+           'for this. $ARGUMENTS'),
+    'review': ('review changes like a reviewer (changes nothing)',
+               'Review the current changes like a careful reviewer (git_diff; with a PR number also github '
+               'action=pr_view): bugs, edge cases, missing tests, readability, contradictions to the description. Change '
+               'nothing. Name every finding with file:line and severity in finish (result=keine_aenderung_noetig). '
                '$ARGUMENTS'),
-    'init': ('AGENTS.md für dieses Projekt anlegen',
-             'Lege eine kurze AGENTS.md im Projektwurzelverzeichnis an (gibt es schon eine, ergänze nur, was fehlt): '
-             'Zweck des Projekts, Aufbau (wichtige Ordner), Befehle für Installation, Tests, Lint und Build, '
-             'Konventionen. Jede Angabe aus den Dateien des Projekts belegt, nichts erfunden. $ARGUMENTS'),
+    'init': ('create AGENTS.md for this project',
+             'Create a short AGENTS.md in the project root (if one exists, only add what is missing): '
+             'purpose of the project, structure (important folders), commands for install, tests, lint and build, '
+             'conventions. Back every statement with the project files, invent nothing. $ARGUMENTS'),
 }
 
 
@@ -133,7 +133,7 @@ class Command:
     name: str
     description: str
     template: str
-    source: str  # "eingebaut" or the file
+    source: str  # "built-in" or the file
     trusted: bool = True  # built in or the user's own: its text counts as the human's (grants); project files do not
 
 
@@ -162,7 +162,7 @@ def command_dirs(repo: Optional[Path]) -> list[Path]:
 def load_commands(repo: Optional[Path]) -> dict[str, Command]:
     """Built in, then the project's, then the user's own (later wins). A project file (a cloned repository)
     never replaces a built in or the user's command, and its text is no permission (``trusted`` False)."""
-    out = {name: Command(name, desc, template, 'eingebaut') for name, (desc, template) in BUILTIN.items()}
+    out = {name: Command(name, desc, template, 'built-in') for name, (desc, template) in BUILTIN.items()}
     user_dir = command_dirs(None)[0]
     for folder in [*command_dirs(repo)[1:], user_dir]:
         if not folder.is_dir():

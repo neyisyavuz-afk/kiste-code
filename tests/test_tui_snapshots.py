@@ -123,9 +123,9 @@ def test_snapshot_task_with_tools_markdown_and_report(args, repo):
         tui.scroll_back = 0
     tui, text = run(args, script, scenario)
     text = normalize(text, repo)
-    assert '● edit_file  calc.py  +1 −1' in text and 'Auto-Bearbeiten' in text
+    assert '● edit_file  calc.py  +1 −1' in text and 'Auto-edit' in text
     assert 'Ergebnis' in text and '• calc.add addiert jetzt' in text and '##' not in text
-    snapshot('aufgabe', text)
+    snapshot('task', text)
 
 
 def test_snapshot_plan_mode_and_approval_dialog(args, repo):
@@ -139,8 +139,8 @@ def test_snapshot_plan_mode_and_approval_dialog(args, repo):
         await asyncio.sleep(0.5)
     tui, text = run(args, script, scenario)
     text = normalize(text, repo)
-    assert 'Freigabe nötig' in text and '$ git push origin main' in text and 'Immer in diesem Projekt' in text
-    snapshot('freigabe', text)
+    assert 'Approval needed' in text and '$ git push origin main' in text and 'Always in this project' in text
+    snapshot('approval', text)
 
 
 def test_snapshot_mode_badges(args, repo):

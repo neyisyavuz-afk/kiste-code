@@ -100,7 +100,7 @@ def test_undo_with_an_overlap_without_terminal_changes_nothing_and_names_it(repo
     assert cli.undo_run(args) == 1
     assert alpha.read_text() == before and (repo / 'beta.py').exists()
     err = capsys.readouterr().err
-    assert 'alpha.py Zeilen' in err and '--yes' in err and 'Terminal' in err, err
+    assert 'alpha.py Zeilen' in err and '--yes' in err and 'terminal' in err, err
 
 
 # ---- 6. (superseded by livefix 4: like Hermes, a "no" is not remembered; see test_livetest4.py) ----
@@ -115,6 +115,6 @@ def test_ctrl_c_during_the_overlap_question_says_what_happened(repo, tmp_path, m
         raise KeyboardInterrupt
     assert cli.undo_run(args, confirm_conflicts=interrupt) == 130
     err = capsys.readouterr().err
-    assert 'Abgebrochen' in err and 'gesichert' in err and 'kch undo erneut' in err
+    assert 'Aborted' in err and 'stored' in err and 'kch undo again' in err
     assert cli.undo_run(args, confirm_conflicts=lambda p, t: False) == 0  # the rest goes back afterwards
     assert not (repo / 'beta.py').exists()

@@ -15,7 +15,7 @@ from typing import Any
 
 from .sandbox import SANDBOX_HIDE, SANDBOX_WRITABLE, parse_grants
 
-# Denkstufen of kch (the profile's reasoning_effort_map may add the provider's own names) and the ways to send one.
+# The reasoning efforts of kch (the profile's reasoning_effort_map may add the provider's own names) and the ways to send one.
 EFFORTS = ('off', 'low', 'medium', 'high', 'xhigh')
 EFFORT_VIA = ('', 'chat_template_kwargs', 'reasoning_effort', 'reasoning', 'none')  # '' = by provider (effort_via)
 
@@ -38,9 +38,9 @@ def retired_levers(value: Any, where: str) -> None:
             pass
     if isinstance(value, dict) and set(value) <= set(RETIRED_LEVERS) and all(v is True for v in value.values()):
         return
-    raise ValueError(f'{where}: levers erhalten {value!r}; die Hebel sind seit kch 0.4.3 fester Standard und nicht mehr '
-                     'abschaltbar. Eintrag entfernen; eine alte Variante läuft mit kch 0.4.2 (git tag v0.4.2) als eigenes '
-                     'Programm (Bench: --a-kch/--b-kch).')
+    raise ValueError(f'{where}: levers holds {value!r}; the levers have been the fixed standard since kch 0.4.3 and can no '
+                     'longer be switched off. Remove the entry; an old variant runs with kch 0.4.2 (git tag v0.4.2) as its own '
+                     'program (bench: --a-kch/--b-kch).')
 
 
 def effort_levels(cfg) -> tuple:
@@ -48,7 +48,7 @@ def effort_levels(cfg) -> tuple:
 
 
 def effort_via(cfg) -> str:
-    """Where the Denkstufe goes: the configured way, else chat_template_kwargs for a vLLM endpoint or a
+    """Where the reasoning effort goes: the configured way, else chat_template_kwargs for a vLLM endpoint or a
     Qwen model whose provider is not named (the [kch] default), else 'none' (not sent)."""
     if cfg.reasoning_effort_via:
         return cfg.reasoning_effort_via
@@ -74,15 +74,15 @@ def effort_sent(cfg, level: str) -> bool:
 
 
 def effort_note(cfg, level: str) -> str:
-    """'' | ' (nicht übertragen)' | ' (gesendet als xhigh)' – what the server really gets for the level."""
+    """'' | ' (not sent)' | ' (sent as xhigh)' – what the server really gets for the level."""
     if level == 'off':
         if effort_sent(cfg, level):
             return ''  # sent as enable_thinking=false
-        return ' (nicht übertragen)' if effort_via(cfg) == 'none' else ' (Anbieter kennt kein „off“: nichts gesendet)'
+        return ' (not sent)' if effort_via(cfg) == 'none' else ' (provider does not know "off": nothing sent)'
     if not effort_sent(cfg, level):
-        return ' (nicht übertragen)'
+        return ' (not sent)'
     value = effort_value(cfg, level)
-    return f' (gesendet als {value})' if value != level else ''
+    return f' (sent as {value})' if value != level else ''
 
 
 # Budget rule (taken over from the KIste agent runtime): above the trigger
@@ -102,9 +102,9 @@ def endpoint_problem(cfg) -> str:
     missing = [key for key in ('base_url', 'model') if not str(getattr(cfg, key, '') or '').strip()]
     if not missing:
         return ''
-    return (f'Kein Modellendpunkt: {" und ".join(missing)} nicht gesetzt. Ein Profil wählen (kch model list, '
-            '--profile NAME) oder in ~/.config/kch/config.toml unter [kch] base_url und model eintragen '
-            '(auch KCH_BASE_URL/KCH_MODEL oder --base-url/--model); Vorlage: kch.example.toml')
+    return (f'No model endpoint: {" and ".join(missing)} not set. Choose a profile (kch model list, '
+            '--profile NAME) or set base_url and model in ~/.config/kch/config.toml under [kch] '
+            '(also KCH_BASE_URL/KCH_MODEL or --base-url/--model); template: kch.example.toml')
 
 
 @dataclass
@@ -121,7 +121,7 @@ class Config:
     top_k: int = 20
     # Extra request body fields passed through unchanged (e.g. chat_template_kwargs).
     extra_body: dict = field(default_factory=dict)
-    # Denkstufe (reasoning effort): the human's setting per profile, task and session (--effort, /effort);
+    # Reasoning effort: the human's setting per profile, task and session (--effort, /effort);
     # kch never changes it itself and never between two steps of a task. "off" = send nothing.
     reasoning_effort: str = 'xhigh'
     # How the level reaches the server: chat_template_kwargs.reasoning_effort (vLLM/llama.cpp chat
@@ -151,7 +151,7 @@ class Config:
     # Optional time limit per shell command in seconds; 0 = none (default: a command runs to its end,
     # long ones report progress; the model can still pass timeout_s for one call).
     shell_timeout_s: float = 0.0
-    # Seconds between the "läuft seit …" notes of a long command (terminal and trace); 0 = none.
+    # Seconds between the "running for …" notes of a long command (terminal and trace); 0 = none.
     shell_progress_s: float = 60.0
     # A shell/run_tests command still running after this many seconds is handed over to a background process (it is
     # NOT ended): the model gets its id (P<n>), the output so far and the log, and goes on with proc_logs/proc_stop.
@@ -298,17 +298,17 @@ def _coerce(name: str, raw: Any, current: Any) -> Any:
             return True
         if text in ('0', 'false', 'no', 'nein', 'off'):
             return False
-        raise ValueError(f'{name}: erhalten {raw!r}; erlaubt: true/false')
+        raise ValueError(f'{name}: got {raw!r}; allowed: true/false')
     if isinstance(current, int):
         try:
             return int(raw)
         except (TypeError, ValueError):
-            raise ValueError(f'{name}: erhalten {raw!r}; erlaubt: ganze Zahl') from None
+            raise ValueError(f'{name}: got {raw!r}; allowed: an integer') from None
     if isinstance(current, float):
         try:
             return float(raw)
         except (TypeError, ValueError):
-            raise ValueError(f'{name}: erhalten {raw!r}; erlaubt: Zahl') from None
+            raise ValueError(f'{name}: got {raw!r}; allowed: a number') from None
     if isinstance(current, list):
         if isinstance(raw, list):
             return [str(x) for x in raw]
@@ -349,18 +349,18 @@ def _apply_file(cfg: Config, file_path: Path, names: set, forbidden: tuple = ())
     data = dict(raw.get('kch', raw))
     if 'kch' in raw and 'models' in raw:  # [models.<name>] next to [kch]
         if 'models' in data:
-            raise ValueError(f'{file_path}: Modellprofile entweder als [models.*] oder [kch.models.*], nicht beides')
+            raise ValueError(f'{file_path}: model profiles either as [models.*] or [kch.models.*], not both')
         data['models'] = raw['models']
     for key, value in data.items():
         if key == 'levers':
             retired_levers(value, str(file_path))
             continue
         if key not in names or key in ('profile', 'effort_explicit'):
-            raise ValueError(f'{file_path}: unbekannter Konfigurationsschlüssel {key!r}; erlaubt: '
-                             f'{", ".join(sorted(names - {"profile", "effort_explicit"}))} (Profil wählen: default_model)')
+            raise ValueError(f'{file_path}: unknown configuration key {key!r}; allowed: '
+                             f'{", ".join(sorted(names - {"profile", "effort_explicit"}))} (choose a profile: default_model)')
         if key in forbidden:
-            raise ValueError(f'{file_path}: {key!r} ist in der Projektdatei nicht erlaubt (nur in ~/.config/kch/config.toml, '
-                             f'--config, KCH_{key.upper()} oder CLI); verboten im Repo: {", ".join(forbidden)}')
+            raise ValueError(f'{file_path}: {key!r} is not allowed in the project file (only in ~/.config/kch/config.toml, '
+                             f'--config, KCH_{key.upper()} or the CLI); forbidden in a repository: {", ".join(forbidden)}')
         value = _coerce(key, value, getattr(cfg, key))
         if key == 'mcp_servers' and forbidden:
             from .mcp import project_restrictions
@@ -389,14 +389,14 @@ def _apply_file(cfg: Config, file_path: Path, names: set, forbidden: tuple = ())
 def _merge_rules(current: dict, new: Any, where: str, repo_file: bool = False) -> dict:
     from .permissions import check_rule
     if not isinstance(new, dict) or set(new) - {'allow', 'ask', 'deny'}:
-        raise ValueError(f'{where}: permissions erhalten {new!r}; erlaubt: Tabelle mit allow/ask/deny (Listen von Regeln)')
+        raise ValueError(f'{where}: permissions holds {new!r}; allowed: a table with allow/ask/deny (lists of rules)')
     if repo_file and new.get('allow'):
-        raise ValueError(f'{where}: permissions.allow ist in der Projektdatei nicht erlaubt (ein Repository darf nur '
-                         'ask/deny ergänzen; allow in ~/.config/kch/config.toml oder per „immer in diesem Projekt“)')
+        raise ValueError(f'{where}: permissions.allow is not allowed in the project file (a repository may only '
+                         'add ask/deny; allow in ~/.config/kch/config.toml or via "always in this project")')
     out = {k: list(v) for k, v in (current or {}).items()}
     for name, rules in new.items():
         if not isinstance(rules, list):
-            raise ValueError(f'{where}: permissions.{name} erhalten {rules!r}; erlaubt: Liste von Regeln')
+            raise ValueError(f'{where}: permissions.{name} holds {rules!r}; allowed: a list of rules')
         out[name] = list(dict.fromkeys(out.get(name, []) + [check_rule(r) for r in rules]))
     return out
 
@@ -437,8 +437,8 @@ def load_config(path: str | None = None, overrides: dict[str, Any] | None = None
         if named:
             overrides.pop('model')
             if explicit and explicit != named:
-                raise ValueError(f'--profile {explicit} und --model {named} (auch ein Profilname) widersprechen sich; '
-                                 'eines davon weglassen')
+                raise ValueError(f'--profile {explicit} and --model {named} (also a profile name) contradict each other; '
+                                 'leave one of them out')
             explicit = explicit or named
         if os.environ.get('KCH_MODEL') in cfg.models:
             env_skip.add('model')  # a profile name is never sent as a model id (also with --profile standard)
@@ -446,8 +446,8 @@ def load_config(path: str | None = None, overrides: dict[str, Any] | None = None
         if session_profile is not None:
             # a stored session keeps its own model ('' = standard): a different one means a new session
             if explicit and (explicit if explicit != STANDARD else '') != session_profile:
-                raise ValueError(f'die Sitzung lief mit Profil {session_profile or STANDARD}; ein anderes Modell '
-                                 f'startet eine neue Sitzung (kch chat --profile {explicit} bzw. /model)')
+                raise ValueError(f'the session ran with profile {session_profile or STANDARD}; a different model '
+                                 f'starts a new session (kch chat --profile {explicit} or /model)')
             chosen = session_profile
         else:
             chosen = explicit
@@ -474,10 +474,10 @@ def load_config(path: str | None = None, overrides: dict[str, Any] | None = None
         if value is None:
             continue
         if key not in names:
-            raise ValueError(f'Unbekannte Option {key!r}')
+            raise ValueError(f'Unknown option {key!r}')
         setattr(cfg, key, _coerce(key, value, getattr(cfg, key)))
     if cfg.approval == 'yes' and not overrides.get('mode') and (overrides.get('approval') == 'yes' or cfg.mode == 'auto'):
-        cfg.mode = 'all'  # approval = "yes" / --yes of 0.2 is the mode "Alles erlaubt"
+        cfg.mode = 'all'  # approval = "yes" / --yes of 0.2 is the mode "allow everything"
     for key, allowed in (('approval', ('ask', 'yes', 'deny')), ('browser', ('auto', 'on', 'off')),
                          ('mode', ('ask', 'auto', 'all', 'plan')), ('github', ('auto', 'on', 'off')),
                          ('theme', ('dark', 'light', 'mono')),
@@ -485,34 +485,34 @@ def load_config(path: str | None = None, overrides: dict[str, Any] | None = None
                          ('stream', ('auto', 'on', 'off')),
                          ('reasoning_effort_via', EFFORT_VIA)):
         if getattr(cfg, key) not in allowed:
-            raise ValueError(f'{key}: erhalten {getattr(cfg, key)!r}; erlaubt: {", ".join(allowed)}')
+            raise ValueError(f'{key}: got {getattr(cfg, key)!r}; allowed: {", ".join(allowed)}')
     if os.environ.get('KCH_LEVERS'):
         retired_levers(os.environ['KCH_LEVERS'], 'KCH_LEVERS')
     allowed_efforts = effort_levels(cfg)
     if cfg.reasoning_effort not in allowed_efforts:
-        raise ValueError(f'reasoning_effort: erhalten {cfg.reasoning_effort!r}; erlaubt: {", ".join(allowed_efforts)}')
+        raise ValueError(f'reasoning_effort: got {cfg.reasoning_effort!r}; allowed: {", ".join(allowed_efforts)}')
     if cfg.search_provider == 'searxng' and not cfg.search_url:
         cfg.search_url = os.environ.get('SEARXNG_URL', '')
     if cfg.search_provider in ('brave', 'tavily') and not cfg.search_api_key:
         cfg.search_api_key = os.environ.get({'brave': 'BRAVE_SEARCH_API_KEY', 'tavily': 'TAVILY_API_KEY'}[cfg.search_provider], '')
     if cfg.shell_background_s < 0:
-        raise ValueError(f'shell_background_s: erhalten {cfg.shell_background_s}; erlaubt: 0 (aus) oder Sekunden > 0')
+        raise ValueError(f'shell_background_s: got {cfg.shell_background_s}; allowed: 0 (off) or seconds > 0')
     if cfg.sandbox not in ('auto', 'bwrap', 'none'):
-        raise ValueError(f'sandbox: erhalten {cfg.sandbox!r}; erlaubt: auto, bwrap, none')
+        raise ValueError(f'sandbox: got {cfg.sandbox!r}; allowed: auto, bwrap, none')
     cfg.grants = parse_grants(cfg.grants)
     from .models import expand_secret
     cfg.api_key = expand_secret(cfg.api_key, 'api_key')
     cfg.headers = {str(k): expand_secret(str(v), f'headers.{k}') for k, v in cfg.headers.items()}
     if cfg.mcp_servers:
         from .mcp import check_servers
-        check_servers(cfg.mcp_servers, 'mcp_servers (Konfiguration, KCH_MCP_SERVERS, CLI)')
+        check_servers(cfg.mcp_servers, 'mcp_servers (configuration, KCH_MCP_SERVERS, CLI)')
     if cfg.mcp_restrict:
         from .mcp import project_restrictions
         project_restrictions(cfg.mcp_restrict, 'mcp_restrict')
     if not 0 < cfg.reply_tokens < cfg.context_window // 2:
-        raise ValueError(f'max_reply_tokens {cfg.max_reply_tokens}: Antwortbudget {cfg.reply_tokens} muss über 0 und unter '
-                         f'der Hälfte von context_window {cfg.context_window} liegen (0 = abgeleitet)')
+        raise ValueError(f'max_reply_tokens {cfg.max_reply_tokens}: reply budget {cfg.reply_tokens} must be above 0 and below '
+                         f'half of context_window {cfg.context_window} (0 = derived)')
     if cfg.trigger_tokens <= cfg.keep_recent_budget():
-        raise ValueError(f'context_window {cfg.context_window} zu klein: Schwelle {cfg.trigger_tokens} '
-                         f'muss über keep_recent {cfg.keep_recent_budget()} liegen')
+        raise ValueError(f'context_window {cfg.context_window} too small: trigger {cfg.trigger_tokens} '
+                         f'must be above keep_recent {cfg.keep_recent_budget()}')
     return cfg

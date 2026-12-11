@@ -1,4 +1,4 @@
- kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ ohne Sandbox                   ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kch  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
 ● edit_file  calc.py  +1 −1
   ⎿ calc.py geändert.
@@ -9,7 +9,7 @@
     -    return a - b
     +    return a + b
 
-    … 1 weitere Zeilen (/trace, Bericht)
+    … 1 more line (/trace, report)
 ● run_tests
   ⎿ Tests grün (exit 0, N.NNs): python -m pytest -q
     Fakten: 2 passed · beim Start 2 Tests · neue Testfunktionen ±0
@@ -22,19 +22,19 @@
   • Tests grün
 
 ● finish  add repariert
-── Bericht: abgeschlossen ────────────────────────────────────────────────────────────────────────
+── Report: completed ─────────────────────────────────────────────────────────────────────────────
   add repariert
-  Dateien
+  Files
     In diesem Auftrag geändert (laut kch): 1 Datei: calc.py
     calc.py | 2 +-
     1 file changed, 1 insertion(+), 1 deletion(-)
   Tests  grün (exit 0) – 2 passed
-  /report zeigt den ganzen Bericht (Endkontrolle, Notizblock, Laufdaten)
+  /report shows the whole report (final check, notepad, run data)
 ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 ›
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- abgeschlossen                Tests grün · ↑N ↓N  Denken xhigh   ⏵ Auto-Bearbeiten  (Shift-Tab)
- /help Befehle · Shift-Tab Modus · Strg-O Denken · Strg-J Zeile · Strg-C Abbruch · Strg-D Ende
+ completed                        tests passed · ↑N ↓N  effort xhigh   ⏵ Auto-edit  (Shift-Tab)
+ /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit

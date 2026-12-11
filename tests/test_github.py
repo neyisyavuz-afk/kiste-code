@@ -89,7 +89,7 @@ def test_tool_is_listed_only_with_gh_and_a_github_remote(repo, cfg, gh, tmp_path
     agent.close()
     subprocess.run(['git', 'remote', 'remove', 'origin'], cwd=repo, check=True)
     agent = Agent(cfg, ScriptedModel([]), repo)
-    assert 'github' not in [t['function']['name'] for t in agent.schemas] and 'Remote' in agent.github_note
+    assert 'github' not in [t['function']['name'] for t in agent.schemas] and 'remote' in agent.github_note
     agent.close()
 
 
@@ -97,9 +97,9 @@ def test_read_actions_give_facts(repo, cfg, gh):
     texts, _ = run_actions(cfg, repo, [{'action': 'status'}, {'action': 'pr_view'}, {'action': 'ci_log'},
                                        {'action': 'issue_view', 'number': 3}, {'action': 'issue_list', 'state': 'open'}])
     status, view, log, issue, listing = texts
-    assert 'PR #7' in status and '1 fehlgeschlagen' in status and 'tests: failure' in status
+    assert 'PR #7' in status and '1 failed' in status and 'tests: failure' in status
     assert 'calc.py:2 rev: a + b, nicht a - b' in view and 'CHANGES_REQUESTED' in view
-    assert 'Lauf 99' in log and 'FAILED tests/test_calc.py::test_add' in log and '\t' not in log
+    assert 'Run 99' in log and 'FAILED tests/test_calc.py::test_add' in log and '\t' not in log
     assert 'Issue #3' in issue and 'bestätigt' in issue and 'bug' in issue
     assert '#3 [OPEN]' in listing
 
@@ -109,12 +109,12 @@ def test_publishing_asks_and_is_free_only_in_all_mode(repo, cfg, gh):
     assert 'Freigabe' in texts[0] and not gh.exists()
     human = Answer('j')
     texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'erledigt'}], human)
-    assert 'Kommentar gepostet' in texts[0] and human.asked and 'GitHub' in human.asked[0][1]
+    assert 'Comment posted' in texts[0] and human.asked and 'GitHub' in human.asked[0][1]
     logged = [json.loads(line) for line in gh.read_text().splitlines()]
     assert logged[-1]['args'][:3] == ['pr', 'comment', '7'] and logged[-1]['stdin'] == 'erledigt'
     cfg.mode = 'all'
     texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'noch einer'}])
-    assert 'Kommentar gepostet' in texts[0]
+    assert 'Comment posted' in texts[0]
     cfg.mode = 'plan'
     texts, _ = run_actions(cfg, repo, [{'action': 'comment', 'number': 7, 'body': 'x'}, {'action': 'status'}])
     assert 'Plan-Modus' in texts[0] and 'PR #7' in texts[1]  # reading stays possible in plan mode
@@ -123,7 +123,7 @@ def test_publishing_asks_and_is_free_only_in_all_mode(repo, cfg, gh):
 def test_pr_create_needs_a_pushed_branch(repo, cfg, gh):
     cfg.mode = 'all'
     texts, _ = run_actions(cfg, repo, [{'action': 'pr_create', 'title': 'Fix', 'body': 'b'}])
-    assert 'noch nicht gepusht' in texts[0] and 'git push -u origin' in texts[0]
+    assert 'not pushed yet' in texts[0] and 'git push -u origin' in texts[0]
 
 
 def test_gh_write_commands_in_the_shell_ask(repo):
@@ -152,7 +152,7 @@ def test_mcp_add_github_writes_a_read_only_entry(tmp_path, capsys):
     assert entry['url'].startswith('https://api.githubcopilot.com/')
     assert entry['headers']['X-MCP-Readonly'] == 'true' and entry['headers']['Authorization'] == 'Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}'
     assert 'get_issue' in entry['tools']['include']
-    assert 'nie in die Datei' in capsys.readouterr().out
+    assert 'never into the file' in capsys.readouterr().out
     assert cli.main(['mcp', 'add-github', '--via', 'binary', '--name', 'gh2', '--config', str(config)]) == 0
     assert load_config(str(config)).mcp_servers['gh2']['args'] == ['stdio', '--read-only']
     assert cli.main(['mcp', 'add-github', '--via', 'http', '--config', str(config)]) == 2  # exists already

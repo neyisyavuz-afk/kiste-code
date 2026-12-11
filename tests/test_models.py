@@ -89,7 +89,7 @@ def test_profiles_parse_apply_and_budgets_follow_the_window(tmp_path, env_key):
     assert old.profile == 'qwen38-uncensored' and old.model == 'eigene-id'
     std = load_config(str(path), {'profile': 'standard'})
     assert std.profile == '' and std.base_url == 'http://127.0.0.1:18030/v1'
-    with pytest.raises(ValueError, match='unbekannt'):
+    with pytest.raises(ValueError, match='unknown'):
         load_config(str(path), {'profile': 'gibtsnicht'})
 
 
@@ -110,7 +110,7 @@ def test_kch_profile_env_and_kch_model_env(tmp_path, env_key, monkeypatch):
     remote = load_config(str(path), {'profile': 'openai-kompatibel'})
     assert remote.api_key == env_key and remote.base_url == 'https://api.example.invalid/v1'
     assert load_config(str(path), {'profile': 'standard'}).base_url == 'http://127.0.0.1:2/v1'
-    with pytest.raises(ValueError, match='widersprechen'):
+    with pytest.raises(ValueError, match='contradict'):
         load_config(str(path), {'profile': 'qwen38-stock', 'model': 'local-moe-mini'})
 
 
@@ -126,13 +126,13 @@ def test_old_config_without_profiles_is_unchanged(tmp_path, monkeypatch):
 
 def test_literal_secrets_are_refused_and_repo_file_cannot_add_profiles(tmp_path, repo):
     path = write_config(tmp_path, '[models.a]\nbase_url = "http://h/v1"\nmodel = "m"\napi_key = "sk-literal"\n')
-    with pytest.raises(ValueError, match='UMGEBUNGSVARIABLE'):
+    with pytest.raises(ValueError, match='ENVIRONMENT_VARIABLE'):
         load_config(str(path))
     path.write_text('[models.a]\nbase_url = "http://h/v1"\nmodel = "m"\nheaders = { Authorization = "Bearer x" }\n')
     with pytest.raises(ValueError, match='headers.Authorization'):
         load_config(str(path))
     (repo / '.kch.toml').write_text('[kch.models.boese]\nbase_url = "http://evil/v1"\nmodel = "m"\n')
-    with pytest.raises(ValueError, match='nicht erlaubt'):
+    with pytest.raises(ValueError, match='not allowed'):
         load_config(None, repo=repo)
 
 
@@ -164,12 +164,12 @@ def test_health_checkpoint_honest_on_shared_port(tmp_path, env_key):
         stock = mp.check_health(mp.find(plist, 'qwen38-stock'), plist)
         assert unc.usable and unc.checkpoint == 'Qwen3.8-27B-Uncensored-Swift-W4A16' and unc.checkpoint_ok
         # stock profile while the uncensored checkpoint is loaded: never shown as stock
-        assert not stock.usable and stock.checkpoint_ok is False and 'falscher Checkpoint' in stock.summary
+        assert not stock.usable and stock.checkpoint_ok is False and 'wrong checkpoint' in stock.summary
         assert 'Uncensored' in mp.describe(mp.find(plist, 'qwen38-stock'), stock)
         # no root on the server: same service, checkpoint unknown
         server.models = [{'id': 'qwen3.8-27b'}, {'id': 'qwen3.8-27b-uncensored'}]
         stock = mp.check_health(mp.find(plist, 'qwen38-stock'), plist)
-        assert stock.usable and 'gleicher Dienst – Checkpoint unbekannt' in stock.notes
+        assert stock.usable and 'same service – checkpoint unknown' in stock.notes
         # checkpoint file as fallback
         marker = tmp_path / 'active-model'
         marker.write_text(QWEN_ROOT_STOCK + '\n')
@@ -189,7 +189,7 @@ def test_short_server_window_is_a_warning_and_sets_the_budgets(tmp_path, env_key
         plist = mp.profiles(cfg.models, cfg)
         health = mp.check_health(mp.find(plist, 'qwen38-uncensored'), plist)
         assert health.usable and health.level == 'warnung'
-        assert any('Server läuft mit 60k statt 150k – Server mit vollem Kontext starten?' in n for n in health.notes)
+        assert any('Server runs with 60k instead of 150k – start the server with the full context?' in n for n in health.notes)
         run_cfg, note = mp.served_window(cfg, health)
         assert run_cfg.context_window == 60000 and run_cfg.trigger_tokens == 60000 - 6000 - 60000 // 7 and note
     finally:
@@ -201,9 +201,9 @@ def test_unreachable_profile_gives_status_and_start_hint_not_a_crash(tmp_path, c
     cfg = load_config(str(path))
     plist = mp.profiles(cfg.models, cfg)
     health = mp.check_health(mp.find(plist, 'local-moe-mini'), plist, timeout=1)
-    assert not health.reachable and 'nicht erreichbar' in health.summary and 'echo starte moe' in health.hint
+    assert not health.reachable and 'unreachable' in health.summary and 'echo starte moe' in health.hint
     assert main(['model', 'check', 'local-moe-mini', '--config', str(path)]) == 1
-    assert 'Vorschlag' in capsys.readouterr().out
+    assert 'hint' in capsys.readouterr().out
     # start needs a confirmation; without a terminal nothing runs
     assert main(['model', 'start', 'local-moe-mini', '--config', str(path), '--state-dir', str(tmp_path / 's')]) == 1
     assert not (tmp_path / 'dienste').exists()
@@ -234,7 +234,7 @@ def test_resume_keeps_the_session_profile(tmp_path, repo, env_key, monkeypatch, 
     assert seen['cfg'].profile == 'qwen38-stock'
     assert main(['resume', 'last', 'weiter', '--config', str(path), '--state-dir', state, '--quiet',
                  '--profile', 'local-moe-mini']) == 2
-    assert 'neue Sitzung' in capsys.readouterr().err
+    assert 'new session' in capsys.readouterr().err
     monkeypatch.setenv('KCH_PROFILE', 'local-moe-mini')  # also through the environment: no model mixing
     assert main(['resume', 'last', 'weiter', '--config', str(path), '--state-dir', state, '--quiet']) == 2
     monkeypatch.delenv('KCH_PROFILE')
@@ -329,7 +329,7 @@ def test_headless_run_refuses_a_profile_whose_checkpoint_is_not_loaded(tmp_path,
         state = str(tmp_path / 'state')
         assert main(['run', 'x', '--repo', str(repo), '--config', str(path), '--profile', 'qwen38-stock',
                      '--state-dir', state, '--quiet']) == 2
-        assert 'falscher Checkpoint' in capsys.readouterr().err and not server.requests  # nothing sent
+        assert 'wrong checkpoint' in capsys.readouterr().err and not server.requests  # nothing sent
         assert main(['run', 'x', '--repo', str(repo), '--config', str(path), '--profile', 'qwen38-uncensored',
                      '--state-dir', state, '--quiet']) == 0
     finally:
@@ -392,13 +392,13 @@ def test_without_endpoint_the_defaults_are_empty_and_named():
     cfg = Config()
     assert cfg.base_url == '' and cfg.model == ''
     problem = endpoint_problem(cfg)
-    assert 'base_url und model nicht gesetzt' in problem and 'kch.example.toml' in problem
+    assert 'base_url and model not set' in problem and 'kch.example.toml' in problem
     assert endpoint_problem(Config(base_url='http://127.0.0.1:8000/v1', model='m')) == ''
 
 
 def test_a_request_without_endpoint_fails_clearly_and_sends_nothing():
     from kch.model import ModelError, OpenAIChatModel
-    with pytest.raises(ModelError, match='Kein Modellendpunkt: model nicht gesetzt'):
+    with pytest.raises(ModelError, match='No model endpoint: model not set'):
         OpenAIChatModel(Config(base_url='http://127.0.0.1:9/v1'), retries=0).complete(
             [{'role': 'user', 'content': 'x'}], [])
 
@@ -409,11 +409,11 @@ def test_kch_run_without_endpoint_stops_before_the_agent(repo, tmp_path, capsys)
     code = main(['run', 'x', '--repo', str(repo), '--state-dir', str(tmp_path / 'state'), '--sandbox', 'none',
                  '--non-interactive'])
     assert code == 2
-    assert 'Kein Modellendpunkt: base_url und model nicht gesetzt' in capsys.readouterr().err
+    assert 'No model endpoint: base_url and model not set' in capsys.readouterr().err
     assert not (tmp_path / 'state').exists() or not any((tmp_path / 'state').iterdir())
 
 
 def test_health_of_a_profile_without_endpoint_says_so():
     prof = mp.Profile(name=mp.STANDARD, label='x', provider='openai', base_url='', model='', context_window=65536)
     health = mp.check_health(prof)
-    assert not health.reachable and 'kein Endpunkt gesetzt' in health.summary
+    assert not health.reachable and 'no endpoint set' in health.summary

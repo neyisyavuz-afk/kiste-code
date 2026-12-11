@@ -21,19 +21,19 @@ from .sandbox import approver_for, confirm_for
 from .tools import build_registry, changed_files, git
 from .web import search_available
 
-CHAT_HELP = """Befehle:
-  <text>        Folgeauftrag in derselben Sitzung (Zeile mit \\ am Ende: weiter auf der nächsten Zeile)
-  @datei        Auftrag aus einer Datei (@pfad im Text hängt die Datei an)
-  /commit /pr /review /init und eigene Befehle aus .kch/commands/*.md, ~/.config/kch/commands/*.md
-  /diff         Diff des Arbeitsbaums (--stat; ohne Git: gegen die Schattenkopie)
-  /undo         Dateiänderungen des letzten Auftrags zurücknehmen (Schattenkopie, kein git stash)
-  /notes        Notizblock des Modells
-  /status       Sitzung: Schritte, Kompaktierungen, Prozesse, Browser
-  /report       letzten Bericht vollständig zeigen
-  /effort       Denkstufe zeigen; /effort STUFE ändert sie ab dem nächsten Auftrag
-  /help         diese Hilfe
-  /exit         beenden (auch Strg-D); Prozesse und Browser werden beendet
-Strg-C während eines Auftrags bricht nur diesen Auftrag ab (laufender Befehl wird beendet)."""
+CHAT_HELP = """Commands:
+  <text>        follow-up task in the same session (a line ending in \\ continues on the next line)
+  @file         task from a file (@path in the text attaches that file)
+  /commit /pr /review /init and your own commands from .kch/commands/*.md, ~/.config/kch/commands/*.md
+  /diff         diff of the working tree (--stat; without Git: against the shadow copy)
+  /undo         take back the last task's file changes (shadow copy, no git stash)
+  /notes        the model's notepad
+  /status       session: steps, compactions, processes, browser
+  /report       show the last report in full
+  /effort       show the reasoning effort; /effort LEVEL changes it from the next task on
+  /help         this help
+  /exit         quit (also Ctrl-D); processes and the browser are ended
+Ctrl-C during a task aborts only that task (the running command is ended)."""
 
 
 CHAT_COMMANDS = ('/exit', '/quit', '/q', '/help', '/diff', '/notes', '/report', '/status', '/undo', '/effort')
@@ -41,92 +41,92 @@ CHAT_COMMANDS = ('/exit', '/quit', '/q', '/help', '/diff', '/notes', '/report', 
 
 def _common(p: argparse.ArgumentParser, with_repo: bool = True) -> None:
     if with_repo:
-        p.add_argument('--repo', default='.', help='Projektordner, mit oder ohne Git (Standard: aktuelles Verzeichnis)')
-    p.add_argument('--config', help='TOML-Konfiguration (sonst KCH_CONFIG; dazu ~/.config/kch/config.toml, <repo>/.kch.toml)')
-    p.add_argument('--profile', help='Modellprofil ([models.<name>]; sonst KCH_PROFILE, gemerktes Profil, default_model)')
+        p.add_argument('--repo', default='.', help='project folder, with or without Git (default: the current directory)')
+    p.add_argument('--config', help='TOML configuration (else KCH_CONFIG; plus ~/.config/kch/config.toml, <repo>/.kch.toml)')
+    p.add_argument('--profile', help='model profile ([models.<name>]; else KCH_PROFILE, the remembered profile, default_model)')
     p.add_argument('--base-url')
-    p.add_argument('--model', help='Modell-ID – oder der Name eines Modellprofils')
+    p.add_argument('--model', help='model id – or the name of a model profile')
     p.add_argument('--context-window', type=int)
     p.add_argument('--test-command')
     p.add_argument('--sandbox', choices=['auto', 'bwrap', 'none'])
-    p.add_argument('--no-network', action='store_true', help='Shell/Web/Browser nur lokal (Shell-Netz nur mit bwrap aus)')
+    p.add_argument('--no-network', action='store_true', help='shell/web/browser local only (shell network only with bwrap off)')
     p.add_argument('--max-steps', type=int)
-    p.add_argument('--effort', metavar='STUFE',
-                   help='Denkstufe des Modells für diese Sitzung (off, low, medium, high, xhigh; Standard: Profil bzw. xhigh)')
+    p.add_argument('--effort', metavar='LEVEL',
+                   help='reasoning effort of the model for this session (off, low, medium, high, xhigh; default: profile or xhigh)')
     p.add_argument('--state-dir')
     p.add_argument('--mode', choices=['ask', 'auto', 'all', 'plan'],
-                   help='Berechtigungsmodus: ask = Fragen, auto = Auto-Bearbeiten (Standard), all = Alles erlaubt '
-                        '(nur Sperrliste, deny-Regeln und sudo bleiben), plan = nur lesen und planen')
+                   help='permission mode: ask = ask first, auto = auto-edit (default), all = allow everything '
+                        '(only blocklist, deny rules and sudo stay), plan = read and plan only')
     p.add_argument('--plan', action='store_true', help='= --mode plan')
-    p.add_argument('--yes', '-y', action='store_true', help='= --mode all: ohne Rückfrage (außer sudo, deny-Regeln, Sperrliste)')
-    p.add_argument('--non-interactive', action='store_true', help='Keine Rückfragen: was fragen würde, wird abgelehnt')
-    p.add_argument('--allow', action='append', metavar='ERLAUBNIS',
-                   help='Erlaubnis für die Sitzung, z. B. sudo,force-push,commit,outside:/etc/nginx (siehe README)')
+    p.add_argument('--yes', '-y', action='store_true', help='= --mode all: without asking (except sudo, deny rules, blocklist)')
+    p.add_argument('--non-interactive', action='store_true', help='no questions: what would ask is refused')
+    p.add_argument('--allow', action='append', metavar='PERMISSION',
+                   help='permission for the session, e.g. sudo,force-push,commit,outside:/etc/nginx (see README)')
     p.add_argument('--browser', choices=['auto', 'on', 'off'])
-    p.add_argument('--headful', action='store_true', help='Browserfenster sichtbar (braucht eine Anzeige)')
-    p.add_argument('--vision', action='store_true', help='Screenshots dem Modell zeigen (nur für Vision-Modelle)')
+    p.add_argument('--headful', action='store_true', help='visible browser window (needs a display)')
+    p.add_argument('--vision', action='store_true', help='show screenshots to the model (vision models only)')
     p.add_argument('--quiet', action='store_true')
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog='kch', description='KIste Coding Harness – Coding-Agent für kleine lokale Modelle')
+    p = argparse.ArgumentParser(prog='kch', description='KIste Coding Harness – coding agent for small local models')
     sub = p.add_subparsers(dest='command', required=True)
     p.add_argument('--version', '-V', action='version', version=f'kch {__version__}')
-    run = sub.add_parser('run', help='Aufgabe in einem Projekt bearbeiten')
-    run.add_argument('task', help='Auftrag (Text, @datei mit dem Auftrag oder /befehl wie /review)')
+    run = sub.add_parser('run', help='work on a task in a project')
+    run.add_argument('task', help='task (text, @file with the task, or /command such as /review)')
     run.add_argument('--json', action='store_true',
-                     help='Ereignisse als JSON-Zeilen auf stdout (CI/Skripte), am Ende {"type": "result", …}')
+                     help='events as JSON lines on stdout (CI/scripts), at the end {"type": "result", …}')
     _common(run)
-    undo = sub.add_parser('undo', help='Dateiänderungen des letzten Auftrags eines Laufs zurücknehmen')
-    undo.add_argument('run', nargs='?', default='last', help='Laufverzeichnis, dessen Name oder "last" (Standard)')
-    undo.add_argument('--repo', default='.', help='Repository, dessen letzter Lauf gemeint ist ("last"; Standard: aktuelles Verzeichnis)')
-    undo.add_argument('--yes', '-y', action='store_true', help='ohne Rückfrage zurücknehmen')
+    undo = sub.add_parser('undo', help="take back a run's file changes of its last task")
+    undo.add_argument('run', nargs='?', default='last', help='run directory, its name or "last" (default)')
+    undo.add_argument('--repo', default='.', help='repository whose last run is meant ("last"; default: current directory)')
+    undo.add_argument('--yes', '-y', action='store_true', help='take back without asking')
     undo.add_argument('--config')
     undo.add_argument('--state-dir')
-    chat = sub.add_parser('chat', help='Interaktive Sitzung: Folgeaufträge, /undo, /diff, /notes')
-    chat.add_argument('task', nargs='?', help='Erster Auftrag (optional)')
+    chat = sub.add_parser('chat', help='interactive session: follow-up tasks, /undo, /diff, /notes')
+    chat.add_argument('task', nargs='?', help='first task (optional)')
     _common(chat)
-    res = sub.add_parser('resume', help='Gespeicherte Sitzung fortsetzen (Laufverzeichnis, Name oder "last")')
-    res.add_argument('run', help='Laufverzeichnis, dessen Name oder "last"')
-    res.add_argument('task', nargs='?', help='Folgeauftrag; ohne: interaktiv weiter')
-    res.add_argument('--fork', action='store_true', help='als neue Sitzung verzweigen (Kopie; die alte bleibt unverändert)')
-    res.add_argument('--json', action='store_true', help='wie bei kch run (nur mit Folgeauftrag)')
+    res = sub.add_parser('resume', help='continue a stored session (run directory, name or "last")')
+    res.add_argument('run', help='run directory, its name or "last"')
+    res.add_argument('task', nargs='?', help='follow-up task; without: continue interactively')
+    res.add_argument('--fork', action='store_true', help='branch as a new session (copy; the old one stays unchanged)')
+    res.add_argument('--json', action='store_true', help='as with kch run (only with a follow-up task)')
     _common(res, with_repo=False)
-    tui = sub.add_parser('tui', help='Vollbild-Oberfläche (Standard für "kch" im Terminal; braucht das Extra [tui])')
+    tui = sub.add_parser('tui', help='full-screen interface (default for "kch" on a terminal; needs the [tui] extra)')
     _common(tui)
-    tui.add_argument('--resume', metavar='LAUF', help='gespeicherte Sitzung in der TUI fortsetzen')
+    tui.add_argument('--resume', metavar='RUN', help='continue a stored session in the TUI')
     for name in ('model', 'models'):
-        mod = sub.add_parser(name, help='Modellprofile: list (Standard), check, use, start' if name == 'model'
-                             else 'Modellprofile mit Status zeigen (= kch model list)')
+        mod = sub.add_parser(name, help='model profiles: list (default), check, use, start' if name == 'model'
+                             else 'model profiles with status (= kch model list)')
         mod.add_argument('action', nargs='?', default='list', choices=['list', 'check', 'use', 'start', 'stop', 'switch'])
-        mod.add_argument('name', nargs='?', help='Profil (check/use/start/stop/switch)')
+        mod.add_argument('name', nargs='?', help='profile (check/use/start/stop/switch)')
         mod.add_argument('--config')
         mod.add_argument('--repo', default='.')
         mod.add_argument('--state-dir')
-        mod.add_argument('--no-check', action='store_true', help='ohne Erreichbarkeitsprüfung')
-        mod.add_argument('--yes', '-y', action='store_true', help='Start-/Stopp-/Wechselbefehl ohne Rückfrage ausführen')
-    cfg = sub.add_parser('config', help='Wirksame Konfiguration, Werkzeuge und Vorgaben zeigen')
+        mod.add_argument('--no-check', action='store_true', help='without a reachability check')
+        mod.add_argument('--yes', '-y', action='store_true', help='run the start/stop/switch command without asking')
+    cfg = sub.add_parser('config', help='show the effective configuration, tools and defaults')
     cfg.add_argument('--config')
     cfg.add_argument('--repo', default='.')
     cfg.add_argument('--profile')
-    cfg.add_argument('--no-check', action='store_true', help='Modell-Endpunkt nicht prüfen')
-    cfg.add_argument('--no-mcp', action='store_true', help='MCP-Server nicht starten (keine Schema-Größen)')
-    mcp = sub.add_parser('mcp', help='MCP-Server: list, add-from-thv, test')
+    cfg.add_argument('--no-check', action='store_true', help='do not check the model endpoint')
+    cfg.add_argument('--no-mcp', action='store_true', help='do not start MCP servers (no schema sizes)')
+    mcp = sub.add_parser('mcp', help='MCP servers: list, add-from-thv, test')
     mcp_sub = mcp.add_subparsers(dest='mcp_command', required=True)
-    m_list = mcp_sub.add_parser('list', help='Konfigurierte Server und laufende ToolHive-Server zeigen')
-    m_add = mcp_sub.add_parser('add-from-thv', help='Laufenden ToolHive-Server in ~/.config/kch/config.toml eintragen')
-    m_add.add_argument('workload', help='Name aus "thv list"')
-    m_add.add_argument('--name', help='Servername in kch (Standard: Name des Workloads)')
-    m_add.add_argument('--include', help='Nur diese Werkzeuge, mit Komma getrennt (Globs erlaubt)')
-    m_gh = mcp_sub.add_parser('add-github', help='Offiziellen GitHub-MCP-Server (nur lesend, kleine Werkzeugliste) eintragen')
+    m_list = mcp_sub.add_parser('list', help='show configured servers and running ToolHive servers')
+    m_add = mcp_sub.add_parser('add-from-thv', help='add a running ToolHive server to ~/.config/kch/config.toml')
+    m_add.add_argument('workload', help='name from "thv list"')
+    m_add.add_argument('--name', help='server name in kch (default: the workload name)')
+    m_add.add_argument('--include', help='only these tools, comma-separated (globs allowed)')
+    m_gh = mcp_sub.add_parser('add-github', help='add the official GitHub MCP server (read-only, small tool list)')
     m_gh.add_argument('--via', choices=['auto', 'binary', 'docker', 'thv', 'http'], default='auto',
-                      help='github-mcp-server im PATH, Docker-Image, ToolHive-Workload oder entfernter HTTP-Server')
+                      help='github-mcp-server in PATH, Docker image, ToolHive workload or remote HTTP server')
     m_gh.add_argument('--name', default='github')
-    m_gh.add_argument('--write', action='store_true', help='auch schreibende Werkzeuge (sonst --read-only)')
-    m_test = mcp_sub.add_parser('test', help='Server starten, Werkzeuge und Schema-Größen zeigen, optional ein Aufruf')
-    m_test.add_argument('server', nargs='?', help='nur dieser Server')
-    m_test.add_argument('--call', metavar='WERKZEUG', help='Werkzeug des Servers aufrufen (eigener Name, ohne mcp__)')
-    m_test.add_argument('--args', default='{}', help='Argumente als JSON-Objekt')
+    m_gh.add_argument('--write', action='store_true', help='writing tools too (else --read-only)')
+    m_test = mcp_sub.add_parser('test', help='start a server, show tools and schema sizes, optionally one call')
+    m_test.add_argument('server', nargs='?', help='only this server')
+    m_test.add_argument('--call', metavar='TOOL', help='call a tool of the server (its own name, without mcp__)')
+    m_test.add_argument('--args', default='{}', help='arguments as a JSON object')
     for item in (m_list, m_add, m_gh, m_test):
         item.add_argument('--config')
         item.add_argument('--repo', default='.')
@@ -162,8 +162,8 @@ def _task_text(task: str, repo: Optional[Path] = None) -> str:
 
 
 def _task_and_grants(task: str, repo: Optional[Path] = None) -> tuple[str, Optional[str]]:
-    """The task – a file (only ``@datei``), a slash command template (``/review …``) or the text itself
-    (``@pfad`` inside a text attaches that file, see kch/mentions.py) – and the text that counts for
+    """The task – a file (only ``@file``), a slash command template (``/review …``) or the text itself
+    (``@path`` inside a text attaches that file, see kch/mentions.py) – and the text that counts for
     permissions (None = the task itself; a project template: only the typed arguments)."""
     if task.startswith('@') and len(task.split()) == 1:
         return Path(task[1:]).expanduser().read_text(encoding='utf-8'), None
@@ -221,7 +221,7 @@ def show_config(args) -> int:
                                                  repo=repo if repo.is_dir() else None))
     active = mp.find(plist, cfg.profile)
     endpoint = {'profil': cfg.profile or mp.STANDARD, 'base_url': cfg.base_url, 'model': cfg.model,
-                'context_window': cfg.context_window, 'api_key': '***' if cfg.api_key else 'keiner'}
+                'context_window': cfg.context_window, 'api_key': '***' if cfg.api_key else 'none'}
     if active is not None and not getattr(args, 'no_check', False):
         probe = mp.Profile(**{**vars(active), 'base_url': cfg.base_url, 'model': cfg.model,
                               'context_window': cfg.context_window, 'api_key': cfg.api_key, 'headers': cfg.headers})
@@ -229,16 +229,16 @@ def show_config(args) -> int:
         endpoint['health'] = mp.describe(probe, health) + (f' – {health.hint}' if health.hint else '')
     data['_modell'] = endpoint
     data['_werkzeuge'] = names
-    data['_browser'] = ('verfügbar: ' if browser_ok else 'ausgeblendet: ') + browser_note
-    data['_web_search'] = ('verfügbar: ' if search_ok else 'ausgeblendet: ') + search_note
-    data['_web_fetch'] = 'verfügbar' if cfg.web else 'ausgeblendet: web = false'
+    data['_browser'] = ('available: ' if browser_ok else 'hidden: ') + browser_note
+    data['_web_search'] = ('available: ' if search_ok else 'hidden: ') + search_note
+    data['_web_fetch'] = 'available' if cfg.web else 'hidden: web = false'
     from .github import github_available
     from .permissions import Permissions
     from .sandbox import Workspace
     gh_ok, gh_note = github_available(cfg, repo, git(Workspace(repo), 'rev-parse', '--is-inside-work-tree').returncode != 0)
-    data['_github'] = ('verfügbar: ' if gh_ok else 'ausgeblendet: ') + gh_note
+    data['_github'] = ('available: ' if gh_ok else 'hidden: ') + gh_note
     data['_berechtigungen'] = Permissions.from_config(cfg, repo).describe()
-    data['_vorgaben'] = used or 'keine (.kch.md, AGENTS.md, CLAUDE.md, .cursorrules, ~/.config/kch/instructions.md)'
+    data['_vorgaben'] = used or 'none (.kch.md, AGENTS.md, CLAUDE.md, .cursorrules, ~/.config/kch/instructions.md)'
     notes: list = []
     specs = [s for s in specs_from_config(cfg, notes) if s.enabled]
     if specs and not getattr(args, 'no_mcp', False):
@@ -251,7 +251,7 @@ def show_config(args) -> int:
         finally:
             hub.close()
     elif specs:
-        data['_mcp'] = 'nicht gestartet (--no-mcp): ' + ', '.join(s.name for s in specs)
+        data['_mcp'] = 'not started (--no-mcp): ' + ', '.join(s.name for s in specs)
     print(json.dumps(data, indent=2, ensure_ascii=False))
     return 0
 
@@ -267,12 +267,12 @@ def mcp_command(args, out=None) -> int:
     if args.mcp_command == 'add-from-thv':
         workload = next((w for w in thv_list(all_=True) if w.get('name') == args.workload), None)
         if workload is None:
-            known = ', '.join(str(w.get('name')) for w in thv_list(all_=True)) or 'keine'
-            print(f'Fehler: ToolHive-Server {args.workload!r} nicht gefunden (thv list --all: {known}).', file=sys.stderr)
+            known = ', '.join(str(w.get('name')) for w in thv_list(all_=True)) or 'none'
+            print(f'error: ToolHive server {args.workload!r} not found (thv list --all: {known}).', file=sys.stderr)
             return 2
         name = args.name or args.workload
         if not NAME.match(name):
-            print(f'Fehler: Servername {name!r}: erlaubt sind Buchstaben, Ziffern, _ und - (--name wählen).', file=sys.stderr)
+            print(f'error: server name {name!r}: letters, digits, _ and - are allowed (choose --name).', file=sys.stderr)
             return 2
         entry = thv_entry(workload)
         if args.include:
@@ -284,7 +284,7 @@ def mcp_command(args, out=None) -> int:
         nested = 'kch' in data or not text
         table = data.get('kch', {}) if nested else data
         if name in (table.get('mcp_servers') or {}):
-            print(f'Fehler: mcp_servers.{name} gibt es schon in {path}; anderen --name wählen.', file=sys.stderr)
+            print(f'error: mcp_servers.{name} already exists in {path}; choose another --name.', file=sys.stderr)
             return 2
         lines = [f'[{"kch." if nested else ""}mcp_servers.{name}]', f'thv = {json.dumps(entry["thv"])}']
         if 'transport' in entry:
@@ -296,14 +296,14 @@ def mcp_command(args, out=None) -> int:
             parsed = tomllib.loads(new)  # checked before anything is written
             check_servers((parsed.get('kch', parsed) if nested else parsed).get('mcp_servers') or {}, str(path))
         except (ValueError, tomllib.TOMLDecodeError) as err:
-            print(f'Fehler: Eintrag passt nicht in {path} ({err}); nichts geschrieben. Bitte von Hand eintragen:\n'
+            print(f'error: the entry does not fit into {path} ({err}); nothing written. Please add it by hand:\n'
                   + '\n'.join(lines), file=sys.stderr)
             return 2
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + '.kch-tmp')
         tmp.write_text(new, encoding='utf-8')
         tmp.replace(path)
-        print(f'Eingetragen in {path}: mcp_servers.{name} (ToolHive {args.workload}). Prüfen: kch mcp test {name}', file=out)
+        print(f'added to {path}: mcp_servers.{name} (ToolHive {args.workload}). Check: kch mcp test {name}', file=out)
         return 0
     if args.mcp_command == 'add-github':
         return _add_github(args, out)
@@ -312,54 +312,54 @@ def mcp_command(args, out=None) -> int:
     specs = specs_from_config(cfg, notes)
     repo = str(Path(args.repo).resolve())
     if args.mcp_command == 'list':
-        print('Konfiguriert:' if specs else 'Konfiguriert: keine (siehe docs/mcp.md)', file=out)
+        print('Configured:' if specs else 'Configured: none (see docs/mcp.md)', file=out)
         for note in notes:
-            print(f'  Hinweis: {note}', file=out)
+            print(f'  note: {note}', file=out)
         for s in specs:
             raw = cfg.mcp_servers.get(s.name) or {}  # as written: ${VAR} is never shown filled in
             where = (f'ToolHive {s.thv}' if s.thv else
                      (raw.get('url') or ' '.join([str(raw.get('command') or ''), *map(str, raw.get('args') or [])])
-                      or '(aus Hermes)'))
-            tools = (f' nur {", ".join(sorted(s.include))}' if s.include else '') + \
-                    (f' ohne {", ".join(sorted(s.exclude))}' if s.exclude else '')
-            print(f'  {s.name}: {s.kind}, {where}{"" if s.enabled else " (aus)"}{tools}', file=out)
+                      or '(from Hermes)'))
+            tools = (f' only {", ".join(sorted(s.include))}' if s.include else '') + \
+                    (f' without {", ".join(sorted(s.exclude))}' if s.exclude else '')
+            print(f'  {s.name}: {s.kind}, {where}{"" if s.enabled else " (off)"}{tools}', file=out)
         if thv_available():
             known = {s.thv for s in specs if s.thv}
             running = [w for w in thv_list() if w.get('name') not in known]
-            print('ToolHive (laufend, nicht eingetragen):' + ('' if running else ' keine'), file=out)
+            print('ToolHive (running, not configured):' + ('' if running else ' none'), file=out)
             for w in running:
                 print(f'  {w.get("name")}: {w.get("url")} – kch mcp add-from-thv {w.get("name")}', file=out)
         else:
-            print('ToolHive: thv nicht installiert', file=out)
+            print('ToolHive: thv not installed', file=out)
         return 0
     chosen = [s for s in specs if s.enabled and (not args.server or s.name == args.server)]
     if not chosen:
-        print(f'Fehler: kein (eingeschalteter) MCP-Server {args.server or ""} konfiguriert.', file=sys.stderr)
+        print(f'error: no (enabled) MCP server {args.server or ""} configured.', file=sys.stderr)
         return 2
     import tempfile
     log = Path(tempfile.gettempdir()) / f'kch-mcp-test-{os.getpid()}.log'
     hub = MCPHub(chosen, log_path=log, notes=notes, cwd=repo).start()
     try:
         for note in hub.notes:
-            print(f'Hinweis: {note}', file=out)
+            print(f'note: {note}', file=out)
         for item in hub.report():
-            print(f'  {item["werkzeug"]}: Schema {item["schema_zeichen"]} Zeichen ≈ {item["schema_tokens_ca"]} Tokens', file=out)
-        print(f'Zusammen ≈ {sum(t.schema_chars for t in hub.tools) // 3} Tokens im Systemteil jedes Requests.', file=out)
+            print(f'  {item["werkzeug"]}: schema {item["schema_zeichen"]} chars ≈ {item["schema_tokens_ca"]} tokens', file=out)
+        print(f'Total ≈ {sum(t.schema_chars for t in hub.tools) // 3} tokens in the system part of every request.', file=out)
         if hub.notes:
-            print(f'Ausgabe der Server: {log}', file=out)
+            print(f'Server output: {log}', file=out)
         if args.call:
             if len(chosen) > 1:
-                print('Fehler: --call braucht einen Server (kch mcp test <server> --call …).', file=sys.stderr)
+                print('error: --call needs a server (kch mcp test <server> --call …).', file=sys.stderr)
                 return 2
             server = chosen[0].name
             if not any(t.server == server and t.name == args.call for t in hub.tools):
-                print(f'Fehler: {args.call!r} ist kein freigegebenes Werkzeug von {server} (tools.include/exclude).',
+                print(f'error: {args.call!r} is not an enabled tool of {server} (tools.include/exclude).',
                       file=sys.stderr)
                 return 2
             try:
                 print(hub.call(server, args.call, json.loads(args.args)), file=out)
             except (RuntimeError, ValueError) as err:
-                print(f'Fehler: {err}', file=sys.stderr)
+                print(f'error: {err}', file=sys.stderr)
                 return 1
         connected = {t.server for t in hub.tools} | {n for n, s in hub.servers.items() if s.session is not None}
         return 0 if all(s.name in connected for s in chosen) else 1
@@ -385,7 +385,7 @@ def _add_github(args, out) -> int:
     ro = [] if args.write else ['--read-only']
     name = args.name
     if not NAME.match(name):
-        print(f'Fehler: Servername {name!r}: erlaubt sind Buchstaben, Ziffern, _ und -.', file=sys.stderr)
+        print(f'error: server name {name!r}: letters, digits, _ and - are allowed.', file=sys.stderr)
         return 2
     lines = [f'[kch.mcp_servers.{name}]']
     if via == 'binary':
@@ -406,7 +406,7 @@ def _add_github(args, out) -> int:
     text = path.read_text(encoding='utf-8') if path.is_file() else ''
     data = tomllib.loads(text) if text else {}
     if name in ((data.get('kch') or data).get('mcp_servers') or {}):
-        print(f'Fehler: mcp_servers.{name} gibt es schon in {path}; anderen --name wählen.', file=sys.stderr)
+        print(f'error: mcp_servers.{name} already exists in {path}; choose another --name.', file=sys.stderr)
         return 2
     if text and 'kch' not in data:
         lines[0] = f'[mcp_servers.{name}]'
@@ -417,8 +417,8 @@ def _add_github(args, out) -> int:
     tmp = path.with_name(path.name + '.kch-tmp')
     tmp.write_text(new, encoding='utf-8')
     tmp.replace(path)
-    print(f'Eingetragen in {path}: mcp_servers.{name} ({via}{", nur lesend" if not args.write else ""}). Token nur aus der '
-          f'Umgebung: export GITHUB_PERSONAL_ACCESS_TOKEN=… (nie in die Datei). Prüfen: kch mcp test {name}', file=out)
+    print(f'added to {path}: mcp_servers.{name} ({via}{", read-only" if not args.write else ""}). Token only from the '
+          f'environment: export GITHUB_PERSONAL_ACCESS_TOKEN=… (never into the file). Check: kch mcp test {name}', file=out)
     return 0
 
 
@@ -433,7 +433,7 @@ def model_command(args, out=None, ask=None) -> int:
     plist = mp.profiles(cfg.models, load_config(args.config, {**over, 'profile': mp.STANDARD},
                                                  repo=repo if in_repo else None))
     if args.action != 'list' and not args.name:
-        print(f'Fehler: kch model {args.action} braucht einen Profilnamen ({", ".join(p.name for p in plist)}).',
+        print(f'error: kch model {args.action} needs a profile name ({", ".join(p.name for p in plist)}).',
               file=sys.stderr)
         return 2
     if args.action == 'list':
@@ -444,51 +444,53 @@ def model_command(args, out=None, ask=None) -> int:
             print(f'{mark} {prof.name:<22} {prof.model}  ctx {mp.k(prof.context_window)}  {prof.base_url}{state}', file=out)
             if prof.label and prof.label != prof.name:
                 print(f'    {prof.label}' + (f' · {prof.note}' if prof.note else ''), file=out)
-        print(f'Aktiv: {active} (* ; wählen: kch model use NAME, --profile NAME, KCH_PROFILE, /model in der TUI)',
+        print(f'Active: {active} (* ; choose: kch model use NAME, --profile NAME, KCH_PROFILE, /model in the TUI)',
               file=out)
         return 0
     prof = mp.find(plist, args.name)
     if prof is None:
-        print(f'Fehler: Profil {args.name!r} unbekannt; konfiguriert: {", ".join(p.name for p in plist)}', file=sys.stderr)
+        print(f'error: profile {args.name!r} unknown; configured: {", ".join(p.name for p in plist)}', file=sys.stderr)
         return 2
     if args.action == 'check':
         health = mp.check_health(prof, plist)
-        print(f'{prof.name}: {prof.label}\n  Endpoint {prof.base_url}, Modell-ID {prof.model}, '
-              f'Kontext {prof.context_window}', file=out)
-        print(f'  Status: {mp.describe(prof, health)}', file=out)
+        print(f'{prof.name}: {prof.label}\n  endpoint {prof.base_url}, model id {prof.model}, '
+              f'context {prof.context_window}', file=out)
+        print(f'  status: {mp.describe(prof, health)}', file=out)
         if health.served:
-            print(f'  Angebotene IDs: {", ".join(health.served)}', file=out)
+            print(f'  served ids: {", ".join(health.served)}', file=out)
         if health.hint:
-            print(f'  Vorschlag: {health.hint}', file=out)
+            print(f'  hint: {health.hint}', file=out)
         return 0 if health.usable else 1
     if args.action == 'use':
         if not in_repo:
-            print(f'Fehler: {repo} ist kein Ordner (--repo); global wählt default_model in der Konfiguration.',
+            print(f'error: {repo} is not a folder (--repo); globally, default_model in the configuration chooses.',
                   file=sys.stderr)
             return 2
         mp.remember_profile(cfg.runs_dir(), repo, prof.name)
-        print(f'Profil {prof.name} für {repo} gemerkt (neue Sitzungen; laufende Sitzungen behalten ihr Modell).',
+        print(f'profile {prof.name} remembered for {repo} (new sessions; running sessions keep their model).',
               file=out)
         return 0
     command = getattr(prof, args.action)
     if not command:
-        print(f'Fehler: Profil {prof.name} hat keinen {args.action}-Befehl. ' + mp.start_hint(prof), file=sys.stderr)
+        print(f'error: profile {prof.name} has no {args.action} command. ' + mp.start_hint(prof), file=sys.stderr)
         return 2
-    print(f'{args.action} für {prof.name}: {command}', file=out)
+    print(f'{args.action} for {prof.name}: {command}', file=out)
     if not args.yes:
-        confirm = ask or (lambda: _ask_terminal('Ausführen? [j/N] '))
+        confirm = ask or (lambda: _ask_terminal('Run? [y/N] '))
         if not confirm():
-            print('Nichts ausgeführt (ohne Terminal: --yes).', file=sys.stderr)
+            print('Nothing run (without a terminal: --yes).', file=sys.stderr)
             return 1
     log = mp.run_service_command(command, cfg.runs_dir().parent / 'dienste')
-    print(f'Gestartet (läuft im Hintergrund, Log: {log}). Status: kch model check {prof.name}', file=out)
+    print(f'Started (runs in the background, log: {log}). Status: kch model check {prof.name}', file=out)
     return 0
 
 
 def _brief(result: RunResult) -> str:
     """Chat view of a report: everything before the notepad section."""
-    text = result.report.split('\n## Notizblock', 1)[0].rstrip()
-    return f'{text}\n\nBericht: {result.report_path}'
+    text = result.report
+    for head in ('\n## Notizblock', '\n## Notepad'):
+        text = text.split(head, 1)[0]
+    return f'{text.rstrip()}\n\nreport: {result.report_path}'
 
 
 def _exit_code(result: Optional[RunResult]) -> int:
@@ -509,7 +511,7 @@ def _read_input(prompt_text: str = 'kch> ') -> Optional[str]:
         except EOFError:
             return None if not lines else '\n'.join(lines)
         except KeyboardInterrupt:  # Ctrl-C at the prompt discards the line; /exit or Ctrl-D ends
-            print('\n(Eingabe verworfen – /exit oder Strg-D beendet)')
+            print('\n(input discarded – /exit or Ctrl-D quits)')
             return ''
         if line.endswith('\\'):
             lines.append(line[:-1])
@@ -520,7 +522,7 @@ def _read_input(prompt_text: str = 'kch> ') -> Optional[str]:
 
 def chat_loop(agent: Agent, first: Optional[str], out=sys.stdout, reader=_read_input) -> Optional[RunResult]:
     last: Optional[RunResult] = None
-    print(f'kch chat – {agent.ws.repo} – Lauf {agent.run_dir.name}. /help für Befehle.', file=out)
+    print(f'kch chat – {agent.ws.repo} – run {agent.run_dir.name}. /help for commands.', file=out)
     text = first
     try:
         while True:
@@ -547,49 +549,49 @@ def chat_loop(agent: Agent, first: Optional[str], out=sys.stdout, reader=_read_i
                 elif command == '/diff':
                     stat = git(agent.ws, 'diff', '--stat', '--no-color').stdout.strip()
                     new = [p for p in changed_files(agent.ws) if git(agent.ws, 'ls-files', '--error-unmatch', p).returncode]
-                    print((stat or '(kein Diff versionierter Dateien)') + (('\nneu: ' + ', '.join(new)) if new else ''), file=out)
+                    print((stat or '(no diff of tracked files)') + (('\nnew: ' + ', '.join(new)) if new else ''), file=out)
                 elif command == '/notes':
                     print(agent.notepad.render(), file=out)
                 elif command == '/report':
-                    print(last.report if last else '(noch kein Bericht)', file=out)
+                    print(last.report if last else '(no report yet)', file=out)
                 elif command == '/status':
-                    procs = ', '.join(f'{p.ident} {p.state()}' for p in agent.ctx.procs.procs.values()) or 'keine'
-                    browser = 'offen' if agent.ctx.browser is not None and agent.ctx.browser.running else 'zu'
-                    print(f'Aufträge {len(agent.tasks)}, Modellschritte {agent.facts.step}, Kompaktierungen '
-                          f'{agent.facts.compactions}, Prozesse: {procs}, Browser: {browser}, '
-                          f'Erlaubnisse: {", ".join(agent.shell.grants) or "keine"}, Lauf: {agent.run_dir}', file=out)
+                    procs = ', '.join(f'{p.ident} {p.state()}' for p in agent.ctx.procs.procs.values()) or 'none'
+                    browser = 'open' if agent.ctx.browser is not None and agent.ctx.browser.running else 'closed'
+                    print(f'tasks {len(agent.tasks)}, model steps {agent.facts.step}, compactions '
+                          f'{agent.facts.compactions}, processes: {procs}, browser: {browser}, '
+                          f'permissions: {", ".join(agent.shell.grants) or "none"}, run: {agent.run_dir}', file=out)
                 elif command == '/effort':
                     level = text.split()[1] if len(text.split()) > 1 else ''
                     if not level:
-                        print(f'Denkstufe: {agent.effort_label(agent.next_effort)} (/effort STUFE ändert sie ab dem nächsten Auftrag)', file=out)
+                        print(f'reasoning effort: {agent.effort_label(agent.next_effort)} (/effort LEVEL changes it from the next task on)', file=out)
                     else:
                         try:
                             agent.set_effort(level)
-                            print(f'Denkstufe ab dem nächsten Auftrag: {agent.effort_label(agent.next_effort)}', file=out)
+                            print(f'reasoning effort from the next task on: {agent.effort_label(agent.next_effort)}', file=out)
                         except ValueError as err:
                             print(str(err), file=out)
                 elif command == '/undo':
                     label, done = agent.undo()
                     if not label:
-                        print('Nichts zurückzunehmen (kein Auftrag in dieser Sitzung).', file=out)
+                        print('Nothing to take back (no task in this session).', file=out)
                     else:
-                        print(f'Zurückgenommen ({label}): ' + (', '.join(done) or 'keine Dateiänderungen'), file=out)
+                        print(f'Taken back ({label}): ' + (', '.join(done) or 'no file changes'), file=out)
                 else:
-                    print(f'Unbekannter Befehl {command!r}. /help zeigt die Befehle.', file=out)
+                    print(f'unknown command {command!r}. /help lists the commands.', file=out)
                 text = None
                 continue
             if text.startswith('@') and len(text.split()) == 1:
                 try:
                     text = _task_text(text)
                 except OSError as err:
-                    print(f'Datei nicht lesbar: {err}', file=out)
+                    print(f'file not readable: {err}', file=out)
                     text = None
                     continue
             last = agent.ask(text, grant_text)
             print(_brief(last), file=out)
             text = None
     except KeyboardInterrupt:
-        print('\nAbgebrochen (Strg-C).', file=out)
+        print('\nAborted (Ctrl-C).', file=out)
     finally:
         agent.close()
     return last
@@ -605,14 +607,14 @@ def _find_run(cfg, name: str) -> Path:
                             key=lambda p: (p / 'session.json').stat().st_mtime)
         if candidates:
             return candidates[-1]
-        raise FileNotFoundError(f'keine gespeicherte Sitzung unter {runs}')
+        raise FileNotFoundError(f'no stored session under {runs}')
     if (runs / name / 'session.json').is_file():
         return runs / name
     matches = sorted(p for p in runs.glob(f'*{name}*') if (p / 'session.json').is_file())
     if len(matches) == 1:
         return matches[0]
-    shown = ', '.join(p.name for p in matches[:10]) or 'keine'
-    raise FileNotFoundError(f'Lauf {name!r} nicht eindeutig/gefunden unter {runs}; passend: {shown}')
+    shown = ', '.join(p.name for p in matches[:10]) or 'none'
+    raise FileNotFoundError(f'run {name!r} not unique/found under {runs}; matching: {shown}')
 
 
 def _last_run_of_repo(cfg, repo: Path) -> Path:
@@ -624,7 +626,7 @@ def _last_run_of_repo(cfg, repo: Path) -> Path:
                 return run
         except (ValueError, KeyError, OSError):
             continue
-    raise FileNotFoundError(f'kein gespeicherter Lauf für {repo} unter {cfg.runs_dir()}')
+    raise FileNotFoundError(f'no stored run for {repo} under {cfg.runs_dir()}')
 
 
 def _ask_terminal(question: str) -> bool:
@@ -642,7 +644,7 @@ def undo_run(args, confirm=None, confirm_conflicts=None) -> int:
     data = json.loads(path.read_text(encoding='utf-8'))
     stack = data.get('undo') or []
     if not stack:
-        print(f'Nichts zurückzunehmen in {run_dir.name}.', file=sys.stderr)
+        print(f'Nothing to take back in {run_dir.name}.', file=sys.stderr)
         return 1
     entry = stack[-1]
     commit, label = entry[0], entry[1]
@@ -650,64 +652,64 @@ def undo_run(args, confirm=None, confirm_conflicts=None) -> int:
     stored = data.get('checkpoint_dir')
     cp = Checkpoints(Path(data['repo']), Path(stored).parent if stored else cfg.runs_dir().parent / 'checkpoints')
     if journal is None and not commit:
-        print(f'Rücknahme nicht möglich: für {label!r} wurde kein Schattenstand gespeichert.', file=sys.stderr)
+        print(f'take back not possible: no shadow state was stored for {label!r}.', file=sys.stderr)
         return 1
     changes = cp.changes_since(commit) if commit else []
     if journal is None:  # session of an older version: whole files back to the snapshot
         if not changes:
-            print(f'Keine Dateiänderungen seit {label!r} in {data["repo"]}.')
+            print(f'No file changes since {label!r} in {data["repo"]}.')
             return 0
-        print(f'Lauf {run_dir.name}, {data["repo"]} – zurück auf den Stand {label!r}:')
+        print(f'run {run_dir.name}, {data["repo"]} – back to the state {label!r}:')
         for status, rel in changes:
-            print(f'  {"entfernen" if status == "A" else "wiederherstellen"}: {rel}')
-        print('Achtung: auch spätere Änderungen an diesen Dateien (vom Menschen oder anderen Läufen) gehen zurück.')
+            print(f'  {"remove" if status == "A" else "restore"}: {rel}')
+        print('Caution: later changes to these files (by the human or other runs) go back too.')
     else:
         written = list(dict.fromkeys(e[0] for e in journal))
         gaps = (entry[3] or {}).get('gaps') if len(entry) > 3 and isinstance(entry[3], dict) else []
         if not written and not gaps:
-            print(f'Der Auftrag {label!r} hat keine Dateien geschrieben ({data["repo"]}).')
+            print(f'The task {label!r} wrote no files ({data["repo"]}).')
             return 0
-        print(f'Lauf {run_dir.name}, {data["repo"]} – Änderungen des Auftrags {label!r} zurücknehmen:')
+        print(f'run {run_dir.name}, {data["repo"]} – take back the changes of the task {label!r}:')
         for rel in written:
-            print(f'  zurücknehmen: {rel}')
+            print(f'  take back: {rel}')
         others = [rel for _, rel in changes if rel not in written]
         if others:
-            print('  bleibt (nicht vom Lauf geschrieben): ' + ', '.join(others))
-        print('Nur die Stellen des Laufs gehen zurück; Änderungen anderer an diesen Dateien bleiben. Überschneidet sich '
-              'eine Stelle mit einer späteren Änderung, fragt kch einzeln (mit --yes: spätere Änderung bleibt).')
+            print('  stays (not written by the run): ' + ', '.join(others))
+        print('Only the run\'s own hunks go back; changes of others in these files stay. Where a hunk overlaps '
+              'a later change, kch asks one by one (with --yes: the later change stays).')
     # One confirmation: without an overlap one question for all of the above; with overlaps only one
     # question per overlapping stretch (everything else of the run goes back without asking).
     overlaps = cp.overlaps(journal) if journal is not None and not args.yes else []
     if overlaps:
         if confirm_conflicts is None and not sys.stdin.isatty():
-            print('Nichts geändert: Überschneidung mit einer späteren Änderung bei ' + ', '.join(overlaps)
-                  + '. Die Rückfrage dazu braucht ein Terminal: kch undo im Terminal ausführen (fragt je Stelle) '
-                  'oder kch undo --yes (diese Stellen bleiben im späteren Stand, alles andere geht zurück).',
+            print('Nothing changed: overlap with a later change in ' + ', '.join(overlaps)
+                  + '. That question needs a terminal: run kch undo in a terminal (asks per hunk) '
+                  'or kch undo --yes (these hunks keep the later state, everything else goes back).',
                   file=sys.stderr)
             return 1
-        print('Alles oben Genannte geht ohne weitere Frage zurück; gefragt wird nur je Überschneidung mit einer '
-              'späteren Änderung (u. a. ' + ', '.join(overlaps) + '). Strg-C bricht ab; der Stand davor ist gesichert.')
+        print('Everything above goes back without a further question; only each overlap with a later change is '
+              'asked about (among others ' + ', '.join(overlaps) + '). Ctrl-C aborts; the state before is stored.')
     elif not args.yes:
-        ask = confirm or (lambda: _ask_terminal('Zurücknehmen? [j/N] '))
+        ask = confirm or (lambda: _ask_terminal('Take back? [y/N] '))
         if not ask():
-            print('Nichts geändert (ohne Terminal: --yes).', file=sys.stderr)
+            print('Nothing changed (without a terminal: --yes).', file=sys.stderr)
             return 1
-    safety = cp.snapshot(f'vor kch undo von {label}')
+    safety = cp.snapshot(f'before kch undo of {label}')
 
     def ask_overlap(rel: str, text: str) -> bool:
-        print('Überschneidung mit einer späteren Änderung (nicht vom Lauf):\n' + text)
-        return _ask_terminal('Diese Stelle auf den Stand vor dem Auftrag setzen? Die spätere Änderung darin geht '
-                             'dabei verloren (gesichert im Schatten-Git). [j/N] ')
+        print('Overlap with a later change (not from the run):\n' + text)
+        return _ask_terminal('Put this hunk back to the state before the task? The later change in it is lost '
+                             'then (stored in the shadow Git). [y/N] ')
     from .checkpoints import undo_entry
     try:
         # --yes takes back the run's own hunks; an overlapping stretch then keeps the later version.
         outcome = undo_entry(cp, entry, None if args.yes else (confirm_conflicts or ask_overlap))
     except (KeyboardInterrupt, EOFError):
-        print(f'\nAbgebrochen: Rücknahme unvollständig. Stand vor kch undo gesichert (Schatten-Git {cp.git_dir}, '
-              f'Commit {safety[:12]}); kch undo erneut aufrufen nimmt den Rest zurück.', file=sys.stderr)
+        print(f'\nAborted: take back incomplete. State before kch undo stored (shadow Git {cp.git_dir}, '
+              f'commit {safety[:12]}); running kch undo again takes back the rest.', file=sys.stderr)
         return 130
     if outcome.kept:
-        print('Behalten (Überschneidung, Stand der späteren Änderung; von Hand prüfen): ' + ', '.join(outcome.kept))
+        print('Kept (overlap, state of the later change; check by hand): ' + ', '.join(outcome.kept))
     if outcome.ok:
         stack.pop()
         data['undo'] = stack
@@ -716,10 +718,10 @@ def undo_run(args, confirm=None, confirm_conflicts=None) -> int:
     tmp = path.with_suffix('.json.tmp')
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     tmp.replace(path)
-    print(f'Zurückgenommen: {", ".join(outcome.lines()) or "nichts"}')
-    print(f'Stand vor der Rücknahme gesichert (Schatten-Git {cp.git_dir}, Commit {safety[:12]}).')
+    print(f'Taken back: {", ".join(outcome.lines()) or "nothing"}')
+    print(f'State before the undo stored (shadow Git {cp.git_dir}, commit {safety[:12]}).')
     if not outcome.ok:
-        print('Nicht alles zurückgenommen (siehe FEHLER); der Eintrag bleibt, kch undo erneut versucht den Rest.',
+        print('Not everything taken back (see ERROR); the entry stays, kch undo again tries the rest.',
               file=sys.stderr)
         return 1
     return 0
@@ -739,7 +741,7 @@ def _checkpoint_problem(cfg) -> str:
                           'headers': cfg.headers})
     health = mp.check_health(probe, plist)
     if health.checkpoint_ok is False or health.model_present is False:
-        return f'Profil {cfg.profile}: {mp.describe(probe, health)}' + (f' – {health.hint}' if health.hint else '')
+        return f'profile {cfg.profile}: {mp.describe(probe, health)}' + (f' – {health.hint}' if health.hint else '')
     return ''
 
 
@@ -749,13 +751,13 @@ def _interactive() -> bool:
 
 def _tui(args) -> int:
     if not _interactive():
-        print('Fehler: die TUI braucht ein Terminal; ohne Terminal: kch run "…" oder kch chat.', file=sys.stderr)
+        print('error: the TUI needs a terminal; without a terminal: kch run "…" or kch chat.', file=sys.stderr)
         return 2
     try:
         from .tui.app import run_tui
     except ImportError as err:
-        print(f'Die TUI braucht das Extra [tui] ({err}): pip install -e ".[tui]" – '
-              'die klassische REPL geht ohne: kch chat (oder kch --cli).', file=sys.stderr)
+        print(f'The TUI needs the [tui] extra ({err}): pip install -e ".[tui]" – '
+              'the classic REPL works without it: kch chat (or kch --cli).', file=sys.stderr)
         return 2
     return run_tui(args)
 
@@ -783,25 +785,25 @@ def main(argv: list[str] | None = None) -> int:
         try:
             return model_command(args)
         except (ValueError, OSError) as err:
-            print(f'Fehler: {err}', file=sys.stderr)
+            print(f'error: {err}', file=sys.stderr)
             return 2
     if args.command == 'undo':
         try:
             return undo_run(args)
         except (ValueError, OSError, RuntimeError, KeyError) as err:
-            print(f'Fehler: {err}', file=sys.stderr)
+            print(f'error: {err}', file=sys.stderr)
             return 2
     if args.command == 'mcp':
         try:
             return mcp_command(args)
         except (ValueError, OSError) as err:
-            print(f'Fehler: {err}', file=sys.stderr)
+            print(f'error: {err}', file=sys.stderr)
             return 2
     if args.command == 'config':
         try:
             return show_config(args)
         except (ValueError, OSError) as err:
-            print(f'Konfigurationsfehler: {err}', file=sys.stderr)
+            print(f'config error: {err}', file=sys.stderr)
             return 2
     log = None if args.quiet else sys.stderr
     try:
@@ -810,7 +812,7 @@ def main(argv: list[str] | None = None) -> int:
             run_dir = _find_run(cfg, args.run)
             if args.fork:
                 run_dir = fork_run(run_dir, cfg.runs_dir())
-                print(f'Verzweigt: {run_dir.name} (Kopie; die alte Sitzung bleibt unverändert)', file=sys.stderr)
+                print(f'branched: {run_dir.name} (copy; the old session stays unchanged)', file=sys.stderr)
             stored = json.loads((run_dir / 'session.json').read_text(encoding='utf-8'))
             repo = stored['repo']
             # a session stored before profiles existed ran on the [kch] values ('' = standard)
@@ -819,11 +821,11 @@ def main(argv: list[str] | None = None) -> int:
             repo = Path(args.repo).resolve()
             cfg = load_config(args.config, _overrides(args), repo=repo if repo.is_dir() else None)
     except (ValueError, OSError) as err:
-        print(f'Konfigurationsfehler: {err}', file=sys.stderr)
+        print(f'config error: {err}', file=sys.stderr)
         return 2
     problem = endpoint_problem(cfg) or _checkpoint_problem(cfg)
     if problem:
-        print(f'Fehler: {problem}', file=sys.stderr)
+        print(f'error: {problem}', file=sys.stderr)
         return 2
     # Questions go to the human (terminal) unless --non-interactive; "Alles erlaubt" (--yes) is the mode,
     # so sudo and ask rules still reach the human.
@@ -834,12 +836,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == 'resume':
             agent = Agent.resume(cfg, OpenAIChatModel(cfg), run_dir, approver=approver, log=log,
                                  confirm=confirm_for(cfg.approval), listener=listener)
-            print(f'Sitzung fortgesetzt: {run_dir} ({len(agent.tasks)} Aufträge bisher)', file=sys.stderr)
+            print(f'session resumed: {run_dir} ({len(agent.tasks)} tasks so far)', file=sys.stderr)
         else:
             agent = Agent(cfg, OpenAIChatModel(cfg), args.repo, approver=approver, log=log,
                           confirm=confirm_for(cfg.approval), listener=listener)
     except (RuntimeError, OSError, KeyError, ValueError) as err:
-        print(f'Fehler: {err}', file=sys.stderr)
+        print(f'error: {err}', file=sys.stderr)
         return 2
     if args.command == 'chat' or (args.command == 'resume' and not args.task):
         first = args.task if getattr(args, 'task', None) and args.command == 'chat' else None  # chat_loop expands it
@@ -849,5 +851,5 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(_json_result(agent, result), ensure_ascii=False), flush=True)
     else:
         print(result.report)
-    print(f'Bericht: {result.report_path}', file=sys.stderr)
+    print(f'report: {result.report_path}', file=sys.stderr)
     return _exit_code(result)

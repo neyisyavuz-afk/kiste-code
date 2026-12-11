@@ -138,7 +138,7 @@ def test_repo_config_cannot_widen_permissions(repo, tmp_path, monkeypatch):
     (repo / '.kch.toml').write_text('approval = "yes"\n')
     with pytest.raises(ValueError) as err:
         load_config(repo=repo)
-    assert "'approval' ist in der Projektdatei nicht erlaubt" in str(err.value)
+    assert "'approval' is not allowed in the project file" in str(err.value)
     (tmp_path / 'xdg' / 'kch').mkdir(parents=True)
     (tmp_path / 'xdg' / 'kch' / 'config.toml').write_text('approval = "yes"\nallow_commands = ["^git commit"]\n')
     cfg = load_config()
@@ -214,7 +214,7 @@ def test_config_command_lists_tools(repo, capsys, tmp_path, monkeypatch):
     assert main(['config', '--repo', str(repo)]) == 0
     data = json.loads(capsys.readouterr().out)
     assert {'glob', 'apply_patch', 'diagnostics', 'proc_start', 'web_fetch'} <= set(data['_werkzeuge'])
-    assert 'web_search' not in data['_werkzeuge'] and data['_web_search'].startswith('ausgeblendet')
+    assert 'web_search' not in data['_werkzeuge'] and data['_web_search'].startswith('hidden')
     assert data['api_key'] in ('', '***')
 
 

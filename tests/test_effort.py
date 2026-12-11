@@ -116,5 +116,5 @@ def test_chat_effort_command(repo, cfg, monkeypatch):
     agent = Agent(cfg, ScriptedModel([]), repo)
     cli.chat_loop(agent, None, reader=lambda: next(lines), out=Out())
     text = ''.join(out)
-    assert 'Denkstufe: xhigh' in text and 'Denkstufe ab dem nächsten Auftrag: low' in text and 'turbo' in text
+    assert 'reasoning effort: xhigh' in text and 'reasoning effort from the next task on: low' in text and 'turbo' in text
     assert agent.next_effort == 'low'

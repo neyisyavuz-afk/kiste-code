@@ -95,7 +95,7 @@ def test_resume_changed_profile_level_wins(repo, cfg):
 def test_effort_explicit_is_no_file_key(tmp_path):
     conf = tmp_path / 'c.toml'
     conf.write_text('[kch]\neffort_explicit = true\n')
-    with pytest.raises(ValueError, match='unbekannter Konfigurationsschlüssel'):
+    with pytest.raises(ValueError, match='unknown configuration key'):
         load_config(str(conf))
 
 
@@ -124,14 +124,14 @@ def test_status_line_and_report_say_when_the_level_is_not_sent(repo, tmp_path):
                  model='gpt-x', provider='openai')
     agent = Agent(cfg, ScriptedModel([_finish()]), repo)
     result = agent.run('Schau')
-    assert 'Denkstufe xhigh (nicht übertragen)' in result.report
+    assert 'Denkstufe xhigh (not sent)' in result.report
     pytest.importorskip('prompt_toolkit')
     from kch.tui.app import KchTUI
     tui = KchTUI.__new__(KchTUI)
     tui.agent, tui.cfg, tui.effort_choice = agent, cfg, None
-    assert '(nicht übertragen)' in tui._effort_fragments()[0][1]
+    assert '(not sent)' in tui._effort_fragments()[0][1]
     tui.agent, tui.cfg = None, Config(model=TEST_MODEL)
-    assert '(nicht übertragen)' not in tui._effort_fragments()[0][1]
+    assert '(not sent)' not in tui._effort_fragments()[0][1]
 
 
 # ---- L1: notes_write of 0.3 ----------------------------------------------------------------------------------

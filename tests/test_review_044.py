@@ -414,7 +414,7 @@ def test_the_chosen_level_wins_over_inherited_switches():
     assert sent == {'x': 1, 'reasoning_effort': 'xhigh'}
     other = Config(model='gpt-x', reasoning_effort_via='reasoning_effort', extra_body={'reasoning_effort': 'high'})
     assert 'reasoning_effort' not in request_params(other, 'off')
-    assert 'kein „off“' in effort_note(other, 'off')
+    assert 'does not know "off"' in effort_note(other, 'off')
     template = Config(model='llama-4', reasoning_effort_via='chat_template_kwargs')  # not the Qwen template
     assert request_params(template, 'high')['chat_template_kwargs']['reasoning_effort'] == 'high'
     # 0.5: no model-name rule either – a Qwen model gets the human's level unchanged

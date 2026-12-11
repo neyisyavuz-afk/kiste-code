@@ -155,20 +155,20 @@ def test_start_header_task_tool_blocks_and_diff(repo, setup):
         await p.until(lambda: p.tui.agent is not None, what='Sitzung')
         head = screen(p.tui).splitlines()[0]
         assert ' repo ' in head and '⎇ main' in head and '◆ qwen38-uncensored' in head
-        assert 'ctx ▱' in head and '/150k' in head and '⚠ ohne Sandbox' in head
-        assert 'Auto-Bearbeiten' in screen(p.tui).splitlines()[-1]  # the mode is always in the status line
+        assert 'ctx ▱' in head and '/150k' in head and '⚠ without sandbox' in head
+        assert 'Auto-edit' in screen(p.tui).splitlines()[-1]  # the mode is always in the status line
         await p.type('Behebe den Fehler in calc.add')
         await p.until(lambda: p.tui.last_result is not None, what='Bericht')
         await p.idle()
         text = screen(p.tui)
         assert '› Behebe den Fehler' in text and '● read_file  calc.py' in text
         assert '● edit_file  calc.py  +1 −1' in text and '● run_tests' in text and 'grün' in text
-        assert '── Bericht: abgeschlossen' in text and 'Tests grün' in text and '↑' in text
+        assert '── Report: completed' in text and 'Tests grün' in text and '↑' in text
         styles = {style for style, _t, *_ in p.tui._transcript_fragments()}
         assert 'class:diff-add' in styles and 'class:diff-del' in styles
-        assert '∴ Denken (' in text  # collapsed by default
+        assert '∴ Reasoning (' in text  # collapsed by default
         await p.keys(CTRL_O)
-        assert '∴ Denken\n' in screen(p.tui) and 'erst lesen' in screen(p.tui)
+        assert '∴ Reasoning\n' in screen(p.tui) and 'erst lesen' in screen(p.tui)
         await p.type('/exit')
         await p.until(lambda: p.tui.exiting, what='Ende')
     tui = drive(args, scenario, scripted(script))
@@ -197,7 +197,7 @@ def test_multiline_history_and_slash_completion(repo, setup):
         assert {c.text for c in p.tui.input.buffer.complete_state.completions} == {'qwen38-uncensored', 'qwen38-stock'}
         p.tui.input.buffer.reset()
         await p.type('/gibtsnicht')
-        assert 'Unbekannter Befehl' in screen(p.tui)
+        assert 'unknown command' in screen(p.tui)
     drive(args, scenario, scripted([step(call('finish', summary='ok'))] * 2))
 
 
@@ -211,7 +211,7 @@ def test_approval_is_a_dialog_and_the_tui_stays_live(repo, setup):
         await p.type('Veröffentliche')
         await p.until(lambda: p.tui.modal is not None and p.tui.modal.kind == 'approval', what='Freigabe')
         text = screen(p.tui)
-        assert 'Freigabe nötig' in text and '$ git push origin main' in text and 'Ja, einmal' in text
+        assert 'Approval needed' in text and '$ git push origin main' in text and 'Yes, once' in text
         # non-blocking: the UI still takes input and commands while the worker waits
         await p.keys('n', pause=0.0)  # typed in the moment it appeared: not an answer
         assert p.tui.modal is not None
@@ -262,7 +262,7 @@ def test_streaming_reasoning_and_ctrl_c_on_a_model_step(repo, setup):
             await p.type('Denk lange')
             await p.until(lambda: any(b.kind == 'reasoning' and b.live and len(b.text) > 50
                                       for b in p.tui.transcript.blocks), what='Denken streamt')
-            assert 'Denken (' in screen(p.tui) and ', läuft' in screen(p.tui)
+            assert 'Reasoning (' in screen(p.tui) and ', running' in screen(p.tui)
             await p.keys(CTRL_C)
             await p.until(lambda: p.tui.last_result is not None, timeout=8, what='Abbruch')
             await p.idle()
@@ -288,19 +288,19 @@ def test_model_switch_starts_a_new_session_and_unreachable_is_no_crash(repo, set
         await p.until(lambda: 'local-moe-mini' in p.tui.health, what='Health im Picker')
         assert 'nicht' in screen(p.tui) and 'erreichbar (refused)' in screen(p.tui)
         text = screen(p.tui)
-        assert 'qwen38-uncensored (aktiv)' in text and 'qwen38-stock' in text and 'local-moe-mini' in text
+        assert 'qwen38-uncensored (active)' in text and 'qwen38-stock' in text and 'local-moe-mini' in text
         assert 'standard' in text
         await asyncio.sleep(0.5)
         await p.keys('3')  # moe: unreachable
-        await p.until(lambda: p.tui.modal is not None and 'nicht bereit' in p.tui.modal.title)
-        assert 'Startbefehl ausführen: echo moe' in screen(p.tui)
+        await p.until(lambda: p.tui.modal is not None and 'not ready' in p.tui.modal.title)
+        assert 'run the start command: echo moe' in screen(p.tui)
         await p.keys(ESC)
         assert p.tui.agent is first  # nothing switched
         await p.type('/model qwen38-stock')
         await p.until(lambda: p.tui.agent is not None and p.tui.agent is not first, what='neue Sitzung')
         await p.idle()
         assert p.tui.agent.cfg.profile == 'qwen38-stock' and p.tui.agent.run_dir != first.run_dir
-        assert first.closed and 'Modellwechsel → neue Sitzung · Profil qwen38-stock' in screen(p.tui)
+        assert first.closed and 'model switch → new session · profile qwen38-stock' in screen(p.tui)
     drive(args, scenario, scripted([step(call('finish', summary='ok'))]))
     remembered = json.loads((tmp_path / 'profiles.json').read_text())
     assert remembered['repos'][str(repo)] == 'qwen38-stock'
@@ -351,15 +351,15 @@ def test_outside_a_repo_shows_the_session_picker(repo, setup, tmp_path):
     async def scenario(p):
         await p.until(lambda: p.tui.modal is not None and p.tui.modal.kind == 'sessions', what='Picker')
         text = screen(p.tui)
-        assert 'Kein Git-Repository' in text and 'repo: Alter Auftrag' in text, text
-        assert 'kein Projekt gewählt' in text and f'repo:{repo}' in p.tui.modal.choices
+        assert 'No Git repository' in text and 'repo: Alter Auftrag' in text, text
+        assert 'no project selected' in text and f'repo:{repo}' in p.tui.modal.choices
         # Paket 1: a folder without Git is offered first (shadow copy), the stored session second
-        assert p.tui.modal.choices[0] == f'repo:{plain.resolve()}' and 'Hier arbeiten' in text
+        assert p.tui.modal.choices[0] == f'repo:{plain.resolve()}' and 'work here' in text
         await asyncio.sleep(0.5)
         await p.keys('2')
         await p.until(lambda: p.tui.agent is not None, what='Sitzung fortgesetzt')
         await p.idle()
-        assert '› Alter Auftrag' in screen(p.tui) and 'Sitzung fortgesetzt' in screen(p.tui)
+        assert '› Alter Auftrag' in screen(p.tui) and 'session resumed' in screen(p.tui)
     drive(args, scenario, scripted([]))
 
 
@@ -394,11 +394,11 @@ def test_pty_smoke_kch_without_arguments(repo, tmp_path):
                     except OSError:
                         break
             return token in seen
-        assert read_until(b'Neue Sitzung'), seen[-2000:]
-        assert 'kch'.encode() in seen and '⎇'.encode() in seen and 'Auto-Bearbeiten'.encode() in seen
+        assert read_until(b'new session'), seen[-2000:]
+        assert 'kch'.encode() in seen and '⎇'.encode() in seen and 'Auto-edit'.encode() in seen
         os.write(master, b'/exit\r')
         assert proc.wait(20) == 0
-        read_until(b'Sitzung gespeichert', 3)
+        read_until(b'session stored', 3)
         assert b'Traceback' not in seen
         os.close(master)
     finally:
@@ -433,8 +433,8 @@ def test_wrong_checkpoint_blocks_the_task_and_input_while_busy_waits(repo, setup
         assert p.tui.agent.tasks == ['Erster Auftrag', 'Zweiter Auftrag']
         state['wrong'] = True  # the service was switched to another checkpoint meanwhile
         await p.type('Dritter Auftrag')
-        await p.until(lambda: 'Auftrag nicht gesendet' in screen(p.tui) and not p.tui.busy)
-        assert len(p.tui.agent.tasks) == 2 and '⚠ geladen: Qwen3.8-27B-W4A16-AutoRound' in screen(p.tui).splitlines()[0]
+        await p.until(lambda: 'task not sent' in screen(p.tui) and not p.tui.busy)
+        assert len(p.tui.agent.tasks) == 2 and '⚠ loaded: Qwen3.8-27B-W4A16-AutoRound' in screen(p.tui).splitlines()[0]
     drive(args, scenario, scripted(script), health_fn=health)
 
 
@@ -453,7 +453,7 @@ def test_two_quick_model_switches_start_one_session(repo, setup):
         await p.idle()
         runs = [d for d in Path(args.state_dir).iterdir() if (d / 'trace.jsonl').exists()]
         assert len(runs) == 2, runs
-        assert screen(p.tui).count('Modellwechsel → neue Sitzung') == 1
+        assert screen(p.tui).count('model switch → new session') == 1
     drive(args, scenario, scripted([]))
 
 
@@ -469,10 +469,10 @@ async def _confirm_start(p):
     await p.until(lambda: p.tui.modal is not None and p.tui.modal.kind == 'picker')
     await asyncio.sleep(0.5)  # a fresh dialog ignores keys for a moment (typed-ahead protection)
     await p.keys('3')  # moe: unreachable
-    await p.until(lambda: p.tui.modal is not None and 'nicht bereit' in p.tui.modal.title)
+    await p.until(lambda: p.tui.modal is not None and 'not ready' in p.tui.modal.title)
     await asyncio.sleep(0.5)
     await p.keys('1')  # Startbefehl ausführen
-    await p.until(lambda: p.tui.modal is not None and p.tui.modal.title == 'Befehl ausführen?')
+    await p.until(lambda: p.tui.modal is not None and p.tui.modal.title == 'run command?')
     await asyncio.sleep(0.5)
     await p.keys('j')
 
@@ -485,14 +485,14 @@ def test_failed_start_command_shows_exit_status_and_log_tail(repo, setup, monkey
     async def scenario(p):
         await _confirm_start(p)
         first = p.tui.agent
-        await p.until(lambda: p.tui.modal is not None and 'Start fehlgeschlagen' in screen(p.tui), what='Ergebnis')
+        await p.until(lambda: p.tui.modal is not None and 'start failed' in screen(p.tui), what='Ergebnis')
         text = screen(p.tui)
-        assert 'Exit 1' in text and 'unknown model architecture: newarch2' in text
+        assert 'exit 1' in text and 'unknown model architecture: newarch2' in text
         assert 'Befehl gestartet' not in text and p.tui.agent is first
         await asyncio.sleep(0.5)
         await p.keys(ESC)
         await p.until(lambda: p.tui.modal is None)
-        assert 'Start fehlgeschlagen' in screen(p.tui)  # also kept in the conversation
+        assert 'start failed' in screen(p.tui)  # also kept in the conversation
     drive(args, scenario, scripted([]))
 
 
@@ -509,9 +509,9 @@ def test_start_command_that_comes_up_offers_the_switch(repo, setup, monkeypatch,
 
     async def scenario(p):
         await _confirm_start(p)
-        await p.until(lambda: p.tui.modal is not None and 'bereit' in p.tui.modal.title, what='bereit')
+        await p.until(lambda: p.tui.modal is not None and 'ready' in p.tui.modal.title, what='ready')
         text = screen(p.tui)
-        assert 'Exit 0' in text and 'Server hochgefahren' in text and 'Zu local-moe-mini wechseln' in text
+        assert 'exit 0' in text and 'Server hochgefahren' in text and 'switch to local-moe-mini' in text
         await asyncio.sleep(0.5)
         await p.keys('1')
         await p.until(lambda: p.tui.agent is not None and p.tui.agent.cfg.profile == 'local-moe-mini', what='Wechsel')
@@ -530,9 +530,9 @@ def test_effort_command_and_status_line(repo, setup):
 
     async def scenario(p):
         await p.until(lambda: p.tui.agent is not None, what='Sitzung')
-        assert 'Denken xhigh' in screen(p.tui).splitlines()[-1]
+        assert 'effort xhigh' in screen(p.tui).splitlines()[-1]
         await p.type('/effort medium')
-        assert 'Denken medium' in screen(p.tui).splitlines()[-1]
+        assert 'effort medium' in screen(p.tui).splitlines()[-1]
         await p.type('/effort turbo')
         assert 'unbekannt' in screen(p.tui)
         await p.type('Nur prüfen')

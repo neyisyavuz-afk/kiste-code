@@ -39,7 +39,7 @@ from ..tools import changed_files, git
 from .commands import COMMANDS, HELP, SlashCompleter
 from .panels import choice_panel
 from .theme import MODE_BADGE, THEMES, styles
-from .transcript import Transcript, diff_fragments
+from .transcript import STATUS_LABELS, Transcript, diff_fragments
 
 STYLE = Style.from_dict(styles('dark'))
 
@@ -59,7 +59,7 @@ class Modal:
     labels: Callable[[], list] | list
     on_done: Optional[Callable[[Optional[str]], None]] = None
     keys: dict = field(default_factory=dict)   # hotkey -> value
-    hint: str = '↑/↓ oder 1–9 wählen · Enter bestätigen · Esc abbrechen'
+    hint: str = '↑/↓ or 1–9 to choose · Enter to confirm · Esc to cancel'
     selected: int = 0
     state: dict = field(default_factory=dict)
     event: Optional[threading.Event] = None
@@ -72,7 +72,7 @@ class Modal:
 
 
 class TUIApprover(TTYApprover):
-    """The approval model of the terminal (j = once, a = always for this command, N = no) as a
+    """The approval model of the terminal (y = once, a = always for this command, N = no) as a
     dialog; the worker waits, the TUI stays usable."""
 
     def __init__(self, tui: 'KchTUI'):
@@ -81,12 +81,12 @@ class TUIApprover(TTYApprover):
 
     def ask(self, command: str, reason: str) -> Optional[str]:
         answer = self.tui.ask_modal(Modal(
-            'approval', 'Freigabe nötig', [command if command.startswith('Werkzeug: ') else f'$ {command}', '', reason],
-            ['j', 'a', 'p', 'n'],
-            ['Ja, einmal', 'Immer (diese Sitzung)', 'Immer in diesem Projekt (dauerhafte Regel)',
-             'Nein (Modell arbeitet ohne weiter)'],
-            keys={'j': 'j', 'y': 'j', 'a': 'a', 'p': 'p', 'n': 'n'},
-            hint='j einmal · a Sitzung · p Projekt · n nein · Esc/Strg-C = nein'))
+            'approval', 'Approval needed', [command if command.startswith(('tool: ', 'Werkzeug: ')) else f'$ {command}', '', reason],
+            ['y', 'a', 'p', 'n'],
+            ['Yes, once', 'Always (this session)', 'Always in this project (permanent rule)',
+             'No (the model goes on without it)'],
+            keys={'y': 'y', 'j': 'y', 'a': 'a', 'p': 'p', 'n': 'n'},
+            hint='y once · a session · p project · n no · Esc/Ctrl-C = no'))
         return answer or 'n'
 
 
@@ -192,10 +192,10 @@ class KchTUI:
         cols, _rows = self._size()
         left = [('class:header-brand', ' kch ')]
         if self.repo is None:
-            return left + [('class:header-key', ' kein Projekt gewählt'), ('class:header', ' ' * max(0, cols - 25))]
+            return left + [('class:header-key', ' no project selected'), ('class:header', ' ' * max(0, cols - 25))]
         shadow = self.agent is not None and self.agent.ws.shadow
         left += [('class:header-value', f' {self.repo.name}'),
-                 ('class:header-key', '  ⎇ '), ('class:header-value', 'ohne Git' if shadow else (self.branch or '?'))]
+                 ('class:header-key', '  ⎇ '), ('class:header-value', 'no Git' if shadow else (self.branch or '?'))]
         tail: list = []
         right: list = []
         if self.cfg is not None:
@@ -205,17 +205,17 @@ class KchTUI:
             health = self.health.get(name)
             if health is not None:
                 if health.checkpoint_ok is False:
-                    tail.append(('class:header-bad', f'  ⚠ geladen: {health.checkpoint}'))
+                    tail.append(('class:header-bad', f'  ⚠ loaded: {health.checkpoint}'))
                 elif not health.reachable:
-                    tail.append(('class:header-bad', '  ⚠ nicht erreichbar'))
+                    tail.append(('class:header-bad', '  ⚠ unreachable'))
                 elif health.model_present is False:
-                    tail.append(('class:header-bad', '  ⚠ Modell fehlt'))
+                    tail.append(('class:header-bad', '  ⚠ model missing'))
                 elif health.checkpoint:
                     tail.append(('class:header-key', f'  [{health.checkpoint}]'))
-                elif any('gleicher Dienst' in n for n in health.notes):
-                    tail.append(('class:header-warn', '  [gleicher Dienst – Checkpoint unbekannt]'))
+                elif any('same service' in n for n in health.notes):
+                    tail.append(('class:header-warn', '  [same service – checkpoint unknown]'))
             if self.agent is not None and not self.agent.shell.use_bwrap:
-                tail.append(('class:header-warn', '  ⚠ ohne Sandbox'))
+                tail.append(('class:header-warn', '  ⚠ without sandbox'))
             window = self.agent.cfg.context_window if self.agent is not None else self.cfg.context_window
             used = self.ctx_tokens or 0
             high = self.agent is not None and used >= self.agent.cfg.trigger_tokens
@@ -229,8 +229,8 @@ class KchTUI:
         return left + tail + [('class:header', ' ' * max(1, cols - width))] + right
 
     def _footer_fragments(self):
-        keys = [('/help', 'Befehle'), ('Shift-Tab', 'Modus'), ('Strg-O', 'Denken'), ('Strg-J', 'Zeile'),
-                ('Strg-C', 'Abbruch'), ('Strg-D', 'Ende')]
+        keys = [('/help', 'commands'), ('Shift-Tab', 'mode'), ('Ctrl-O', 'reasoning'), ('Ctrl-J', 'newline'),
+                ('Ctrl-C', 'abort'), ('Ctrl-D', 'quit')]
         out = [('class:footer', ' ')]
         for i, (key, what) in enumerate(keys):
             out += [('class:footer', ' · ' if i else ''), ('class:footer-key', key), ('class:footer', f' {what}')]
@@ -252,8 +252,8 @@ class KchTUI:
         cfg = agent.cfg if agent is not None else self.cfg
         unsent = effort_note(cfg, level) if cfg is not None else ''
         if agent is not None and agent.effort != level:  # the change waits for the next task
-            return [('class:status', f'Denken {agent.effort}→{level}{unsent}  ')]
-        return [('class:status', f'Denken {level}{unsent}  ')]
+            return [('class:status', f'effort {agent.effort}→{level}{unsent}  ')]
+        return [('class:status', f'effort {level}{unsent}  ')]
 
     def set_effort(self, level: str) -> None:
         if self.agent is not None:
@@ -269,10 +269,10 @@ class KchTUI:
             from ..config import effort_levels, Config
             allowed = effort_levels(self.cfg or Config())
             if level not in allowed:
-                self._note('warn', f'Denkstufe {level!r} unbekannt; erlaubt: {", ".join(allowed)}')
+                self._note('warn', f'effort {level!r} unknown; allowed: {", ".join(allowed)}')
                 return
         self.effort_choice = level
-        self._note('info', f'Denkstufe: {level}' + (' – gilt ab dem nächsten Auftrag' if self.busy else ''))
+        self._note('info', f'effort: {level}' + (' – applies from the next task' if self.busy else ''))
 
     def _status_fragments(self):
         cols, _rows = self._size()
@@ -280,11 +280,13 @@ class KchTUI:
             spin = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'[int(time.time() * 8) % 10]
             text = f' {spin} {self.status or self.busy}'
             if self.pending:
-                text += f'  · {len(self.pending)} Eingabe(n) warten'
+                text += f'  · {len(self.pending)} input(s) waiting'
             left = [('class:status-busy', text)]
         else:
-            left = [('class:status', ' ' + (self.status or (self.last_result.status.replace('_', ' ')
-                                                            if self.last_result is not None else 'bereit')))]
+            status_text: str = self.status or ''
+            if not status_text and self.last_result is not None:
+                status_text = STATUS_LABELS.get(self.last_result.status, self.last_result.status.replace('_', ' '))
+            left = [('class:status', ' ' + (status_text or 'ready'))]
         right = self._facts_fragments() + self._effort_fragments()
         mode = self._mode_fragments()
         width = sum(len(t) for _s, t, *_ in left + mode + right)
@@ -295,14 +297,14 @@ class KchTUI:
         if agent is None:
             return []
         try:
-            procs = sum(1 for p in list(agent.ctx.procs.procs.values()) if p.state().startswith('läuft'))
+            procs = sum(1 for p in list(agent.ctx.procs.procs.values()) if p.state().startswith(('läuft', 'running')))
         except Exception:  # the worker changed the table meanwhile: shown on the next frame
             procs = 0
         out = []
         if agent.facts.tests:
             last = agent.facts.tests[-1]
             out.append(('class:tool-ok' if last.exit_code == 0 else 'class:tool-bad',
-                        'Tests grün' if last.exit_code == 0 else 'Tests rot'))
+                        'tests passed' if last.exit_code == 0 else 'tests failed'))
             out.append(('class:status', ' · '))
         tokens = f'↑{mp.k(agent.facts.prompt_tokens)} ↓{mp.k(agent.facts.completion_tokens)}'
         out.append(('class:status', tokens))
@@ -310,9 +312,9 @@ class KchTUI:
         if cost is not None:
             out.append(('class:status', f' · {cost}'))
         if procs:
-            out.append(('class:status', f' · {procs} Prozess{"e" if procs > 1 else ""}'))
+            out.append(('class:status', f' · {procs} process' + ('es' if procs > 1 else '')))
         if agent.shell.grants:
-            out.append(('class:status', ' · Erlaubnis ' + ', '.join(agent.shell.grants)))
+            out.append(('class:status', ' · permission ' + ', '.join(agent.shell.grants)))
         out.append(('class:status', '  '))
         return out
 
@@ -320,7 +322,7 @@ class KchTUI:
         with self.lock:
             if self.viewer is not None:
                 title, frags = self.viewer
-                frags = [('class:viewer-title', f' {title}  (Esc schließt, Bild↑/↓ blättert) '), ('', '\n')] + list(frags)
+                frags = [('class:viewer-title', f' {title}  (Esc closes, PgUp/PgDn scrolls) '), ('', '\n')] + list(frags)
                 self._lines = sum(text.count('\n') for _style, text, *_ in frags)
                 return frags
             from .transcript import render
@@ -487,7 +489,7 @@ class KchTUI:
         if self.agent is not None:
             self.agent.permissions.set_mode(mode)
         self.mode_choice = mode  # also the mode of the next session (/new, /model)
-        self._note('info', f'Modus: {LABELS[mode]}' + (' – gilt ab dem nächsten Schritt' if self.busy else ''))
+        self._note('info', f'mode: {LABELS[mode]}' + (' – applies from the next step' if self.busy else ''))
 
     def cycle_mode(self) -> None:
         from ..permissions import CYCLE
@@ -515,11 +517,11 @@ class KchTUI:
         self.confirm_exit()
 
     def confirm_exit(self) -> None:
-        self.show_modal(Modal('quit', 'kch beenden?', ['Laufende Prozesse und der Browser der Sitzung werden beendet; '
-                                                        'die Sitzung bleibt gespeichert (/resume, kch resume last).'],
-                              ['n', 'j'], ['Nein, weiter', 'Ja, beenden'], keys={'j': 'j', 'y': 'j', 'n': 'n'},
-                              on_done=lambda v: self.request_exit(force=True) if v == 'j' else None,
-                              hint='j beenden · n/Esc weiter'))
+        self.show_modal(Modal('quit', 'quit kch?', ['Running processes and the browser of the session are ended; '
+                                                     'the session stays stored (/resume, kch resume last).'],
+                              ['n', 'y'], ['No, keep going', 'Yes, quit'], keys={'y': 'y', 'j': 'y', 'n': 'n'},
+                              on_done=lambda v: self.request_exit(force=True) if v == 'y' else None,
+                              hint='y quit · n/Esc keep going'))
 
     def request_exit(self, force: bool = False) -> None:
         if self.busy and not force:
@@ -547,8 +549,8 @@ class KchTUI:
             elif phase == 'tool' and self.worker is not None and self.worker.ident:
                 self.interrupt_requested = False
                 _set_async_exc(self.worker.ident, KeyboardInterrupt)
-        self.status = 'Strg-C: Schritt wird abgebrochen …'
-        self._note('info', 'Strg-C: laufender Schritt wird abgebrochen (zweimal schnell: beenden).')
+        self.status = 'Ctrl-C: aborting the step …'
+        self._note('info', 'Ctrl-C: aborting the running step (twice quickly: quit).')
 
     def _boundary(self, phase: str) -> None:
         """Worker thread, at a step boundary (listener)."""
@@ -572,7 +574,7 @@ class KchTUI:
             if kind in ('reasoning', 'content'):
                 self.transcript.stream(kind, piece)
             elif kind == 'tool':
-                self.status = f'Modell schreibt Aufruf {piece} …'
+                self.status = f'model writes call {piece} …'
         self.invalidate()
 
     def on_event(self, kind: str, data: dict) -> None:
@@ -580,7 +582,7 @@ class KchTUI:
             self._boundary('model')
             with self.lock:
                 self.transcript.start_step()
-                self.status = f'Schritt {data.get("step")} · Modell antwortet … (Strg-C bricht ab)'
+                self.status = f'step {data.get("step")} · model replies … (Ctrl-C aborts)'
         elif kind == 'reply':
             self._boundary('')
             with self.lock:
@@ -591,7 +593,7 @@ class KchTUI:
             with self.lock:
                 self.transcript.add('tool', name=data.get('name', ''), args=data.get('arguments') or '',
                                     call_id=data.get('id', ''))
-                self.status = f'● {data.get("name")} läuft … (Strg-C bricht nur diesen Schritt ab)'
+                self.status = f'● {data.get("name")} running … (Ctrl-C aborts only this step)'
         elif kind == 'tool_result':
             self._boundary('')
             with self.lock:
@@ -604,15 +606,15 @@ class KchTUI:
             self._boundary('')  # Ctrl-C ended the task (also from a non-shell tool): nothing left to interrupt
         elif kind == 'shell_progress':
             minutes, seconds = divmod(int(data.get('seconds') or 0), 60)
-            self.status = (f'läuft seit {minutes} min {seconds} s: {str(data.get("command"))[:60]}'
-                           + (f' – {data.get("last")}' if data.get('last') else '') + ' (Strg-C beendet nur diesen Befehl)')
+            self.status = (f'running for {minutes} min {seconds} s: {str(data.get("command"))[:60]}'
+                           + (f' – {data.get("last")}' if data.get('last') else '') + ' (Ctrl-C ends only this command)')
         elif kind == 'say':
             text = str(data.get('text') or '')
             if text.startswith('[') and '] ~' in text[:16]:
                 return  # the step line of kch chat; the TUI shows the step itself
-            if text.startswith('WARNUNG: Shell läuft ohne Sandbox'):
-                return  # the header says it (⚠ ohne Sandbox)
-            self._note('warn' if text.startswith(('WARNUNG', 'ACHTUNG')) else 'info', text.strip())
+            if text.startswith(('WARNING: shell runs without sandbox', 'WARNUNG: Shell läuft ohne Sandbox')):
+                return  # the header says it (⚠ without sandbox)
+            self._note('warn' if text.startswith(('WARNUNG', 'WARNING', 'ACHTUNG', 'CAUTION')) else 'info', text.strip())
             return
         self.invalidate()
 
@@ -676,16 +678,16 @@ class KchTUI:
             return lambda _t: True
         if cfg.approval == 'deny':
             return lambda _t: False
-        return lambda text: self.ask_modal(Modal('confirm', 'Bestätigung', [text], ['j', 'n'], ['Ja', 'Nein'],
-                                                 keys={'j': 'j', 'y': 'j', 'n': 'n'})) == 'j'
+        return lambda text: self.ask_modal(Modal('confirm', 'Confirm', [text], ['y', 'n'], ['Yes', 'No'],
+                                                 keys={'y': 'y', 'j': 'y', 'n': 'n'})) == 'y'
 
     def open_session(self, cfg=None, resume: Optional[Path] = None, label: str = '') -> None:
         """Close the current session, start a new one (or resume one) in the worker thread."""
         with self.lock:  # check and claim at once: two quick /model or /new never start two sessions
             if self.busy:
-                self._note('warn', 'Erst den laufenden Auftrag beenden (Strg-C), dann wechseln.')
+                self._note('warn', 'End the running task first (Ctrl-C), then switch.')
                 return
-            self.busy = 'Sitzung wird gestartet …'
+            self.busy = 'starting session …'
         old = self.agent
         self.agent = None
         self.last_result = None
@@ -742,9 +744,9 @@ class KchTUI:
             self.agent = agent
             self._measure()
             self._refresh_branch()
-            self._note('rule', (label or ('Sitzung fortgesetzt' if resume else 'Neue Sitzung'))
-                       + f' · Profil {name} · {cfg.model} · Lauf {agent.run_dir.name}')
-        self._in_worker('Sitzung wird gestartet …', work)
+            self._note('rule', (label or ('session resumed' if resume else 'new session'))
+                       + f' · profile {name} · {cfg.model} · run {agent.run_dir.name}')
+        self._in_worker('starting session …', work)
 
     def _replay(self, agent) -> None:
         """A resumed session shows its stored conversation (user tasks, replies, tool calls)."""
@@ -785,7 +787,7 @@ class KchTUI:
             try:
                 work()
             except KeyboardInterrupt:
-                self._note('info', 'Abgebrochen.')
+                self._note('info', 'Aborted.')
             except Exception as err:  # never a traceback on the screen: the reason, the session stays
                 self._note('error', f'{type(err).__name__}: {err}')
             finally:
@@ -816,9 +818,9 @@ class KchTUI:
             health = self.fresh_health()
             if health is not None and (health.checkpoint_ok is False or health.model_present is False):
                 prof = self._profile()
-                self._note('error', f'Auftrag nicht gesendet – {mp.describe(prof, health) if prof else health.summary}. '
-                           + (health.hint or 'Anderes Profil wählen (/model).')
-                           + ' Der Text bleibt im Verlauf (↑).')
+                self._note('error', f'task not sent – {mp.describe(prof, health) if prof else health.summary}. '
+                           + (health.hint or 'Choose another profile (/model).')
+                           + ' The text stays in the history (↑).')
                 return
             try:
                 result = agent.ask(text, self.grant_texts.pop(text, None))
@@ -830,7 +832,7 @@ class KchTUI:
                 self.transcript.add('report', result.report, data={'status': result.status, 'compact': True})
             self._measure()
             self._refresh_branch()
-        self._in_worker('Auftrag läuft …', work)
+        self._in_worker('task running …', work)
 
     # ---- input --------------------------------------------------------------------------------
     def submit(self, text: str) -> None:
@@ -849,7 +851,7 @@ class KchTUI:
             if path.is_dir():
                 self.start_in(path)
             else:
-                self._note('warn', 'Noch keine Sitzung: Projektordner wählen (Pfad eingeben) oder /resume.')
+                self._note('warn', 'No session yet: choose a project folder (enter a path) or /resume.')
             return
         self.submit_task(text)
 
@@ -861,7 +863,7 @@ class KchTUI:
             else:
                 queued = False
         if queued:
-            self._note('info', 'Eingabe gemerkt – wird nach dem laufenden Auftrag gesendet (Strg-C bricht den Schritt ab).')
+            self._note('info', 'Input queued – sent after the running task (Ctrl-C aborts the step).')
             return
         self.start_task(text, shown)
 
@@ -870,7 +872,7 @@ class KchTUI:
             try:
                 text = Path(text[1:]).expanduser().read_text(encoding='utf-8')
             except OSError as err:
-                self._note('error', f'Datei nicht lesbar: {err}')
+                self._note('error', f'file not readable: {err}')
                 with self.lock:
                     self.busy = ''
                 return
@@ -895,23 +897,23 @@ class KchTUI:
     def start_in(self, path: Path) -> None:
         repo = path.resolve()
         if not repo.is_dir():
-            self._note('warn', f'{repo} ist kein Ordner – anderen wählen.')
+            self._note('warn', f'{repo} is not a folder – choose another.')
             return
         if git_toplevel(repo) is None and repo in (Path.home().resolve(), Path('/')):
-            self._note('warn', f'{repo} ist das Home-Verzeichnis bzw. / – einen Projektordner wählen.')
+            self._note('warn', f'{repo} is the home directory or / – choose a project folder.')
             return
         self.repo = git_toplevel(repo) or repo  # without Git: the folder itself (shadow copy)
         try:
             cfg = load_config(getattr(self.args, 'config', None), self._overrides(), repo=self.repo)
         except (ValueError, OSError) as err:
-            self._note('error', f'Konfigurationsfehler: {err}')
+            self._note('error', f'config error: {err}')
             return
         self.open_session(cfg)
 
     def _template_commands(self) -> dict:
         from ..mentions import load_commands
         try:
-            return {name: f'{c.description} ({c.source if c.source == "eingebaut" else "Vorlage"})'
+            return {name: f'{c.description} ({c.source if c.source == "built-in" else "template"})'
                     for name, c in load_commands(self.repo).items()}
         except OSError:
             return {}
@@ -923,7 +925,7 @@ class KchTUI:
             return [(run.name, title) for run, title in recent_sessions(self._runs_dir())[:20]]
         if command == '/effort':
             from ..config import effort_levels, Config
-            return [(level, 'Denkstufe') for level in effort_levels(self.cfg or Config())]
+            return [(level, 'effort') for level in effort_levels(self.cfg or Config())]
         return []
 
     def _runs_dir(self) -> Path:
@@ -937,7 +939,7 @@ class KchTUI:
         if name in ('/exit', '/quit', '/q'):
             self.request_exit()
         elif name == '/help':
-            self.view('Hilfe', [('', HELP)])
+            self.view('Help', [('', HELP)])
         elif name == '/model':
             if arg:
                 self.choose_profile(arg)
@@ -945,7 +947,7 @@ class KchTUI:
                 self.open_model_picker()
         elif name == '/models':
             self.refresh_profiles()
-            self.view('Modellprofile', [('', 'prüfe …\n')])
+            self.view('model profiles', [('', 'checking …\n')])
 
             def collect():  # health checks never block the UI thread
                 for prof in self.profiles:
@@ -955,8 +957,8 @@ class KchTUI:
                          f'    {p.model} · ctx {mp.k(p.context_window)} · {p.base_url}\n'
                          f'    {mp.describe(p, self.health.get(p.name))}\n' for p in self.profiles]
                 with self.lock:
-                    if self.viewer is not None and self.viewer[0] == 'Modellprofile':
-                        self.viewer = ('Modellprofile', [('', ''.join(lines))])
+                    if self.viewer is not None and self.viewer[0] == 'model profiles':
+                        self.viewer = ('model profiles', [('', ''.join(lines))])
                 self.invalidate()
             threading.Thread(target=collect, daemon=True).start()
         elif name == '/resume':
@@ -967,99 +969,100 @@ class KchTUI:
         elif name == '/mode':
             from ..permissions import LABELS, MODES
             names = {**{m: m for m in MODES}, **{v.lower(): k for k, v in LABELS.items()}, 'fragen': 'ask',
-                     'auto-bearbeiten': 'auto', 'alles': 'all', 'yolo': 'all'}
+                     'auto-bearbeiten': 'auto', 'alles': 'all', 'yolo': 'all', 'auto-edit': 'auto',
+                     'allow-all': 'all', 'allow all': 'all'}
             if not arg:
-                self._note('info', f'Modus: {LABELS[self.current_mode()]} – Shift-Tab wechselt (Fragen → '
-                           'Auto-Bearbeiten → Plan → Alles erlaubt); /mode ask|auto|plan|all')
+                self._note('info', f'mode: {LABELS[self.current_mode()]} – Shift-Tab cycles (ask → '
+                           'auto → plan → all); /mode ask|auto|plan|all')
             elif arg.lower() in names:
                 self.set_mode(names[arg.lower()])
             else:
-                self._note('warn', f'Modus {arg!r} unbekannt; erlaubt: ask, auto, plan, all')
+                self._note('warn', f'mode {arg!r} unknown; allowed: ask, auto, plan, all')
         elif name == '/effort':
             if not arg:
                 from ..config import effort_levels, Config
-                self._note('info', f'Denkstufe: {self.current_effort()} – /effort '
-                           f'{" | ".join(effort_levels(self.cfg or Config()))} (gilt ab dem nächsten Auftrag; dauerhaft: '
-                           'reasoning_effort = "…" im Profil)')
+                self._note('info', f'effort: {self.current_effort()} – /effort '
+                           f'{" | ".join(effort_levels(self.cfg or Config()))} (applies from the next task; permanent: '
+                           'reasoning_effort = "…" in the profile)')
             else:
                 self.set_effort(arg.lower())
         elif name == '/theme':
             if arg not in THEMES:
-                self._note('info', f'Theme: {self.theme} – /theme {" | ".join(THEMES)} (dauerhaft: theme = "…" in der Konfiguration)')
+                self._note('info', f'Theme: {self.theme} – /theme {" | ".join(THEMES)} (permanent: theme = "…" in the configuration)')
             else:
                 self.theme = arg
                 self.app.style = Style.from_dict(styles(arg))
                 self._note('info', f'Theme: {arg}')
         elif name == '/permissions':
             if agent is None:
-                self._note('info', f'Modus: {self.current_mode()} (noch keine Sitzung)')
+                self._note('info', f'mode: {self.current_mode()} (no session yet)')
             else:
-                self.view('Berechtigungen', [('', agent.permissions.describe().replace(' · ', '\n') + '\n\n'
-                                              'Regeln: [kch.permissions] allow/ask/deny in ~/.config/kch/config.toml; '
-                                              '„p“ in einer Freigabe speichert eine Projektregel '
+                self.view('permissions', [('', agent.permissions.describe().replace(' · ', '\n') + '\n\n'
+                                              'rules: [kch.permissions] allow/ask/deny in ~/.config/kch/config.toml; '
+                                              '"p" in an approval stores a project rule '
                                               f'({agent.permissions.store}).\n')])
         elif name == '/reasoning':
             self.show_reasoning = not self.show_reasoning
         elif name in ('/approve', '/deny'):
             if self.modal is not None and self.modal.kind == 'approval':
-                self.close_modal('j' if name == '/approve' else 'n')
+                self.close_modal('y' if name == '/approve' else 'n')
             else:
-                self._note('info', 'Keine offene Freigabe.')
+                self._note('info', 'No open approval.')
         elif agent is None:
-            self._note('warn', f'{name}: noch keine Sitzung (Repository wählen oder /resume).')
+            self._note('warn', f'{name}: no session yet (choose a repository or /resume).')
         elif name == '/new':
-            self.open_session(self.cfg, label='Neue Sitzung')
+            self.open_session(self.cfg, label='new session')
         elif name == '/fork':
             from ..cli import fork_run
             if self.busy:
-                self._note('warn', '/fork geht erst nach dem laufenden Auftrag.')
+                self._note('warn', '/fork only after the running task.')
             else:
                 agent.save_session()
                 target = fork_run(agent.run_dir, self._runs_dir())
-                self.open_session(resume=target, label=f'Verzweigt aus {agent.run_dir.name}')
+                self.open_session(resume=target, label=f'branched from {agent.run_dir.name}')
         elif name == '/diff':
             diff = git(agent.ws, 'diff', '--no-color').stdout
             new = [p for p in changed_files(agent.ws) if git(agent.ws, 'ls-files', '--error-unmatch', p).returncode]
-            text = (diff or '(kein Diff versionierter Dateien)\n') + (('\nneu: ' + ', '.join(new) + '\n') if new else '')
+            text = (diff or '(no diff of tracked files)\n') + (('\nnew: ' + ', '.join(new) + '\n') if new else '')
             self.view('git diff', diff_fragments(text))
         elif name == '/notes':
-            self.view('Notizblock', [('', agent.notepad.render())])
+            self.view('notepad', [('', agent.notepad.render())])
         elif name == '/report':
-            self.view('Bericht', diff_fragments(self.last_result.report) if self.last_result else [('', '(noch kein Bericht)')])
+            self.view('report', diff_fragments(self.last_result.report) if self.last_result else [('', '(no report yet)')])
         elif name == '/status':
-            procs = ', '.join(f'{p.ident} {p.state()}' for p in agent.ctx.procs.procs.values()) or 'keine'
-            browser = 'offen' if agent.ctx.browser is not None and agent.ctx.browser.running else 'zu'
+            procs = ', '.join(f'{p.ident} {p.state()}' for p in agent.ctx.procs.procs.values()) or 'none'
+            browser = 'open' if agent.ctx.browser is not None and agent.ctx.browser.running else 'closed'
             prof = self._profile()
             health = self.health.get(self.cfg.profile or mp.STANDARD)
-            lines = [f'Profil: {self.cfg.profile or mp.STANDARD} – {prof.label if prof else ""}',
-                     f'Endpoint: {agent.cfg.base_url}, Modell-ID {agent.cfg.model}, Kontext {agent.cfg.context_window} '
-                     f'(Schwelle {agent.cfg.trigger_tokens}, Antwort {agent.cfg.reply_tokens})',
-                     f'Status: {mp.describe(prof, health) if prof else "?"}',
-                     f'Aufträge {len(agent.tasks)}, Modellschritte {agent.facts.step}, Kompaktierungen {agent.facts.compactions}',
-                     f'Tests: {agent._last_test_text()}', f'Prozesse: {procs}', f'Browser: {browser} ({agent.browser_note})',
-                     f'MCP: {", ".join(t.wire for t in agent.mcp.tools) or "keine"}',
-                     f'Sandbox: {"bwrap" if agent.shell.use_bwrap else "aus"}',
-                     f'Erlaubnisse: {", ".join(agent.shell.grants) or "keine"}', f'Lauf: {agent.run_dir}']
+            lines = [f'profile: {self.cfg.profile or mp.STANDARD} – {prof.label if prof else ""}',
+                     f'endpoint: {agent.cfg.base_url}, model id {agent.cfg.model}, context {agent.cfg.context_window} '
+                     f'(trigger {agent.cfg.trigger_tokens}, reply {agent.cfg.reply_tokens})',
+                     f'status: {mp.describe(prof, health) if prof else "?"}',
+                     f'tasks {len(agent.tasks)}, model steps {agent.facts.step}, compactions {agent.facts.compactions}',
+                     f'tests: {agent._last_test_text()}', f'processes: {procs}', f'browser: {browser} ({agent.browser_note})',
+                     f'MCP: {", ".join(t.wire for t in agent.mcp.tools) or "none"}',
+                     f'sandbox: {"bwrap" if agent.shell.use_bwrap else "off"}',
+                     f'permissions: {", ".join(agent.shell.grants) or "none"}', f'run: {agent.run_dir}']
             self.view('Status', [('', '\n'.join(lines) + '\n')])
         elif name == '/trace':
-            self.view('Trace (letzte 60 Ereignisse)', [('', trace_tail(agent.run_dir / 'trace.jsonl'))])
+            self.view('Trace (last 60 events)', [('', trace_tail(agent.run_dir / 'trace.jsonl'))])
         elif self.busy:
-            self._note('warn', f'{name}: geht erst nach dem laufenden Auftrag.')
+            self._note('warn', f'{name}: only after the running task.')
         elif name == '/undo':
             label, done = agent.undo()
-            self._note('info', 'Nichts zurückzunehmen.' if not label else
-                       f'Zurückgenommen ({label}): ' + (', '.join(done) or 'keine Dateiänderungen'))
+            self._note('info', 'Nothing to take back.' if not label else
+                       f'Taken back ({label}): ' + (', '.join(done) or 'no file changes'))
         elif name == '/compact':
             def work():
                 if not agent.compact_now():
-                    self._note('info', 'Noch nichts zu kompaktieren.')
+                    self._note('info', 'Nothing to compact yet.')
                 self._measure()
-            self._in_worker('Kompaktierung (Notes-Turn) …', work)
+            self._in_worker('compaction (notes turn) …', work)
         else:
             from ..mentions import expand_with_grants, load_commands
             found = expand_with_grants(text, load_commands(self.repo))
             if found is None:
-                self._note('warn', f'Unbekannter Befehl {name!r} – /help zeigt alle ({", ".join(COMMANDS)}).')
+                self._note('warn', f'unknown command {name!r} – /help lists them all ({", ".join(COMMANDS)}).')
             else:
                 self.grant_texts[found[0]] = found[1]
                 self.submit_task(found[0], shown=text)
@@ -1077,10 +1080,10 @@ class KchTUI:
         active = (self.cfg.profile or mp.STANDARD) if self.cfg else ''
 
         def labels():
-            return [f'{p.name}{" (aktiv)" if p.name == active else ""} – {p.label} · {p.model} · ctx {mp.k(p.context_window)}'
-                    f' · {mp.describe(p, self.health.get(p.name))}' for p in self.profiles] + ['Abbrechen']
+            return [f'{p.name}{" (active)" if p.name == active else ""} – {p.label} · {p.model} · ctx {mp.k(p.context_window)}'
+                    f' · {mp.describe(p, self.health.get(p.name))}' for p in self.profiles] + ['Cancel']
         names = [p.name for p in self.profiles]
-        modal = Modal('picker', 'Modell wählen', ['Ein Wechsel startet eine neue Sitzung (kein Mischen zweier Modelle).'],
+        modal = Modal('picker', 'choose model', ['A switch starts a new session (no mixing of two models).'],
                       names + [''], labels, on_done=lambda v: self.choose_profile(v) if v else None)
         if active in names:
             modal.selected = names.index(active)
@@ -1090,17 +1093,17 @@ class KchTUI:
         self.refresh_profiles()
         prof = mp.find(self.profiles, name)
         if prof is None:
-            self._note('error', f'Profil {name!r} unbekannt; konfiguriert: {", ".join(p.name for p in self.profiles)}')
+            self._note('error', f'profile {name!r} unknown; configured: {", ".join(p.name for p in self.profiles)}')
             return
         if self.cfg is not None and (self.cfg.profile or mp.STANDARD) == prof.name and self.agent is not None:
-            self._note('info', f'Profil {prof.name} ist schon aktiv.')
+            self._note('info', f'profile {prof.name} is active already.')
             return
         with self.lock:
             if self.busy or self.switching:
-                self._note('warn', 'Erst den laufenden Auftrag bzw. Wechsel abwarten (Strg-C bricht ab), dann wechseln.')
+                self._note('warn', 'Wait for the running task or switch to end (Ctrl-C aborts), then switch.')
                 return
             self.switching = True
-        self.status = f'prüfe {prof.name} …'
+        self.status = f'checking {prof.name} …'
 
         def checked():  # always a fresh check (a service may have been switched since the picker opened)
             try:
@@ -1123,25 +1126,25 @@ class KchTUI:
             body.append(health.hint)
         choices, labels = [], []
         if not health.reachable and prof.start:
-            choices.append('start'), labels.append(f'Startbefehl ausführen: {prof.start}')
+            choices.append('start'), labels.append(f'run the start command: {prof.start}')
         if health.reachable and prof.switch:
-            choices.append('switch'), labels.append(f'Wechselbefehl ausführen: {prof.switch}')
+            choices.append('switch'), labels.append(f'run the switch command: {prof.switch}')
         if not health.reachable:
-            choices.append('anyway'), labels.append('Trotzdem wechseln (Modellaufrufe scheitern, bis der Server läuft)')
-        choices.append(''), labels.append('Abbrechen')
+            choices.append('anyway'), labels.append('switch anyway (model calls fail until the server runs)')
+        choices.append(''), labels.append('Cancel')
 
         def done(value):
             if value == 'anyway':
                 self.switch_to(prof.name)
             elif value in ('start', 'switch'):
                 command = getattr(prof, value)
-                self.show_modal(Modal('confirm', 'Befehl ausführen?', [f'$ {command}', '',
-                                                                      'kch startet ihn im Hintergrund (Log im Zustandsordner), '
-                                                                      f'prüft bis zu {prof.start_timeout_s} s, ob der Server '
-                                                                      'bereit ist, und zeigt Exit-Status und Log.'],
-                                      ['n', 'j'], ['Nein', 'Ja, ausführen'], keys={'j': 'j', 'y': 'j', 'n': 'n'},
-                                      on_done=lambda v: self._run_service(command, prof) if v == 'j' else None))
-        self.show_modal(Modal('confirm', f'{prof.name} nicht bereit', body, choices, labels, on_done=done))
+                self.show_modal(Modal('confirm', 'run command?', [f'$ {command}', '',
+                                                                  'kch starts it in the background (log in the state folder), '
+                                                                  f'checks for up to {prof.start_timeout_s} s whether the server '
+                                                                  'is ready, and shows the exit status and the log.'],
+                                      ['n', 'y'], ['No', 'Yes, run it'], keys={'y': 'y', 'j': 'y', 'n': 'n'},
+                                      on_done=lambda v: self._run_service(command, prof) if v == 'y' else None))
+        self.show_modal(Modal('confirm', f'{prof.name} not ready', body, choices, labels, on_done=done))
 
     start_poll_s = 3.0   # health check interval while a confirmed start command comes up
 
@@ -1151,16 +1154,16 @@ class KchTUI:
         try:
             log, proc = mp.spawn_service_command(command, self._runs_dir().parent / 'dienste')
         except OSError as err:
-            self._note('error', f'Start fehlgeschlagen: Befehl nicht ausführbar: {err}')
+            self._note('error', f'start failed: command not runnable: {err}')
             return
-        self._note('info', f'Befehl läuft: {command}\nLog: {log} – warte bis zu {prof.start_timeout_s} s auf {prof.name} …')
+        self._note('info', f'command running: {command}\nlog: {log} – waiting up to {prof.start_timeout_s} s for {prof.name} …')
         stop = threading.Event()
 
         def progress(waited, health):
             if self.exiting:
                 stop.set()
             if not self.busy:  # a running task keeps its own status line
-                self.status = f'Start {prof.name}: {waited} s, {health.summary} (Log {log.name})'
+                self.status = f'start {prof.name}: {waited} s, {health.summary} (log {log.name})'
                 self.invalidate()
 
         def watch():
@@ -1175,27 +1178,27 @@ class KchTUI:
             if self.exiting:
                 return
             self._note('info' if ok else 'error', f'{prof.name}: {text}')
-            title = f'{prof.name} bereit' if ok else f'{prof.name}: Start fehlgeschlagen'
-            choices, labels = ([prof.name, ''], [f'Zu {prof.name} wechseln', 'Schließen']) if ok else ([''], ['Schließen'])
+            title = f'{prof.name} ready' if ok else f'{prof.name}: start failed'
+            choices, labels = ([prof.name, ''], [f'switch to {prof.name}', 'Close']) if ok else ([''], ['Close'])
             self.show_modal(Modal('confirm', title, text.splitlines(), choices, labels, state={'keep_tail': True},
                                   on_done=lambda v: self.choose_profile(v) if v else None))
         threading.Thread(target=watch, daemon=True).start()
 
     def switch_to(self, name: str) -> None:
         if self.repo is None:
-            self._note('warn', 'Erst ein Repository wählen.')
+            self._note('warn', 'Choose a repository first.')
             return
         try:
             cfg = load_config(getattr(self.args, 'config', None), {**self._overrides(keep_endpoint=False), 'profile': name},
                               repo=self.repo)
         except (ValueError, OSError) as err:
-            self._note('error', f'Konfigurationsfehler: {err}')
+            self._note('error', f'config error: {err}')
             return
         try:
             mp.remember_profile(cfg.runs_dir(), self.repo, name)
         except OSError:
             pass
-        self.open_session(cfg, label='Modellwechsel → neue Sitzung')
+        self.open_session(cfg, label='model switch → new session')
 
     def open_session_picker(self, arg: str = '', first: bool = False) -> None:
         runs = recent_sessions(self._runs_dir())
@@ -1204,7 +1207,7 @@ class KchTUI:
             if len(match) == 1:
                 self.open_session(resume=match[0])
             else:
-                self._note('warn', f'Lauf {arg!r} nicht eindeutig: ' + (', '.join(r.name for r in match[:8]) or 'keiner'))
+                self._note('warn', f'run {arg!r} not unique: ' + (', '.join(r.name for r in match[:8]) or 'none'))
             return
         repos = []
         for run, _ in runs:
@@ -1217,11 +1220,11 @@ class KchTUI:
         here = Path(getattr(self.args, 'repo', '.') or '.').expanduser().resolve()
         local = [f'repo:{here}'] if first and here not in (Path.home().resolve(), Path('/')) else []
         choices = local + [f'run:{r}' for r, _ in runs[:12]] + [f'repo:{r}' for r in repos[:8]] + ['']
-        labels = ([f'Hier arbeiten: {here} (ohne Git – Diff/Undo über die Schattenkopie)'] if local else []) + \
-            [f'Sitzung {r.name} – {t}' for r, t in runs[:12]] + [f'Neue Sitzung in {r}' for r in repos[:8]] + \
-            ['Abbrechen' + (' (Pfad eines Projektordners eingeben)' if first else '')]
-        body = (['Kein Git-Repository im aktuellen Ordner. Hier ohne Git arbeiten, Sitzung fortsetzen, Ordner wählen '
-                 'oder einen Pfad eingeben (Enter). /exit beendet.'] if first else ['Gespeicherte Sitzung fortsetzen:'])
+        labels = ([f'work here: {here} (no Git – diff/undo via the shadow copy)'] if local else []) + \
+            [f'session {r.name} – {t}' for r, t in runs[:12]] + [f'new session in {r}' for r in repos[:8]] + \
+            ['Cancel' + (' (enter the path of a project folder)' if first else '')]
+        body = (['No Git repository in the current folder. Work here without Git, continue a session, choose a folder '
+                 'or enter a path (Enter). /exit quits.'] if first else ['Continue a stored session:'])
 
         def done(value):
             if not value:
@@ -1231,7 +1234,7 @@ class KchTUI:
                 self.open_session(resume=Path(target))
             else:
                 self.start_in(Path(target))
-        self.show_modal(Modal('sessions', 'Sitzung / Repository', body, choices, labels, on_done=done))
+        self.show_modal(Modal('sessions', 'session / repository', body, choices, labels, on_done=done))
 
 
 def git_toplevel(path: Path) -> Optional[Path]:
@@ -1267,7 +1270,7 @@ def trace_tail(path: Path, count: int = 60) -> str:
     try:
         lines = path.read_text(encoding='utf-8').splitlines()[-count:]
     except OSError:
-        return '(kein Trace)\n'
+        return '(no trace)\n'
     out = []
     for line in lines:
         try:
@@ -1287,7 +1290,7 @@ def prepare(tui: KchTUI, args) -> None:
     try:
         tui.refresh_profiles()
     except (ValueError, OSError) as err:
-        tui._note('error', f'Konfigurationsfehler: {err}')
+        tui._note('error', f'config error: {err}')
     try:
         if resume:
             from ..cli import _find_run
@@ -1312,8 +1315,8 @@ def run_tui(args, **kwargs) -> int:
         tui.worker.join(30)
     if tui.agent is not None and (tui.worker is None or not tui.worker.is_alive()):
         tui.agent.close()
-        print(f'Sitzung gespeichert: {tui.agent.run_dir} (kch resume last)')
+        print(f'session stored: {tui.agent.run_dir} (kch resume last)')
     elif tui.worker is not None and tui.worker.is_alive():
-        print('Warnung: der laufende Schritt endete nicht in 30 s; Hintergrundprozesse/Browser der Sitzung ggf. von '
-              'Hand beenden. Sitzung: kch resume last', file=sys.stderr)
+        print('warning: the running step did not end within 30 s; end the session\'s background processes/browser by '
+              'hand if needed. Session: kch resume last', file=sys.stderr)
     return 0

@@ -147,7 +147,7 @@ def test_config_and_flags(repo, tmp_path, monkeypatch):
     assert cfg.mode == 'ask'  # a repository cannot make kch ask less
     assert cfg.permissions == {'allow': ['shell:make *'], 'deny': ['edit:.env', 'shell:make nuke'], 'ask': ['tool:mcp__*']}
     (repo / '.kch.toml').write_text('[permissions]\nallow = ["shell:*"]\n')
-    with pytest.raises(ValueError, match='nicht erlaubt'):
+    with pytest.raises(ValueError, match='not allowed'):
         load_config(repo=repo)
     (repo / '.kch.toml').write_text('mode = "plan"\n')
     assert load_config(repo=repo).mode == 'plan'
@@ -194,7 +194,7 @@ def test_tui_shift_tab_cycles_the_mode(repo, tmp_path, monkeypatch):
         assert p.tui.agent.permissions.mode == 'ask'
         await p.type('/mode all')
         await asyncio.sleep(0.2)
-        assert p.tui.agent.permissions.mode == 'all' and 'Alles erlaubt' in screen(p.tui)
+        assert p.tui.agent.permissions.mode == 'all' and 'Allow all' in screen(p.tui)
     drive(args, scenario, scripted([]))
 
 

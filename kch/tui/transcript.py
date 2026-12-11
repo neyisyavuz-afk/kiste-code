@@ -10,6 +10,17 @@ from typing import Optional
 TOOL_RESULT_LINES = 8    # lines of a tool result shown inline (the full text stays in the session)
 _DIFF_HUNK = re.compile(r'^@@ .* @@')
 _SUMMARY_KEYS = ('path', 'command', 'pattern', 'paths', 'query', 'url', 'select', 'name', 'id', 'summary')
+# A tool result may still word its verdict in German (the headless messages) or in English: read both.
+_ERROR_HEADS = ('Fehler', 'Error')
+_REFUSED_HEADS = ('Abgelehnt', 'Refused', 'Rejected')
+# Report headings the headless report may use (German wording until it is translated, then English).
+_SECTIONS = {'summary': ('Bericht des Modells', 'Report of the model'),
+             'files': ('Geänderte Dateien', 'Changed files'),
+             'tests': ('Tests',),
+             'open': ('Offene Punkte', 'Open points'),
+             'hints': ('Hinweise', 'Notes')}
+STATUS_LABELS = {'abgeschlossen': 'completed', 'abgeschlossen_mit_offenen_punkten': 'completed with open points',
+                 'abgebrochen': 'aborted'}
 
 
 @dataclass
@@ -54,13 +65,13 @@ def diff_counts(text: str) -> tuple[int, int]:
 def result_note(name: str, text: str) -> str:
     """A short verdict after the tool name: diff size, test state, error."""
     first = text.lstrip().split('\n', 1)[0]
-    if first.startswith(('Fehler', 'Abgelehnt')):
-        return 'Fehler' if first.startswith('Fehler') else 'abgelehnt'
+    if first.startswith(_ERROR_HEADS + _REFUSED_HEADS):
+        return 'error' if first.startswith(_ERROR_HEADS) else 'refused'
     if name in ('run_tests',) or first.startswith('exit '):
         ok = re.match(r'exit (\d+)', first)
         tail = next((ln.strip() for ln in reversed(text.splitlines()) if ln.strip()), '')
         if ok:
-            verdict = 'grün' if ok.group(1) == '0' else f'rot (exit {ok.group(1)})'
+            verdict = 'passed' if ok.group(1) == '0' else f'failed (exit {ok.group(1)})'
             return verdict + (f' ({tail[:60]})' if tail and tail != first else '')
     plus, minus = diff_counts(text)
     if plus or minus:
@@ -176,24 +187,24 @@ def render(blocks: list[Block], show_reasoning: bool, width: int = 100) -> list:
             if not block.text.strip():
                 continue
             if show_reasoning:
-                out.append(('class:reasoning-head', '  ∴ Denken' + (' …' if block.live else '') + '\n'))
+                out.append(('class:reasoning-head', '  ∴ Reasoning' + (' …' if block.live else '') + '\n'))
                 out += _indented('class:reasoning', block.text.strip(), '    ')
             else:
-                out.append(('class:reasoning-head', f'  ∴ Denken ({len(block.text)} Zeichen{", läuft" if block.live else ""})'
-                                                    ' – Strg-O zeigt\n'))
+                out.append(('class:reasoning-head', f'  ∴ Reasoning ({len(block.text)} chars{", running" if block.live else ""})'
+                                                    ' – Ctrl-O shows\n'))
         elif block.kind == 'tool':
             pending = block.result is None
             note = '' if pending else result_note(block.name, block.result or '')
-            failed = note in ('Fehler', 'abgelehnt') or note.startswith('rot')
+            failed = note in ('error', 'refused') or note.startswith('failed')
             dot = 'class:tool-dot-run' if pending else ('class:tool-bad' if failed else 'class:tool-dot')
             out += [(dot, '● '), ('class:tool-error' if failed else 'class:tool', block.name)]
             summary = tool_summary(block.name, block.args)
             if summary:
                 out.append(('class:tool-args', f'  {summary}'))
             if pending:
-                out.append(('class:tool-note', '  läuft …'))
+                out.append(('class:tool-note', '  running …'))
             elif note:
-                style = ('class:tool-bad' if failed else 'class:tool-ok' if note.startswith('grün') else 'class:tool-note')
+                style = ('class:tool-bad' if failed else 'class:tool-ok' if note.startswith('passed') else 'class:tool-note')
                 out.append((style, f'  {note}'))
             out.append(('', '\n'))
             if not pending and block.result and block.name != 'finish':  # the report follows the finish call
@@ -203,7 +214,7 @@ def render(blocks: list[Block], show_reasoning: bool, width: int = 100) -> list:
                     out += [('class:tool-gutter', '  ⎿ ' if i == 0 else '    '),
                             (diff_style(line) or 'class:tool-output', line + '\n')]
                 if len(lines) > len(shown):
-                    out.append(('class:tool-more', f'    … {len(lines) - len(shown)} weitere Zeilen (/trace, Bericht)\n'))
+                    out.append(('class:tool-more', f'    … {len(lines) - len(shown)} more line{"s" if len(lines) - len(shown) > 1 else ""} (/trace, report)\n'))
         elif block.kind == 'info':
             out += _indented('class:info', block.text, '  · ')
         elif block.kind == 'warn':
@@ -212,7 +223,8 @@ def render(blocks: list[Block], show_reasoning: bool, width: int = 100) -> list:
             out += _indented('class:error', block.text, '  ✗ ')
         elif block.kind == 'report':
             status = block.data.get('status', '')
-            title = f'── Bericht: {status.replace("_", " ")} '
+            label = STATUS_LABELS.get(status, status.replace('_', ' '))
+            title = f'── Report: {label} '
             out.append((_report_style(status), title + '─' * max(4, rule_width - len(title)) + '\n'))
             if block.data.get('compact'):
                 out += _compact_report(block.text)
@@ -229,7 +241,7 @@ def render(blocks: list[Block], show_reasoning: bool, width: int = 100) -> list:
 
 
 def report_sections(report: str) -> dict[str, str]:
-    """The sections of a kch report (``## Titel`` -> text)."""
+    """The sections of a kch report (``## Title`` -> text)."""
     out = {}
     for part in report.split('\n## ')[1:]:
         title, _, body = part.partition('\n')
@@ -237,34 +249,39 @@ def report_sections(report: str) -> dict[str, str]:
     return out
 
 
+def _section(sec: dict[str, str], key: str) -> str:
+    """A report section by its known headings (German or English); '' when it is missing."""
+    return next((sec[name] for name in _SECTIONS[key] if name in sec), '')
+
+
 def _compact_report(report: str) -> list:
     """What a human reads after a task: the model's summary, changed files, tests, open points and
     hints – the final check details and the notepad stay in /report."""
     sec = report_sections(report)
     out: list = []
-    summary = sec.get('Bericht des Modells', '')
+    summary = _section(sec, 'summary')
     if summary:
         out += markdown(summary, indent='  ', base='class:report')
-    files = next((v for k, v in sec.items() if k.startswith('Geänderte Dateien')), '').strip('`\n ')
-    if files and not files.startswith('(keine'):
+    files = next((v for k, v in sec.items() if any(k.startswith(name) for name in _SECTIONS['files'])), '').strip('`\n ')
+    if files and not files.startswith(('(keine', '(none')):
         lines = [ln for ln in files.splitlines() if ln.strip() and not ln.startswith('```')]
-        out.append(('class:tool-note', '  Dateien\n'))
+        out.append(('class:tool-note', '  Files\n'))
         out += [(diff_style(ln) or 'class:report', f'    {ln.strip()}\n') for ln in lines[:12]]
         if len(lines) > 12:
-            out.append(('class:tool-more', f'    … {len(lines) - 12} weitere (/report)\n'))
-    tests = sec.get('Tests', '')
+            out.append(('class:tool-more', f'    … {len(lines) - 12} more (/report)\n'))
+    tests = _section(sec, 'tests')
     if tests:
-        # "grün (exit 0) – `cmd` – 2 passed in 0.01s": the verdict and the counts (the command is in /report)
+        # "passed (exit 0) – `cmd` – 2 passed in 0.01s": the verdict and the counts (the command is in /report)
         first = re.sub(r' – `[^`]*`', '', tests.splitlines()[0]).replace('`', '')
-        out += [('class:tool-note', '  Tests  '), ('class:tool-ok' if first.startswith('grün') else
-                                                   'class:tool-bad' if first.startswith('rot') else 'class:report',
+        out += [('class:tool-note', '  Tests  '), ('class:tool-ok' if first.startswith(('grün', 'green', 'passed')) else
+                                                   'class:tool-bad' if first.startswith(('rot', 'red', 'failed')) else 'class:report',
                                                    first[:150] + '\n')]
-    for title, style in (('Offene Punkte', 'class:report-open'), ('Hinweise', 'class:info')):
-        body = sec.get(title, '')
-        if body and body != 'keine':
-            out.append((style, f'  {title}\n'))
+    for key, label, style in (('open', 'open points', 'class:report-open'), ('hints', 'notes', 'class:info')):
+        body = _section(sec, key)
+        if body and body.strip() not in ('keine', 'none'):
+            out.append((style, f'  {label}\n'))
             out += markdown(body, indent='    ', base='class:report')
-    out.append(('class:tool-more', '  /report zeigt den ganzen Bericht (Endkontrolle, Notizblock, Laufdaten)\n'))
+    out.append(('class:tool-more', '  /report shows the whole report (final check, notepad, run data)\n'))
     return out
 
 
