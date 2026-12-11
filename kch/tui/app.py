@@ -967,7 +967,7 @@ class KchTUI:
         elif name == '/mode':
             from ..permissions import LABELS, MODES
             names = {**{m: m for m in MODES}, **{v.lower(): k for k, v in LABELS.items()}, 'fragen': 'ask',
-                     'auto-bearbeiten': 'auto', 'alles': 'all', 'yolo': 'all'}
+                     'auto-bearbeiten': 'auto', 'alles': 'all', 'alles erlaubt': 'all', 'yolo': 'all'}
             if not arg:
                 self._note('info', f'Modus: {LABELS[self.current_mode()]} – Shift-Tab wechselt (Fragen → '
                            'Auto-Bearbeiten → Plan → Alles erlaubt); /mode ask|auto|plan|all')

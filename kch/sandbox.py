@@ -254,7 +254,7 @@ def _delete_targets(command: str, repo: Path) -> list[tuple[str, str, bool, Opti
                 if previous and previous[0] == 'find':
                     out += [(*target(p), False, base) for p in _find_paths(previous)]
                 else:
-                    out.append(('(Eingabe von xargs)', '(Eingabe von xargs)', True, None))
+                    out.append(('(input from xargs)', '(input from xargs)', True, None))
         elif words[0] in ('rm', 'rmdir', 'shred', 'unlink'):
             out += [(*target(w), True, base) for w in words[1:] if not w.startswith('-')]
         elif words[0] == 'find' and ('-delete' in words or any(
