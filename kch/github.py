@@ -96,7 +96,7 @@ def _number(a: dict) -> str:
     if value in (None, ''):
         return ''
     if not re.fullmatch(r'\d+', str(value)):
-        raise GitHubError(f'number got {value!r}; allowed: the number of the PR/issue (e.g. 42)')
+        raise GitHubError(f'number: got {value!r}; allowed: the number of the PR/issue (e.g. 42)')
     return str(value)
 
 
@@ -167,7 +167,7 @@ def pr_checks(ctx, a: dict) -> str:
 def ci_log(ctx, a: dict) -> str:
     run_id = str(a.get('run_id') or '').strip()
     if run_id and not re.fullmatch(r'\d+', run_id):
-        raise GitHubError(f'run_id got {run_id!r}; allowed: the number of a workflow run (gh run list)')
+        raise GitHubError(f'run_id: got {run_id!r}; allowed: the number of a workflow run (gh run list)')
     if not run_id:
         branch = _git(ctx, 'rev-parse', '--abbrev-ref', 'HEAD')
         runs = _json(ctx, 'run', 'list', '--branch', branch, '--limit', '20', '--json',
@@ -195,7 +195,7 @@ def _list(ctx, kind: str, a: dict) -> str:
     args = [kind, 'list', '--limit', str(int(a.get('limit') or 20)), '--json', 'number,title,state,author,updatedAt']
     if a.get('state'):
         if a['state'] not in ('open', 'closed', 'merged', 'all'):
-            raise GitHubError(f'state got {a["state"]!r}; allowed: open, closed, merged, all')
+            raise GitHubError(f'state: got {a["state"]!r}; allowed: open, closed, merged, all')
         args += ['--state', a['state']]
     if a.get('query'):
         args += ['--search', str(a['query'])]

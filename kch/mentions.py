@@ -133,7 +133,7 @@ class Command:
     name: str
     description: str
     template: str
-    source: str  # "built-in" or the file
+    source: str  # 'built-in' or the file
     trusted: bool = True  # built in or the user's own: its text counts as the human's (grants); project files do not
 
 

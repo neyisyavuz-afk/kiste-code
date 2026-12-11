@@ -59,7 +59,7 @@ def _common(p: argparse.ArgumentParser, with_repo: bool = True) -> None:
                         '(only blocklist, deny rules and sudo stay), plan = read and plan only')
     p.add_argument('--plan', action='store_true', help='= --mode plan')
     p.add_argument('--yes', '-y', action='store_true', help='= --mode all: without asking (except sudo, deny rules, blocklist)')
-    p.add_argument('--non-interactive', action='store_true', help='no questions: what would ask is refused')
+    p.add_argument('--non-interactive', action='store_true', help='no questions: anything that would ask is refused')
     p.add_argument('--allow', action='append', metavar='PERMISSION',
                    help='permission for the session, e.g. sudo,force-push,commit,outside:/etc/nginx (see README)')
     p.add_argument('--browser', choices=['auto', 'on', 'off'])
@@ -77,7 +77,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument('--json', action='store_true',
                      help='events as JSON lines on stdout (CI/scripts), at the end {"type": "result", …}')
     _common(run)
-    undo = sub.add_parser('undo', help="take back a run's file changes of its last task")
+    undo = sub.add_parser('undo', help="take back the last task's file changes of a run")
     undo.add_argument('run', nargs='?', default='last', help='run directory, its name or "last" (default)')
     undo.add_argument('--repo', default='.', help='repository whose last run is meant ("last"; default: current directory)')
     undo.add_argument('--yes', '-y', action='store_true', help='take back without asking')
@@ -463,7 +463,7 @@ def model_command(args, out=None, ask=None) -> int:
         return 0 if health.usable else 1
     if args.action == 'use':
         if not in_repo:
-            print(f'error: {repo} is not a folder (--repo); globally, default_model in the configuration chooses.',
+            print(f'error: {repo} is not a folder (--repo); for all projects, set default_model in the configuration.',
                   file=sys.stderr)
             return 2
         mp.remember_profile(cfg.runs_dir(), repo, prof.name)
@@ -478,7 +478,7 @@ def model_command(args, out=None, ask=None) -> int:
     if not args.yes:
         confirm = ask or (lambda: _ask_terminal('Run? [y/N] '))
         if not confirm():
-            print('Nothing run (without a terminal: --yes).', file=sys.stderr)
+            print('Nothing was run (without a terminal: --yes).', file=sys.stderr)
             return 1
     log = mp.run_service_command(command, cfg.runs_dir().parent / 'dienste')
     print(f'Started (runs in the background, log: {log}). Status: kch model check {prof.name}', file=out)
@@ -494,7 +494,9 @@ def _brief(result: RunResult) -> str:
 def _exit_code(result: Optional[RunResult]) -> int:
     if result is None:
         return 0
-    return {'abgeschlossen': 0, 'abgeschlossen_mit_offenen_punkten': 1}.get(result.status, 3)
+    # the headless status literals stay German for now; the English ones are read as well
+    return {'abgeschlossen': 0, 'abgeschlossen_mit_offenen_punkten': 1,
+            'completed': 0, 'completed_with_open_points': 1}.get(result.status, 3)
 
 
 def _read_input(prompt_text: str = 'kch> ') -> Optional[str]:
@@ -612,7 +614,7 @@ def _find_run(cfg, name: str) -> Path:
     if len(matches) == 1:
         return matches[0]
     shown = ', '.join(p.name for p in matches[:10]) or 'none'
-    raise FileNotFoundError(f'run {name!r} not unique/found under {runs}; matching: {shown}')
+    raise FileNotFoundError(f'run {name!r} not found or ambiguous under {runs}; matching: {shown}')
 
 
 def _last_run_of_repo(cfg, repo: Path) -> Path:
@@ -717,9 +719,9 @@ def undo_run(args, confirm=None, confirm_conflicts=None) -> int:
     tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
     tmp.replace(path)
     print(f'Taken back: {", ".join(outcome.lines()) or "nothing"}')
-    print(f'State before the undo stored (shadow Git {cp.git_dir}, commit {safety[:12]}).')
+    print(f'The state before the undo is stored (shadow Git {cp.git_dir}, commit {safety[:12]}).')
     if not outcome.ok:
-        print('Not everything taken back (see ERROR); the entry stays, kch undo again tries the rest.',
+        print('Not everything was taken back (see ERROR); the entry stays, and another kch undo tries the rest.',
               file=sys.stderr)
         return 1
     return 0
@@ -825,7 +827,7 @@ def main(argv: list[str] | None = None) -> int:
     if problem:
         print(f'error: {problem}', file=sys.stderr)
         return 2
-    # Questions go to the human (terminal) unless --non-interactive; "Alles erlaubt" (--yes) is the mode,
+    # Questions go to the human (terminal) unless --non-interactive; "allow everything" (--yes) is the mode,
     # so sudo and ask rules still reach the human.
     approver = approver_for('deny' if cfg.approval == 'deny' else 'ask')
     as_json = getattr(args, 'json', False)

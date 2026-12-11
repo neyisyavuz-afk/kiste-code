@@ -38,7 +38,7 @@ def retired_levers(value: Any, where: str) -> None:
             pass
     if isinstance(value, dict) and set(value) <= set(RETIRED_LEVERS) and all(v is True for v in value.values()):
         return
-    raise ValueError(f'{where}: levers holds {value!r}; the levers have been the fixed standard since kch 0.4.3 and can no '
+    raise ValueError(f'{where}: levers got {value!r}; the levers have been the fixed standard since kch 0.4.3 and can no '
                      'longer be switched off. Remove the entry; an old variant runs with kch 0.4.2 (git tag v0.4.2) as its own '
                      'program (bench: --a-kch/--b-kch).')
 
@@ -182,7 +182,7 @@ class Config:
     # Approval of risky shell commands: ask (terminal prompt; refused without a terminal),
     # yes (approve all, except deny_commands), deny (refuse all).
     approval: str = 'ask'
-    # Permission mode (kch/permissions.py): ask (Fragen) | auto (Auto-Bearbeiten) | all (Alles erlaubt) | plan.
+    # Permission mode (kch/permissions.py): ask (ask first) | auto (auto-edit) | all (allow everything) | plan.
     mode: str = 'auto'
     # Permanent rules {allow = [...], ask = [...], deny = [...]}: shell:<glob>, shell~<regex>, edit:<glob>, tool:<glob>.
     permissions: dict = field(default_factory=dict)
@@ -330,7 +330,7 @@ def _coerce(name: str, raw: Any, current: Any) -> Any:
 REPO_FORBIDDEN = ('api_key', 'headers', 'models', 'default_model', 'profile', 'search_api_key', 'approval', 'allow_commands', 'base_url', 'state_dir',
                   'browser_executable', 'sandbox', 'sandbox_hide', 'sandbox_writable', 'grants', 'redact_secrets', 'write_guard', 'search_provider',
                   'search_url', 'mcp_hermes', 'mcp_restrict',
-                  # the Denkstufe and the request body are the human's choice (profile, --effort, /effort)
+                  # the reasoning effort and the request body are the human's choice (profile, --effort, /effort)
                   'reasoning_effort', 'reasoning_effort_via', 'reasoning_effort_map', 'extra_body')
 # From the repo file these may only restrict: deny_commands are added to the user's, network/web/
 # browser can be switched off but not on against the user's setting.

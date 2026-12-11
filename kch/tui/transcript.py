@@ -17,8 +17,8 @@ _REFUSED_HEADS = ('Abgelehnt', 'Refused', 'Rejected')
 _SECTIONS = {'summary': ('Model report', 'Bericht des Modells'),
              'files': ('Geänderte Dateien', 'Changed files'),
              'tests': ('Tests',),
-             'open': ('Offene Punkte', 'Open points'),
-             'hints': ('Hinweise', 'Notes')}
+             'open': ('Offene Punkte', 'Open points', 'Open items'),
+             'hints': ('Hinweise', 'Hints', 'Notes')}
 STATUS_LABELS = {'abgeschlossen': 'completed', 'abgeschlossen_mit_offenen_punkten': 'completed with open points',
                  'abgebrochen': 'aborted'}
 
@@ -160,7 +160,8 @@ def markdown(text: str, indent: str = '  ', base: str = 'class:assistant') -> li
 
 
 def _report_style(status: str) -> str:
-    return {'abgeschlossen': 'class:report-ok', 'abgeschlossen_mit_offenen_punkten': 'class:report-open'}.get(
+    return {'abgeschlossen': 'class:report-ok', 'abgeschlossen_mit_offenen_punkten': 'class:report-open',
+            'completed': 'class:report-ok', 'completed_with_open_points': 'class:report-open'}.get(
         status, 'class:report-bad')
 
 
