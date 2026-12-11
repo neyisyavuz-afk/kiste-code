@@ -118,13 +118,13 @@ def test_mixed_block_is_rejected_before_runner_can_resume(tmp_path, monkeypatch)
     raw = block / 'raw'
     raw.mkdir(parents=True)
     bench.write_json(block / 'plan.json', foreign_plan)
-    with pytest.raises(ValueError, match='Sollplan'):
+    with pytest.raises(ValueError, match='target plan'):
         bench.execute_block(plan, block, resume=True, limit=None)
     bench.write_json(block / 'plan.json', plan)
     foreign[0]['run_id'] = plan['slots'][0]['run_id']
     bench.write_json(raw / f"{foreign[0]['run_id']}.json", foreign[0])
     monkeypatch.setattr(bench, 'run_one', lambda *args: pytest.fail('Lauf gestartet'))
-    with pytest.raises(ValueError, match='fremde.*Lauf-ID'):
+    with pytest.raises(ValueError, match='foreign.*run ID'):
         bench.execute_block(plan, block, resume=True, limit=None)
 
 
@@ -162,14 +162,14 @@ def test_summary_gate_and_grouping_use_manifests(tmp_path, monkeypatch, capsys):
     with pytest.raises(SystemExit) as exc:
         summarize.main()
     assert exc.value.code == 1
-    assert 'Vergleich gesperrt' in capsys.readouterr().err
+    assert 'comparison locked' in capsys.readouterr().err
     for result in results:
         bench.write_json(raw / f"{result['run_id']}.json", {**result, 'task': 'wrong', 'arm': 'wrong'})
     summarize.main()
     out = capsys.readouterr().out
     assert '| ticket | candidate | 0.4.4 |' in out
     assert '| ticket | baseline | 0.4.2 |' in out
-    assert 'wrong' not in out and 'nicht verfügbar' in out
+    assert 'wrong' not in out and 'not available' in out
 
 
 def test_blind_packages_preserve_diff_bytes_and_require_both_verdicts(tmp_path):

@@ -24,7 +24,7 @@ def drain(agent, grace_s):
                 return
         now = time.monotonic()
         if now >= limit:
-            raise TimeoutError('Agentenkinder konnten nicht vollständig beendet werden')
+            raise TimeoutError('agent child processes could not be fully terminated')
         sig = signal.SIGTERM if now < deadline else signal.SIGKILL
         for pid in map(int, children.read_text().split()):
             if (pid, sig) not in signalled:

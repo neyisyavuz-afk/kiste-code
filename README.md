@@ -12,9 +12,6 @@ to the coding core and rebuilt around one question: *what does a small local mod
 It takes over the things small models are bad at (keeping context lean, remembering where they are, not
 drowning in tool output) and leaves the decisions to the model. It works in any project folder, with or without git.
 
-> **Language note:** the terminal UI, system prompt, tool messages and the detailed docs are currently in
-> **German**. The model works fine with that; an English UI is not there yet.
-
 ## Who it is for
 
 - You run your own model on your own hardware and want an autonomous coding agent on top of it.
@@ -218,9 +215,9 @@ Each point names the code that handles it.
 | **Tool calls written as text** instead of OpenAI `tool_calls`: `<tool_call>{json}</tool_call>`, the Qwen XML form `<function=…><parameter=…>`, or that XML without the wrapper at the end of a reply | parsed into real calls; XML parameter values stay text and are converted by the tool's schema type | [`kch/model.py`](kch/model.py) `parse_text_tool_calls`, `reply_from_payload`; [`kch/tools.py`](kch/tools.py) `_coerce_arg` |
 | **Tool-call markup that cannot be parsed** (broken format left in the text) | not taken as the final answer: the model gets a format hint (up to 2 times); headless runs stop visibly if replies stay unusable | `kch/model.py` `has_tool_markup`; [`kch/agent.py`](kch/agent.py) `_work` (`NUDGES`) |
 | **Calls cut off at the token limit** (`finish_reason = length`) | a cut call is never executed (it could be half a file); the model is told to split the write. 5 cut replies in a row (`cut_call_stop`) stop the task visibly | `kch/agent.py` `_work`, `_run_tools(truncated=True)` |
-| **Reasoning that never ends** (replies cut at the limit without any call) | the model gets „[Antwort abgeschnitten: Antwortlimit von N Tokens erreicht] Fahre fort und rufe das nächste Werkzeug auf; große Inhalte aufteilen.“ (`LENGTH_CONTINUE`); after 3 cut replies in a row (`length_stop`) the task stops visibly instead of looping | `kch/agent.py` `_work` |
+| **Reasoning that never ends** (replies cut at the limit without any call) | the model gets "[Reply cut off: reply limit of N tokens reached] Continue and call the next tool; split large content." (`LENGTH_CONTINUE`); after 3 cut replies in a row (`length_stop`) the task stops visibly instead of looping | `kch/agent.py` `_work` |
 | **Broken JSON arguments** (raw newlines inside strings, a list instead of an object) | tolerant parse; anything unusable is stored as `{}` so the replayed history never makes the server reject the next request (HTTP 400), and the model gets the exact JSON error position | `kch/model.py` `normalize_arguments`, `load_arguments`; `kch/tools.py` `Registry.parse` |
-| **Invented tool or parameter names** (`file_path` for `path`, `todo_write`, …) | common aliases are mapped; otherwise the error names the allowed values and the nearest match ("Meintest du …?") | `kch/tools.py` `Registry.parse`, `PARAM_ALIASES`, `TOOL_SUGGESTIONS`, `_suggest` |
+| **Invented tool or parameter names** (`file_path` for `path`, `todo_write`, …) | common aliases are mapped; otherwise the error names the allowed values and the nearest match ("Did you mean …?") | `kch/tools.py` `Registry.parse`, `PARAM_ALIASES`, `TOOL_SUGGESTIONS`, `_suggest` |
 | **Reasoning in different places**: `reasoning_content`, `reasoning`, or `<think>…</think>` inside the content | all three are read; reasoning is replayed unchanged in the field the server itself used (`reasoning_field = "auto"`) | `kch/model.py` `reply_from_payload`, `wire_messages` |
 | **Empty or reasoning-only replies** | answered with a short hint (up to 2 times) instead of being taken as the result | `kch/agent.py` `_work` (`NUDGES`) |
 | **Repeating the same failing call** | after 2 identical failures a hint; 30 steps in a row without any new result (`stall_steps`) stop the task visibly and resumable | `kch/agent.py` `_run_tools` (`loop_hint_after`), `_work` (`stall_steps`) |
@@ -288,7 +285,7 @@ Each point names the code that handles it.
 `kch` keeps Hermes' agent loop, tool registry, tool-result storage, approval patterns, MCP client, checkpoints,
 project-context files and its prompt_toolkit TUI, and drops everything a local single-GPU coding agent does not
 need (gateway, cron, skills, subagents, auxiliary models, provider adapters). The full comparison – adopted,
-configurable, deliberately dropped, and why – is in [`docs/hermes-vergleich.md`](docs/hermes-vergleich.md) (German).
+configurable, deliberately dropped, and why – is in [`docs/hermes-comparison.md`](docs/hermes-comparison.md).
 
 ## Status
 
@@ -299,8 +296,7 @@ Linux only. Expect breaking changes before 1.0. See [`CHANGELOG.md`](CHANGELOG.m
 `bench/` contains the synthetic tasks and the A/B runner used during development. The hidden acceptance tests
 and reference solutions are not part of this repository; the runner needs them to score a run.
 
-More documentation (German): [`docs/README.de.md`](docs/README.de.md) (full reference),
-[`docs/installation.md`](docs/installation.md), [`docs/mcp.md`](docs/mcp.md), [`docs/tui-screens.md`](docs/tui-screens.md),
+More documentation: [`docs/installation.md`](docs/installation.md), [`docs/mcp.md`](docs/mcp.md), [`docs/tui-screens.md`](docs/tui-screens.md),
 [`docs/smoke.md`](docs/smoke.md).
 
 ## License

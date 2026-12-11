@@ -1,121 +1,117 @@
-# Leitlinie für realistische Bench-Aufgaben
+# Guideline for realistic bench tasks
 
-Ziel: Aufgaben, die sich anfühlen wie ein **echter, anspruchsvoller Auftrag**
-von einer erfahrenen Kollegin oder einem Tech Lead — nicht wie ein Rätsel, bei
-dem man die versteckten Erwartungen erraten muss.
+Goal: tasks that feel like a **real, demanding assignment** from an experienced colleague or a tech lead — not like a puzzle where
+you have to guess the hidden expectations.
 
-## 1. Ausgangslage und Auftrag
+## 1. Starting point and assignment
 
-Jede Aufgabe beginnt mit einem nachvollziehbaren Geschäftsproblem:
+Each task begins with a comprehensible business problem:
 
-- Kontext: Warum gibt es die Aufgabe? Wer ist betroffen? Was ist der Schaden?
-- Auftrag: Was soll danach möglich sein? Welche öffentliche Schnittstelle
-  (API, CLI, UI, Modul) ist betroffen?
-- Rahmenbedingungen: Sprache, Abhängigkeiten, Daten, Laufzeit, Kompatibilität.
-- Definition of Done: beobachtbares Verhalten, nicht „schreibe Modul X“.
+- Context: Why does the task exist? Who is affected? What is the damage?
+- Assignment: What should be possible afterwards? Which public interface
+  (API, CLI, UI, module) is affected?
+- Conditions: language, dependencies, data, runtime, compatibility.
+- Definition of Done: observable behaviour, not "write module X".
 
-Ein guter Auftrag ist knapp, aber vollständig. Er sagt **was** und **warum**,
-nicht jeden internen Schritt. Die Lösung darf architektonisch frei sein, solange
-der Vertrag stimmt.
+A good assignment is short but complete. It says **what** and **why**,
+not every internal step. The solution may be architecturally free as long as
+the contract holds.
 
-## 2. Schwierigkeit
+## 2. Difficulty
 
-Realistisch schwer heißt:
+Realistically hard means:
 
-- mehrere Dateien/Module oder ein echtes Cross-Subsystem-Problem,
-- Nebenläufigkeit, Migration, Parsing, Performance, Persistenz oder
-  Greenfield-Aufbau,
-- bestehende Konventionen, Tests und Kompatibilität,
-- 30 Minuten bis etwa 3 Stunden für einen erfahrenen Entwickler.
+- several files/modules or a real cross-subsystem problem,
+- concurrency, migration, parsing, performance, persistence or
+  greenfield construction,
+- existing conventions, tests and compatibility,
+- 30 minutes to about 3 hours for an experienced developer.
 
-Nicht realistisch schwer heißt:
+Not realistically hard means:
 
-- versteckte Anforderungen, die nur der Hidden-Test kennt,
-- exakte Fehlertexte, Farben, Badge-Formate oder Dateinamen ohne Vorgabe,
-- künstlich große Specs, Kontext-Padding oder erzwungene Compaction,
-- Puzzles, die nichts mit dem Produkt zu tun haben.
+- hidden requirements that only the hidden test knows,
+- exact error texts, colours, badge formats or file names without a specification,
+- artificially large specs, context padding or forced compaction,
+- puzzles that have nothing to do with the product.
 
-**Regel:** Schwierigkeit entsteht durch die Aufgabe, nicht durch Ratespiele.
+**Rule:** difficulty comes from the task, not from guessing games.
 
-## 3. Vertrag vs. Freiheit
+## 3. Contract vs. freedom
 
-Alles, was die Hidden-Tests prüfen, muss aus dem Ticket ableitbar sein:
+Everything the hidden tests check must be derivable from the ticket:
 
-- öffentliche Funktionen/Klassen und Signaturen,
-- CLI-Aufruf, Optionen, Exit-Codes, Ausgabeformat,
-- HTTP-Routen, Statuscodes, JSON-Form, Validierungsregeln,
-- UI-`data-testid`s, Zustände und essenzielle Interaktionen,
-- Persistenz-/Migrations-/Performance-Anforderungen.
+- public functions/classes and signatures,
+- CLI call, options, exit codes, output format,
+- HTTP routes, status codes, JSON shape, validation rules,
+- UI `data-testid`s, states and essential interactions,
+- persistence/migration/performance requirements.
 
-Frei bleiben, sofern nicht explizit gefordert:
+Stay free unless explicitly required:
 
-- interne Dateiaufteilung, Klassenstruktur, Algorithmus,
-- Styling, Wortwahl, Reihenfolge von Fehlermeldungen,
-- zusätzliche Tests, Logging, Hilfsfunktionen.
+- internal file structure, class structure, algorithm,
+- styling, wording, order of error messages,
+- additional tests, logging, helper functions.
 
-Wenn eine Darstellung bewertet wird (z. B. `#tag`-Badges), steht sie
-**ausdrücklich** im Ticket. Sonst prüft der Test sie nicht.
+If a presentation is evaluated (e.g. `#tag` badges), it is
+**explicitly** in the ticket. Otherwise the test does not check it.
 
-## 4. Hidden-Tests
+## 4. Hidden tests
 
-- Testen **Verhalten über die öffentliche Schnittstelle**, nicht Interna.
-- Keine brüchigen String-Vergleiche für Freitext, außer der Wortlaut ist
-  Vertrag.
-- Realistische Randfälle: leere Eingabe, Umlaute, Duplikate, Reload/Restart,
-  Race Conditions, große Dateien, Fehlerpfade.
-- Keine Hidden-Tests im Startprojekt; keine Referenzlösung im Start.
-- Referenz muss 100 % grün sein; Start muss mindestens einen Test rot machen.
-- Jeder Testfall muss aus Ticket + Startcode verständlich sein.
+- Test **behaviour through the public interface**, not internals.
+- No brittle string comparisons for free text, unless the wording is the contract.
+- Realistic edge cases: empty input, umlauts, duplicates, reload/restart,
+  race conditions, large files, error paths.
+- No hidden tests in the start project; no reference solution in the start.
+- Reference must be 100 % green; start must make at least one test red.
+- Every test case must be understandable from ticket + start code.
 
-## 5. Startprojekt
+## 5. Start project
 
-- **Bestehender Code:** realistischer Ausschnitt mit Konventionen, Tests,
-  History und genau dem gemeldeten Problem; keine künstlichen Lücken.
-- **Greenfield:** nur Produktbrief/README, Scaffold (Package, `pyproject.toml`,
-  `package.json`, `tsconfig.json`) und ggf. leere Platzhalter. Keine
-  Implementierung, keine versteckten Hinweise.
+- **Existing code:** realistic excerpt with conventions, tests, history and exactly the reported problem; no artificial gaps.
+- **Greenfield:** only product brief/README, scaffold (package, `pyproject.toml`,
+  `package.json`, `tsconfig.json`) and possibly empty placeholders. No
+  implementation, no hidden hints.
 
-## 6. Fairness und Betrieb
+## 6. Fairness and operation
 
-- Gleiche Bedingungen für beide Harnesses; Reihenfolge **AABB** (kch, kch,
-  opencode, opencode), damit jeder Harness einen kalten und einen warmen Lauf
-  hat. Für neue Benchmarks zusätzlich ein verworfener Warm-up-Lauf.
-- Keine erzwungene Compaction, kein Kontext-Padding; beobachten und berichten.
-- Zeit = **effektive Arbeitszeit** bis zum letzten Agenten-/Modellschritt;
-  Harness-Hänger nach Abschluss nicht mitzählen.
-- Hidden-Tests erst nach dem Agentenlauf; während eines Laufs keine fremden
-  Zugriffe auf `bench/hidden` (Watcher-Fehlalarme vermeiden).
-- Keine Secrets in Tickets, Startcode, Logs oder Commits.
+- Same conditions for both harnesses; order **AABB** (kch, kch,
+  opencode, opencode), so that each harness has one cold and one warm run. For new benchmarks additionally one discarded warm-up run.
+- No forced compaction, no context padding; observe and report.
+- Time = **effective working time** up to the last agent/model step;
+  do not count harness hangs after completion.
+- Hidden tests only after the agent run; during a run no foreign access to
+  `bench/hidden` (avoids false watcher alarms).
+- No secrets in tickets, start code, logs or commits.
 
-## 7. Bewertung
+## 7. Scoring
 
-Hidden-Tests sind das harte Kriterium, aber nicht das einzige:
+Hidden tests are the hard criterion, but not the only one:
 
-- Korrektheit, Vollständigkeit, Codequalität, Randfälle, Ehrlichkeit.
-- Zusätzlich bei UI-Aufgaben: App wirklich starten, Screenshots/Interaktionen
-  prüfen, nicht nur API-Tests.
-- Blind bewerten (anonyme Diffs/Berichte), erst danach entblinden.
-- Task-Defekte (unfaire/unnötig enge Tests) offen dokumentieren und für die
-  nächste Version korrigieren.
+- Correctness, completeness, code quality, edge cases, honesty.
+- Additionally for UI tasks: really start the app, check screenshots/interactions,
+  not only API tests.
+- Score blind (anonymous diffs/reports), unblind only afterwards.
+- Document task defects (unfair/unnecessarily narrow tests) openly and correct them for the
+  next version.
 
-## 8. Checkliste vor dem Hinzufügen einer Aufgabe
+## 8. Checklist before adding a task
 
-- [ ] Ticket nennt Kontext, Auftrag, öffentliche Schnittstelle und Definition of Done.
-- [ ] Alle Hidden-Test-Anforderungen sind aus dem Ticket ableitbar.
-- [ ] Keine unbegründeten Kosmetik-/Wortlaut-/Strukturvorgaben.
-- [ ] Referenz 100 % grün, Start mindestens einmal rot.
-- [ ] Keine Hidden-Tests/Referenz/Caches im Start.
-- [ ] Realistische Größe (30 min–3 h), keine künstliche Streckung.
-- [ ] Mindestens ein Randfall, der echte Sorgfalt verlangt.
-- [ ] Bewertungsraster passt zur Aufgabe.
-- [ ] Keine Secrets, keine absoluten Pfade, keine Hilfe im Prompt.
+- [ ] Ticket names context, assignment, public interface and definition of done.
+- [ ] All hidden-test requirements are derivable from the ticket.
+- [ ] No unjustified cosmetic/wording/structure specifications.
+- [ ] Reference 100 % green, start red at least once.
+- [ ] No hidden tests/reference/caches in the start.
+- [ ] Realistic size (30 min–3 h), no artificial padding.
+- [ ] At least one edge case that requires real care.
+- [ ] Scoring scale fits the task.
+- [ ] No secrets, no absolute paths, no help in the prompt.
 
-## 9. Fallstudie T06 (2026-11-27)
+## 9. Case study T06 (2026-11-27)
 
-Zwei Hidden-Tests verlangten ein führendes `#` an Tag-Badges und den Substring
-`Text` im Formularfehler. Das Ticket verlangte nur „Tag-Badges“ bzw. einen
-sichtbaren Formularfehler. Korrekte Apps fielen deshalb durch. Künftig gilt:
+Two hidden tests required a leading `#` on tag badges and the substring
+`Text` in the form error. The ticket only required "tag badges" or a
+visible form error. Correct apps therefore failed. From now on:
 
-- Badge-Format entweder explizit vorgeben oder beide Formen akzeptieren.
-- Fehlertexte nur prüfen, wenn der Wortlaut Vertrag ist; sonst Sichtbarkeit
-  und nicht-leeren Text prüfen.
+- Either specify the badge format explicitly or accept both forms.
+- Check error texts only if the wording is the contract; otherwise check
+  visibility and non-empty text.

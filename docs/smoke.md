@@ -1,64 +1,64 @@
-# Live-Smoke gegen das echte Modell
+# Live smoke test against the real model
 
-Die Testsuite läuft nur gegen Fake-Modelle. Der Live-Smoke prüft einmal den ganzen Weg gegen deinen Modellserver:
-Werkzeugaufrufe, Reasoning-Replay, Endkontrolle, Dev-Server und Browser.
+The test suite only runs against fake models. The live smoke test checks the whole path once against your model server:
+tool calls, reasoning replay, final check, dev server and browser.
 
-`KCH_API_KEY` wird aus der Umgebung gelesen. Den Wert nie ausgeben oder in Dateien schreiben; braucht dein lokaler
-Server keinen Schlüssel, bleibt er leer. `<repo>` ist dein Klon von kiste-coding-harness; die Befehle merken sich den
-Pfad in `KCH_REPO`. `<profil>` ist dein Modellprofil aus `~/.config/kch/config.toml` (siehe
+`KCH_API_KEY` is read from the environment. Never print the value or write it to files; if your local
+server needs no key, it stays empty. `<repo>` is your clone of kiste-coding-harness; the commands remember the path in
+`KCH_REPO`. `<profil>` is your model profile from `~/.config/kch/config.toml` (see
 [`installation.md`](installation.md)).
 
 ```bash
 cd <repo> && KCH_REPO=$PWD
-~/.venvs/kch/bin/pip install -e '.[dev,browser]'     # einmalig (Playwright nutzt das vorhandene Chrome)
+~/.venvs/kch/bin/pip install -e '.[dev,browser]'     # once (Playwright uses the existing Chrome)
 
-# 1) Endpoint erreichbar? (Status, Modell-ID, Server-Kontext)
+# 1) Endpoint reachable? (status, model ID, server context)
 ~/.venvs/kch/bin/kch model check <profil>
 
-# 2) Wegwerf-Repo mit einem Fehler und einer kleinen Web-Seite
+# 2) Throwaway repo with a bug and a small web page
 rm -rf /tmp/kch-smoke && mkdir -p /tmp/kch-smoke/tests && cd /tmp/kch-smoke
 printf 'def add(a, b):\n    return a - b\n' > calc.py
 printf 'from calc import add\n\ndef test_add():\n    assert add(2, 3) == 5\n' > tests/test_calc.py
 printf 'import sys, os\nsys.path.insert(0, os.path.dirname(__file__))\n' > conftest.py
-printf '<!doctype html><meta charset="utf-8"><title>Rechner</title><h1>Summe</h1><p id="r">2 + 3 = ?</p>\n' > index.html
+printf '<!doctype html><meta charset="utf-8"><title>Calculator</title><h1>Sum</h1><p id="r">2 + 3 = ?</p>\n' > index.html
 git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm start
-python3 -m venv .venv && .venv/bin/python -m pip install -q pytest   # Projektumgebung (Alternative: uv venv .venv && uv pip install --python .venv/bin/python pytest)
+python3 -m venv .venv && .venv/bin/python -m pip install -q pytest   # project environment (alternative: uv venv .venv && uv pip install --python .venv/bin/python pytest)
 
-# 3) Lauf (nicht-interaktiv, riskante Befehle werden abgelehnt)
-~/.venvs/kch/bin/kch run "Behebe den Fehler in calc.add, starte danach mit proc_start einen Server \
-(python3 -m http.server 8765 --bind 127.0.0.1, wait_for port:8765), öffne http://127.0.0.1:8765/index.html \
-im Browser, lies die Überschrift und stoppe den Server wieder. Tests müssen grün sein." \
+# 3) Run (non-interactive, risky commands are rejected)
+~/.venvs/kch/bin/kch run "Fix the bug in calc.add, then start a server with proc_start \
+(python3 -m http.server 8765 --bind 127.0.0.1, wait_for port:8765), open http://127.0.0.1:8765/index.html \
+in the browser, read the heading and stop the server again. The tests must be green." \
   --repo /tmp/kch-smoke --profile <profil> --non-interactive
 echo "exit $?"
 ```
 
-Erwartet:
-- Exit-Code `0`, der Bericht endet mit „abgeschlossen“.
-- `calc.py` gibt `a + b` zurück, die Tests sind grün, die Endkontrolle meldet beim zweiten Durchlauf keinen Befund.
-- Die Auftragsnachricht nennt `.venv/bin/python -m pytest -q (Projektumgebung .venv/)`; `.venv` taucht nicht unter
-  den geänderten Dateien auf. Ohne `.venv` nennt `run_tests` den genauen Installationsbefehl, statt rot zu laufen.
-- `trace.jsonl` im Laufverzeichnis enthält:
-  - `model`-Ereignisse mit gemessenen `prompt_tokens`,
-  - ein `tool`-Ereignis `browser_open`,
-  - `procs_stopped` oder ein `proc_stop`-Aufruf,
+Expected:
+- Exit code `0`, the report ends with "completed".
+- `calc.py` returns `a + b`, the tests are green, the final check reports no finding on the second pass.
+- The task message names `.venv/bin/python -m pytest -q (project environment .venv/)`; `.venv` does not show up among the
+  changed files. Without `.venv`, `run_tests` names the exact install command instead of failing red.
+- `trace.jsonl` in the run directory contains:
+  - `model` events with measured `prompt_tokens`,
+  - a `tool` event `browser_open`,
+  - `procs_stopped` or a `proc_stop` call,
   - `browser_closed`.
-- Danach läuft kein Prozess auf Port 8765 mehr: `ss -ltnp | grep 8765` gibt nichts aus.
+- Afterwards no process is listening on port 8765 anymore: `ss -ltnp | grep 8765` prints nothing.
 
-Chat-Smoke (interaktiv): `~/.venvs/kch/bin/kch chat --repo /tmp/kch-smoke`, dann einen Folgeauftrag geben,
+Chat smoke test (interactive): `~/.venvs/kch/bin/kch chat --repo /tmp/kch-smoke`, then give a follow-up task,
 `/diff`, `/undo`, `/notes`, `/exit`.
 
-## TUI und Modellwechsel (live)
+## TUI and model switch (live)
 
-1. `kch model` zeigt jedes Profil mit Status; ein nicht laufender Server erscheint als „nicht erreichbar“ mit Grund
-   und Startvorschlag, ohne Absturz. Meldet der Server weniger Kontext als das Profil, warnt kch und rechnet mit dem
-   echten Wert.
-2. `cd /tmp/kch-smoke && kch`: Kopfzeile mit Profil und `ctx …/<Fenster>`. Den Smoke-Auftrag oben eingeben. Erwartet:
-   Reasoning streamt (eingeklappt), Werkzeugblöcke erscheinen schrittweise, `edit_file … +1 −1` mit Diff,
-   `run_tests grün`, Bericht „abgeschlossen“.
-3. Folgeauftrag „Führe `sleep 120` aus und melde dann fertig“, nach ~10 s Strg-C: nur der Befehl endet, der Auftrag
-   läuft weiter. Strg-C während einer langen Modellantwort bricht den Auftrag ab; ein Folgeauftrag läuft normal.
-4. `/model <anderes-profil>`: Trennlinie „Modellwechsel → neue Sitzung“, neues Laufverzeichnis. Startbefehle eines
-   Profils führt kch nur nach Bestätigung im Dialog aus.
-5. `/exit` → „Sitzung gespeichert: …“; `kch resume last` setzt mit demselben Profil fort.
+1. `kch model` shows every profile with its status; a server that is not running appears as "unreachable" with reason
+   and a start suggestion, without a crash. If the server reports less context than the profile, kch warns and uses the
+   real value.
+2. `cd /tmp/kch-smoke && kch`: header line with profile and `ctx …/<window>`. Enter the smoke task above. Expected:
+   reasoning streams (collapsed), tool blocks appear step by step, `edit_file … +1 −1` with diff,
+   `run_tests green`, report "completed".
+3. Follow-up task "Run `sleep 120` and then report done", after ~10 s Ctrl-C: only the command ends, the task
+   keeps running. Ctrl-C during a long model reply aborts the task; a follow-up task runs normally.
+4. `/model <other-profile>`: separator line "Model switch → new session", new run directory. Start commands
+   of a profile are run by kch only after confirmation in the dialog.
+5. `/exit` → "Session saved: …"; `kch resume last` continues with the same profile.
 
-Keine Schlüssel in Berichte oder Logs schreiben.
+Do not write keys into reports or logs.

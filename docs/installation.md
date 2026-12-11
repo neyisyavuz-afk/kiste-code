@@ -1,199 +1,199 @@
 # Installation
 
-Diese Anleitung bringt `kch` auf einen Linux-Rechner, auf dem ein kleines Modell über einen OpenAI-kompatiblen
-Server läuft (vLLM, llama.cpp, SGLang …). Referenzprofil der Doku: ein 27B-Reasoning-Modell auf vLLM mit 150.000
-Tokens Kontext; andere Modelle und Fenster gehen genauso, alle Budgets leiten sich aus `context_window` ab.
+This guide sets up `kch` on a Linux machine where a small model runs behind an OpenAI-compatible server
+(vLLM, llama.cpp, SGLang …). Reference profile of the docs: a 27B reasoning model on vLLM with a context of 150,000
+tokens; other models and windows work the same way, all budgets derive from `context_window`.
 
-## 1. Voraussetzungen
+## 1. Requirements
 
 - Linux, Python ≥ 3.11, `git`
-- empfohlen: `rg` (ripgrep) für schnelle Suche, `bwrap` (bubblewrap) für die Shell-Sandbox; `nsenter`
-  (util-linux, meist vorhanden) für `--no-network` mit lokalem Dev-Server und Browser
-- für die Browser-Werkzeuge: ein installiertes Chrome oder Chromium (kch lädt selbst keinen Browser herunter)
-- ein laufender Modellserver mit OpenAI-kompatibler API und Werkzeugaufrufen
+- recommended: `rg` (ripgrep) for fast search, `bwrap` (bubblewrap) for the shell sandbox; `nsenter`
+  (util-linux, usually present) for `--no-network` with a local dev server and browser
+- for the browser tools: an installed Chrome or Chromium (kch does not download a browser itself)
+- a running model server with an OpenAI-compatible API and tool calling
 
-Prüfen:
+Check:
 
 ```bash
 python3 --version; git --version; rg --version | head -1; bwrap --version
 which google-chrome chromium chromium-browser 2>/dev/null
 ```
 
-## 2. Modellserver
+## 2. Model server
 
-Der Server muss Werkzeugaufrufe ausgeben (und bei Reasoning-Modellen das Reasoning getrennt). kch schickt nie
-parallele Requests; eine Sequenz bzw. ein Slot genügt, der ganze KV-Cache kann so einem Request gehören.
+The server must emit tool calls (and, for reasoning models, separate the reasoning). kch never sends parallel requests;
+one sequence or one slot is enough, the whole KV cache can belong to that one request.
 
-| Server | wichtige Optionen (Beispiel) |
+| Server | Important options (example) |
 |---|---|
-| vLLM | `--enable-auto-tool-choice --tool-call-parser <parser des Modells> --reasoning-parser <parser> --max-model-len <fenster> --max-num-seqs 1` (für Qwen: `qwen3_coder` bzw. `qwen3`) |
-| llama.cpp | `llama-server -m modell.gguf --jinja -c <fenster> -np 1` (`--jinja` schaltet Werkzeugaufrufe über das Chat-Template ein) |
-| Strata | `terminal/serve/server.py --engine strata --config <lauf.json> --port <port>` (geprüft mit Qwen 4 35B-A3B, siehe README) |
-| SGLang | `--tool-call-parser <parser> --reasoning-parser <parser> --context-length <fenster>` |
+| vLLM | `--enable-auto-tool-choice --tool-call-parser <parser for the model> --reasoning-parser <parser> --max-model-len <window> --max-num-seqs 1` (for Qwen: `qwen3_coder` or `qwen3`) |
+| llama.cpp | `llama-server -m model.gguf --jinja -c <window> -np 1` (`--jinja` enables tool calls via the chat template) |
+| Strata | `terminal/serve/server.py --engine strata --config <run.json> --port <port>` (tested with Qwen 4 35B-A3B, see README) |
+| SGLang | `--tool-call-parser <parser> --reasoning-parser <parser> --context-length <window>` |
 
-Liefert ein Server Werkzeugaufrufe trotzdem als Text (`<tool_call>`-JSON, XML) oder Reasoning in `<think>`-Tags,
-bringt kch das im Client in dieselbe Form.
+If a server still delivers tool calls as text (`<tool_call>` JSON, XML) or reasoning in `<think>` tags,
+kch normalises it on the client side into the same form.
 
-Port und Modellname ermitteln:
+Find the port and model name:
 
 ```bash
-PORT=8000   # Port deines Servers
+PORT=8000   # port of your server
 curl -s http://127.0.0.1:$PORT/v1/models | python3 -c "import json,sys; print([m['id'] for m in json.load(sys.stdin)['data']])"
 ```
 
-Der ausgegebene Name ist der Wert für `model`.
+The printed name is the value for `model`.
 
-Reasoning: Je nach Server und Version kommt es im Feld `reasoning_content` oder `reasoning`. kch liest beide und
-schickt es mit dem Standard `reasoning_field = "auto"` in genau dem Feld zurück, das der Server benutzt hat –
-nichts einzustellen.
+Reasoning: depending on server and version it arrives in the field `reasoning_content` or `reasoning`. kch reads both and
+sends it back with the default `reasoning_field = "auto"` in exactly the field the server used –
+nothing to configure.
 
-## 3. kch installieren
+## 3. Install kch
 
 ```bash
-git clone https://github.com/neyisyavuz-afk/kiste-coding-harness.git ~/kiste-coding-harness   # Ziel frei wählbar
-cd ~/kiste-coding-harness   # im Folgenden <repo>
+git clone https://github.com/neyisyavuz-afk/kiste-coding-harness.git ~/kiste-coding-harness   # target is freely choosable
+cd ~/kiste-coding-harness   # referred to below as <repo>
 python3 -m venv ~/.venvs/kch
 ~/.venvs/kch/bin/pip install -e '.[dev,browser,tui]'
 ```
 
-**Nur benutzen, nicht entwickeln:** kch als Werkzeug mit eigenem venv, ohne Klon (Update mit `upgrade`):
+**Only use, do not develop:** kch as a tool with its own venv, without a clone (update with `upgrade`):
 
 ```bash
 uv tool install --from 'git+https://github.com/neyisyavuz-afk/kiste-coding-harness' 'kiste-coding-harness[tui,browser]'
-pipx install 'kiste-coding-harness[tui,browser] @ git+https://github.com/neyisyavuz-afk/kiste-coding-harness'   # oder
-kch --version   # Update: uv tool upgrade kiste-coding-harness  bzw.  pipx upgrade kiste-coding-harness
+pipx install 'kiste-coding-harness[tui,browser] @ git+https://github.com/neyisyavuz-afk/kiste-coding-harness'   # or
+kch --version   # update: uv tool upgrade kiste-coding-harness  or  pipx upgrade kiste-coding-harness
 ```
 
-Scheitert `python3 -m venv` („ensurepip is not available“ / „The virtual environment was not created
-successfully“), fehlt das venv-Paket der Distribution. Eine der Alternativen:
+If `python3 -m venv` fails ("ensurepip is not available" / "The virtual environment was not created
+successfully"), the venv package of the distribution is missing. One of the alternatives:
 
 ```bash
-sudo apt install python3-venv            # bzw. python3.14-venv für genau diese Version (Debian/Ubuntu)
-# oder ohne Systempaket mit uv (https://docs.astral.sh/uv/):
+sudo apt install python3-venv            # or python3.14-venv for exactly this version (Debian/Ubuntu)
+# or without a system package, using uv (https://docs.astral.sh/uv/):
 uv venv --python 3.12 ~/.venvs/kch && uv pip install --python ~/.venvs/kch/bin/python -e '.[dev,browser,tui]'
-# oder mit einem älteren vorhandenen Python, das venv mitbringt:
+# or with an older existing Python that ships venv:
 python3.12 -m venv ~/.venvs/kch && ~/.venvs/kch/bin/pip install -e '.[dev,browser,tui]'
 ```
 
-kch selbst braucht nur Python ≥ 3.11 und die Standardbibliothek; `[dev,browser,tui]` bringt pytest, Playwright und
-prompt_toolkit für die Vollbild-Oberfläche (ohne `tui` gibt es nur `kch run/chat/…`; `kch` ohne Argumente nennt dann
-das fehlende Extra).
+kch itself only needs Python ≥ 3.11 and the standard library; `[dev,browser,tui]` brings pytest, Playwright and
+prompt_toolkit for the full-screen interface (without `tui` there is only `kch run/chat/…`; `kch` without arguments then
+names the missing extra).
 
-Ist kein Chrome/Chromium installiert, einmal: `~/.venvs/kch/bin/playwright install chromium`.
-Ohne Browser fehlen nur die Browser-Werkzeuge; `kch config` nennt den Grund.
+If no Chrome/Chromium is installed, once: `~/.venvs/kch/bin/playwright install chromium`.
+Without a browser only the browser tools are missing; `kch config` names the reason.
 
-**In den `PATH`** (damit `kch` ohne Pfad startet – die TUI ist genau dieser Ein-Befehl-Start):
+**On the `PATH`** (so that `kch` starts without a path – the TUI is exactly this one-command start):
 
 ```bash
 mkdir -p ~/.local/bin && ln -sf ~/.venvs/kch/bin/kch ~/.local/bin/kch
-command -v kch          # erwartet: ~/.local/bin/kch; sonst ~/.local/bin in den PATH (z. B. in ~/.bashrc):
+command -v kch          # expected: ~/.local/bin/kch; otherwise put ~/.local/bin into the PATH (e.g. in ~/.bashrc):
 # export PATH="$HOME/.local/bin:$PATH"
 ```
 
-## 4. Konfiguration
+## 4. Configuration
 
 ```bash
 mkdir -p ~/.config/kch
 cp <repo>/kch.example.toml ~/.config/kch/config.toml
 ```
 
-In `~/.config/kch/config.toml` mindestens prüfen bzw. anpassen:
+In `~/.config/kch/config.toml` check or adjust at least:
 
-| Schlüssel | Bedeutung |
+| Key | Meaning |
 |---|---|
-| `base_url` | Endpoint mit dem Port deines Servers, z. B. `http://127.0.0.1:8000/v1` |
-| `model` | Modell-ID aus Schritt 2 |
-| `context_window` | vom Server bediente Länge (`--max-model-len`, `-c`) |
+| `base_url` | endpoint with the port of your server, e.g. `http://127.0.0.1:8000/v1` |
+| `model` | model ID from step 2 |
+| `context_window` | length served by the server (`--max-model-len`, `-c`) |
 
-Mehrere Modelle stehen als Profile `[models.<name>]` in derselben Datei; `kch.example.toml` enthält drei
-Beispielprofile: `qwen4` (Qwen 4 35B-A3B, 262k, das geprüfte Hauptprofil; Serving-Rezept in der README),
-`qwen38-vllm` (Reasoning-Modell auf vLLM, 150k) und `openai-compatible`. kch hat keinen eingebauten Endpunkt:
-Ohne Profil und ohne `base_url`/`model` bricht ein Auftrag mit einer klaren Meldung ab. Ports, Modell-IDs und Fenster an den Rechner anpassen, nicht benötigte Profile löschen, dann:
-
-```bash
-kch model                          # Profile mit Status: erreichbar, Modell-ID, Server-Kontext, geladener Checkpoint
-kch model check qwen4             # Einzelheiten und Startvorschlag
-kch model use qwen4 --repo ~/projekte/x   # Profil für dieses Repo merken
-```
-
-Bestehende Konfigurationen ohne Profile funktionieren unverändert (im Picker als „standard“).
-
-Verlangt der Server einen API-Schlüssel, nur in der Shell setzen, nie in eine Datei im Repo:
+Several models are stored as profiles `[models.<name>]` in the same file; `kch.example.toml` contains three
+example profiles: `qwen4` (Qwen 4 35B-A3B, 262k, the tested main profile; serving recipe in the README),
+`qwen38-vllm` (reasoning model on vLLM, 150k) and `openai-compatible`. kch has no built-in endpoint:
+without a profile and without `base_url`/`model` a task stops with a clear message. Adjust ports, model IDs and windows to your machine, delete profiles you do not need, then:
 
 ```bash
-export KCH_API_KEY=...        # z. B. in ~/.bashrc oder einer Datei mit Rechten 600
+kch model                          # profiles with status: reachable, model ID, server context, loaded checkpoint
+kch model check qwen4             # details and a start suggestion
+kch model use qwen4 --repo ~/projekte/x   # remember the profile for this repo
 ```
 
-In Profilen steht nur der Name der Variable: `api_key = "${KCH_API_KEY}"` (oder `api_key_env = "KCH_API_KEY"`); ein
-wörtlicher Schlüssel in der Datei wird abgelehnt. `kch config`, `kch model` und die TUI zeigen Schlüssel nie.
+Existing configurations without profiles keep working unchanged (shown as "default" in the picker).
 
-Persönliche Vorgaben für alle Projekte (optional): `~/.config/kch/instructions.md`.
-Vorgaben je Projekt: `AGENTS.md`, `CLAUDE.md` oder `.kch.md` im Repo, Einstellungen je Projekt: `.kch.toml`
-(kann Rechte nur einschränken).
-
-Kontrolle:
+If the server requires an API key, set it only in the shell, never in a file in the repo:
 
 ```bash
-~/.venvs/kch/bin/kch config      # wirksame Werte, Budgets, aktive Werkzeuge
+export KCH_API_KEY=...        # e.g. in ~/.bashrc or a file with permissions 600
 ```
 
-## 5. Erster Lauf
+Profiles contain only the name of the variable: `api_key = "${KCH_API_KEY}"` (or `api_key_env = "KCH_API_KEY"`); a
+literal key in the file is rejected. `kch config`, `kch model` and the TUI never show keys.
 
-Der Smoke-Test aus [`smoke.md`](smoke.md) prüft den ganzen Weg: Fehler beheben, Tests, Dev-Server,
-Browser, Endkontrolle. Erwartet: Exit-Code `0`.
+Personal rules for all projects (optional): `~/.config/kch/instructions.md`.
+Rules per project: `AGENTS.md`, `CLAUDE.md` or `.kch.md` in the repo; settings per project: `.kch.toml`
+(can only restrict permissions).
 
-**Testumgebung der Projekte.** `run_tests` nimmt für pytest den Interpreter des Projekts: `.venv/bin/python`,
-`venv/`, `env/`, `UV_PROJECT_ENVIRONMENT` oder die Poetry-Umgebung; sonst `python3` (oder kchs eigenes Python),
-wenn es pytest hat. Fehlt pytest, führt `run_tests` nichts aus und nennt den genauen Installationsbefehl in der
-Projektumgebung (z. B. `.venv/bin/python -m pip install pytest`). Am einfachsten hat jedes Testrepo eine eigene
-`.venv` mit pytest und den Projekt-Abhängigkeiten.
-
-## 6. Benutzung
+Check:
 
 ```bash
-kch                                                                # TUI im aktuellen Git-Repo (Terminal nötig)
-kch --profile qwen4                                                # TUI mit diesem Profil (auch KCH_PROFILE)
-kch --cli                                                          # klassische REPL (= kch chat)
-kch run "Behebe … und ergänze einen Test" --repo ~/projekte/x     # ein Auftrag, Bericht am Ende
-kch run @auftrag.md --repo .                                       # Auftrag aus Datei
-kch chat --repo ~/projekte/x                                       # Dialog mit Folgeaufträgen
-kch resume last                                                    # letzte Sitzung fortsetzen
-kch undo                                                           # was der letzte Auftrag geschrieben hat zurücknehmen
+~/.venvs/kch/bin/kch config      # effective values, budgets, active tools
 ```
 
-Im Chat: `/diff`, `/undo`, `/notes`, `/status`, `/report`, `/exit`. Strg-C bricht nur den laufenden Auftrag ab.
+## 5. First run
 
-In der TUI zusätzlich `/model` (Picker, Wechsel = neue Sitzung), `/models`, `/resume`, `/new`, `/compact`, `/trace`,
-`/approve`/`/deny`, `/reasoning`; `Enter` sendet, `Strg-J` neue Zeile, `Strg-C` bricht nur den laufenden Schritt ab,
-`Strg-O` klappt das Denken auf, `/help` zeigt alles. Startet ein Profil nicht (Server aus, falscher Checkpoint), zeigt
-die TUI den Grund und den Startbefehl; ausgeführt wird er nur nach Bestätigung im Dialog.
+The smoke test from [`smoke.md`](smoke.md) checks the whole path: fix a bug, tests, dev server,
+browser, final check. Expected: exit code `0`.
 
-**Erlaubnisse.** Normale Entwicklungsarbeit läuft ohne Rückfrage. Für sudo, Force-Push, Commits oder
-Schreiben außerhalb des Repos: `--allow sudo,force-push,commit,outside:/pfad` oder ein Satz im eigenen
-Auftrag („du darfst sudo verwenden“), den kch einmal bestätigen lässt. sudo fragt das Passwort im Terminal
-ab; kch sieht es nie. Mit `--yes` entfallen die Rückfragen, mit `--non-interactive` werden riskante Befehle
-abgelehnt.
+**Test environment of the projects.** `run_tests` uses the project's interpreter for pytest: `.venv/bin/python`,
+`venv/`, `env/`, `UV_PROJECT_ENVIRONMENT` or the Poetry environment; otherwise `python3` (or kch's own Python),
+if it has pytest. If pytest is missing, `run_tests` runs nothing and names the exact install command in the
+project environment (e.g. `.venv/bin/python -m pip install pytest`). It is easiest if every test repo has its own
+`.venv` with pytest and the project dependencies.
 
-**Ergebnisse.** Bericht auf stdout und unter `~/.local/state/kch/runs/<zeit>-<repo>/report.md`, daneben
-`trace.jsonl`, `notepad.md` und `outputs/`. kch committet und pusht nicht ohne Erlaubnis; die Änderungen
-liegen im Arbeitsbaum. Exit-Code `1` heißt „abgeschlossen mit offenen Punkten“ – auch dann, wenn das Modell selbst
-etwas als offen meldet (z. B. ein Commit ohne Erlaubnis).
+## 6. Usage
 
-## 7. Aktualisieren
+```bash
+kch                                                                # TUI in the current Git repo (needs a terminal)
+kch --profile qwen4                                                # TUI with this profile (also KCH_PROFILE)
+kch --cli                                                          # classic REPL (= kch chat)
+kch run "Fix … and add a test" --repo ~/projekte/x                 # one task, report at the end
+kch run @task.md --repo .                                          # task from a file
+kch chat --repo ~/projekte/x                                       # dialogue with follow-up tasks
+kch resume last                                                    # continue the last session
+kch undo                                                           # revert what the last task wrote
+```
+
+In the chat: `/diff`, `/undo`, `/notes`, `/status`, `/report`, `/exit`. Ctrl-C aborts only the running task.
+
+In the TUI additionally `/model` (picker, switch = new session), `/models`, `/resume`, `/new`, `/compact`, `/trace`,
+`/approve`/`/deny`, `/reasoning`; `Enter` sends, `Ctrl-J` inserts a new line, `Ctrl-C` aborts only the running step,
+`Ctrl-O` expands the reasoning, `/help` shows everything. If a profile does not start (server off, wrong checkpoint), the
+TUI shows the reason and the start command; it is run only after confirmation in the dialog.
+
+**Permissions.** Normal development work runs without questions. For sudo, force-push, commits or
+writing outside the repo: `--allow sudo,force-push,commit,outside:/path` or a sentence in your own
+task ("you may use sudo"), which kch has confirmed once. sudo asks for the password in the terminal;
+kch never sees it. With `--yes` the questions are skipped; with `--non-interactive` risky commands are
+rejected.
+
+**Results.** Report on stdout and under `~/.local/state/kch/runs/<time>-<repo>/report.md`, next to it
+`trace.jsonl`, `notepad.md` and `outputs/`. kch does not commit or push without permission; the changes
+stay in the working tree. Exit code `1` means "completed with open points" – also when the model itself
+reports something as open (e.g. a commit without permission).
+
+## 7. Updating
 
 ```bash
 cd <repo> && git pull && ~/.venvs/kch/bin/pip install -e '.[dev,browser,tui]'
 ```
 
-Die Testsuite (`~/.venvs/kch/bin/python -m pytest -q` in `<repo>`) liest weder `~/.config/kch` noch `KCH_*`-Variablen
-und startet die Testbefehle mit dem Interpreter, der die Suite ausführt – ein System-`python3` ohne pytest im `PATH`
-stört nicht.
+The test suite (`~/.venvs/kch/bin/python -m pytest -q` in `<repo>`) reads neither `~/.config/kch` nor `KCH_*`
+variables and runs the test commands with the interpreter that runs the suite – a system `python3` without pytest in the
+`PATH` does not interfere.
 
-## 8. Hinweise zum Modellserver
+## 8. Notes on the model server
 
-- Meldet der Server einen 5xx (z. B. CUDA out of memory beim ersten großen Request), nennt kch den Log des Servers,
-  wenn er im Profil steht: `log = "<pfad zum Server-Log>"`. Dann den GPU-Speicheranteil bzw. das Kontextfenster
-  verkleinern oder andere Programme von der Karte nehmen (ein Desktop auf derselben GPU belegt spürbar Speicher).
-- Bedient der Server weniger Kontext als das Profil, warnt kch und rechnet alle Budgets mit dem echten Wert.
-- Startskripte eines Profils (`start = "…"`) führt kch nur nach Bestätigung aus und zeigt danach Exit-Status und die
-  letzten Logzeilen.
+- If the server reports a 5xx (e.g. CUDA out of memory on the first large request), kch names the server's log if it is
+  set in the profile: `log = "<path to server log>"`. Then reduce the GPU memory share or the context window, or take
+  other programs off the card (a desktop on the same GPU uses noticeable memory).
+- If the server serves less context than the profile, kch warns and calculates all budgets with the real value.
+- Start scripts of a profile (`start = "…"`) are run by kch only after confirmation, and afterwards it shows the exit status and the
+  last log lines.

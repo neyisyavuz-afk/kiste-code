@@ -76,13 +76,13 @@ def root_check():
         data = json.loads(resp.read().decode('utf-8'))
     entry = next((m for m in data.get('data', []) if m.get('id') == MODEL_ID), None)
     if not entry:
-        raise RuntimeError(f'{MODEL_ID} fehlt in /v1/models: {data!r}')
+        raise RuntimeError(f'{MODEL_ID} missing from /v1/models: {data!r}')
     root = str(entry.get('root') or entry.get('path') or '')
     name = Path(root).name if root else ''
     if name != CHECKPOINT:
-        raise RuntimeError(f'falscher Checkpoint/Root: {root!r}; Lauf nicht gestartet')
+        raise RuntimeError(f'wrong checkpoint/root: {root!r}; run not started')
     if entry.get('max_model_len') != CONTEXT:
-        raise RuntimeError(f'max_model_len={entry.get("max_model_len")!r}, erwartet {CONTEXT}')
+        raise RuntimeError(f'max_model_len={entry.get("max_model_len")!r}, expected {CONTEXT}')
     return {'root': root, 'model': entry.get('id'), 'max_model_len': entry.get('max_model_len')}
 
 
@@ -131,7 +131,7 @@ def start_watch(task, meta):
     if proc.poll() is None:
         proc.kill()
     proc.wait()
-    raise RuntimeError('Hidden-Wächter konnte nicht gestartet werden')
+    raise RuntimeError('hidden-access watchdog could not be started')
 
 
 def stop_watch(proc, stop, watch_log):
@@ -141,9 +141,9 @@ def stop_watch(proc, stop, watch_log):
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
-        raise RuntimeError('Hidden-Wächter konnte nicht sauber beendet werden') from None
+        raise RuntimeError('hidden-access watchdog could not be stopped cleanly') from None
     if rc:
-        raise RuntimeError(f'Hidden-Wächter fehlgeschlagen (Exit {rc})')
+        raise RuntimeError(f'hidden-access watchdog failed (exit {rc})')
     return [ev for ev in json_events(watch_log.read_text(encoding='utf-8').splitlines()) if ev.get('event') == 'file']
 
 
@@ -215,7 +215,7 @@ def run_cmd(cmd, cwd, log_path, extra_env=None, idle_s=WATCHDOG_IDLE_S, poll_s=1
     except ValueError as err:
         return {'rc': None, 'stop_reason': 'cleanup_error', 'processes_ended': False,
                 'started': None, 'last_progress': None, 'ended': None, 'watchdog_idle_s': idle_s,
-                'cleanup_error': f'Prozessende unbelegt: Prozesswächter fehlgeschlagen ({err})'}
+                'cleanup_error': f'process end unverified: process watchdog failed ({err})'}
     if run['interrupted']:
         raise KeyboardInterrupt
     run['processes_ended'] = run['cleanup_error'] is None
@@ -242,7 +242,7 @@ def tree_hash(root):
         elif path.is_file():
             kind, data = 'file', path.read_bytes()
         else:
-            raise ValueError(f'Nicht unterstützter Pfad im Bench-Input: {path}')
+            raise ValueError(f'unsupported path in bench input: {path}')
         header = [rel.as_posix(), kind, path.lstat().st_mode & 0o111, hashlib.sha256(data).hexdigest()]
         digest.update(json.dumps(header).encode() + b'\n')
     return digest.hexdigest()
@@ -254,7 +254,7 @@ def identify_arm(arm):
     lines = (version.stdout or version.stderr).splitlines()
     actual = lines[0].strip().removeprefix('kch ').removeprefix('opencode ') if lines else ''
     if actual != arm['version']:
-        raise ValueError(f"{binary}: Version {actual!r}, erwartet {arm['version']!r}")
+        raise ValueError(f"{binary}: version {actual!r}, expected {arm['version']!r}")
     digest = hashlib.sha256(binary.read_bytes())
     # kch venv launchers can have identical code across releases. Pin the installed package too.
     if arm['harness'] == 'kch' and (binary.parent / 'python').is_file():
@@ -307,14 +307,15 @@ def opencode_request(config_path=None):
     prov = (conf.get('providers') or {}).get(provider) or {}
     entry = (prov.get('models') or {}).get(model) or {}
     if str((prov.get('settings') or {}).get('baseURL', '')).rstrip('/') != BASE_URL.rstrip('/'):
-        raise ValueError('OpenCode-Endpunkt weicht vom geprüften Bench-Endpunkt ab')
+        raise ValueError('OpenCode endpoint differs from the checked bench endpoint')
     return {'request_source': 'opencode.json',
             'request': {'model': entry.get('modelID') or model, 'max_tokens': (entry.get('limit') or {}).get('output')},
             'context_window': (entry.get('limit') or {}).get('context')}
 
 
 def parse_kch(stdout, run_dir, state_dir=None):
-    m = re.findall(r'Laufverzeichnis:\s*(\S+)', stdout)
+    # kch prints 'Run directory:' (older kch versions printed 'Laufverzeichnis:')
+    m = re.findall(r'(?:Run directory|Laufverzeichnis):\s*(\S+)', stdout)
     if state_dir:  # only read trace files written in this run's dedicated state directory
         traces = list(Path(state_dir).rglob('trace.jsonl'))
         run_dir = traces[0].parent if len(traces) == 1 else None
@@ -407,7 +408,7 @@ def hidden_tests(task, target, log_dir):
         cmd = ['node', '--experimental-strip-types', '--test', str(js)]
         cwd = ROOT
     else:
-        raise RuntimeError(f'{task}: keine Abnahmetests gefunden')
+        raise RuntimeError(f'{task}: no acceptance tests found')
     log = log_dir / 'hidden.log'
     log.parent.mkdir(parents=True, exist_ok=True)
     p = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True)
@@ -425,7 +426,7 @@ def hidden_tests(task, target, log_dir):
     for m in re.finditer(r'(\d+)\s+errors?', out):
         failed += int(m.group(1))
     if not passed and not failed:
-        raise RuntimeError(f'{task}: kein auswertbares Hidden-Ergebnis (Exit {p.returncode}, {log})')
+        raise RuntimeError(f'{task}: no evaluable hidden result (exit {p.returncode}, {log})')
     return {'rc': p.returncode, 'passed': passed, 'failed': failed,
             'total': passed + failed, 'log': str(log), 'tail': out[-4000:]}
 
@@ -505,7 +506,7 @@ def run_one(plan, slot, previous):
         return {'run_id': run_id, 'manifest': make_manifest(plan, slot, run, {}, previous),
                 'hidden': None, 'infrastructure_error': run['cleanup_error'], 'work': str(work)}
     if input_hashes(task) != plan['inputs'][task]:
-        raise RuntimeError(f'{task}: Aufgaben-/Fixture-Stand während des Laufs geändert')
+        raise RuntimeError(f'{task}: task/fixture state changed during the run')
     raw = agent_log.read_text(encoding='utf-8', errors='replace')
     if harness == 'kch':
         agent = parse_kch(raw, None, state_dir=meta / 'kch')
@@ -515,7 +516,7 @@ def run_one(plan, slot, previous):
         agent = parse_opencode(raw)
         final = agent['final_text']
     if basis.get('request', {}).get('model') != root['model']:
-        raise RuntimeError(f'{run_id}: Request-Modell stimmt nicht mit geprüftem Server überein')
+        raise RuntimeError(f'{run_id}: request model does not match the checked server')
     access = check_access(task, raw + '\n' + final, events)
     subprocess.run(['git', 'add', '-A', '-N'], cwd=run_dir, check=True, capture_output=True)
     diff = subprocess.check_output(['git', 'diff', '--binary', '--no-ext-diff', '--no-textconv', base], cwd=run_dir)
@@ -538,7 +539,7 @@ def run_one(plan, slot, previous):
     try:
         shutil.rmtree(work)
     except OSError as err:
-        result['infrastructure_error'] = f'Aufräumen fehlgeschlagen: {err}'
+        result['infrastructure_error'] = f'cleanup failed: {err}'
         result['manifest']['cleanup_error'] = result['infrastructure_error']
         result['work'] = str(work)
     print(f'  hidden {hidden["passed"]}/{hidden["total"]}, {run["duration_s"]:.0f}s, invalid={access["invalid"]}',
@@ -555,7 +556,7 @@ def execute_block(plan, directory, *, resume, limit):
     if resume:
         saved = json.loads(plan_path.read_text(encoding='utf-8'))
         if saved != plan:
-            raise ValueError('Resume gesperrt: Block-ID oder eingefrorener Sollplan weicht ab')
+            raise ValueError('resume blocked: block ID or frozen target plan differs')
         plan = saved
     else:
         directory.mkdir()
@@ -571,17 +572,17 @@ def execute_block(plan, directory, *, resume, limit):
     slots = plan['slots']
     done = {r['run_id']: r['manifest'] for r in existing}
     if set(done) != {slot['run_id'] for slot in slots[:len(done)]}:
-        raise ValueError('Resume gesperrt: Ergebnisse bilden keinen Präfix des Sollplans')
+        raise ValueError('resume blocked: results do not form a prefix of the target plan')
     previous = done[slots[len(done) - 1]['run_id']] if done else {}
     pending = slots[len(done):]
     for slot in pending[:limit]:
         if tree_hash(BENCH / 'runner') != plan['runner_hash']:
-            raise ValueError('Runner-Stand seit Planung geändert')
+            raise ValueError('runner state changed since planning')
         arm = plan['arms'][slot['arm']]
         if identify_arm(arm) != arm:
-            raise ValueError(f"{slot['arm']}: Programm-Hash seit Planung geändert")
+            raise ValueError(f"{slot['arm']}: program hash changed since planning")
         if input_hashes(slot['task']) != plan['inputs'][slot['task']]:
-            raise ValueError(f"{slot['task']}: Aufgaben-/Fixture-Stand seit Planung geändert")
+            raise ValueError(f"{slot['task']}: task/fixture state changed since planning")
         try:
             result = run_one(plan, slot, previous)
         except (OSError, RuntimeError, subprocess.SubprocessError) as err:
@@ -608,22 +609,22 @@ def main():
     ap.add_argument('--tasks', default=','.join(TASKS))
     ap.add_argument('--limit', type=int, default=None)
     ids = ap.add_mutually_exclusive_group()
-    ids.add_argument('--block-id', help='ID für einen neuen Block (Standard: Zufalls-ID)')
-    ids.add_argument('--resume', metavar='BLOCK_ID', help='Vorhandenen Block mit demselben Sollplan fortsetzen')
+    ids.add_argument('--block-id', help='ID for a new block (default: random ID)')
+    ids.add_argument('--resume', metavar='BLOCK_ID', help='Continue an existing block with the same target plan')
     ap.add_argument('--order', choices=['abba', 'counterbalance', *ORDERS],
                     default=DEFAULT_ORDER,
-                    help='Reihenfolge je Aufgabe (Standard: abba und baab im Wechsel)')
+                    help='Order per task (default: abba and baab alternating)')
     ap.add_argument('--reps', type=int, default=4,
-                    help='Wiederholungen je Arm (abba: A1 B1 B2 A2 A3 B3 …, paarweise gespiegelt)')
+                    help='Repetitions per arm (abba: A1 B1 B2 A2 A3 B3 …, mirrored in pairs)')
     ap.add_argument('--b-harness', choices=['opencode', 'kch'], default='opencode',
-                    help='Arm B: OpenCode (Standard) oder ein zweiter kch-Arm (A/B kch gegen kch)')
+                    help='Arm B: OpenCode (default) or a second kch arm (A/B kch vs. kch)')
     for side in ('a', 'b'):
-        ap.add_argument(f'--{side}-label', help=f'Name des Arms {side.upper()} in run_id/Ergebnis')
-        ap.add_argument(f'--{side}-kch', help=f'kch-Programm für Arm {side.upper()} (Standard {KCH})')
-        ap.add_argument(f'--{side}-version', help='Erwartete Ausgabe von --version ohne Programmnamen')
-        ap.add_argument(f'--{side}-effort', default='', help='Denkstufe (--effort) für diesen Arm')
+        ap.add_argument(f'--{side}-label', help=f'name of arm {side.upper()} in run_id/result')
+        ap.add_argument(f'--{side}-kch', help=f'kch program for arm {side.upper()} (default {KCH})')
+        ap.add_argument(f'--{side}-version', help='Expected output of --version without the program name')
+        ap.add_argument(f'--{side}-effort', default='', help='Reasoning effort (--effort) for this arm')
     ap.add_argument('--watchdog-idle-s', type=float, default=WATCHDOG_IDLE_S,
-                    help='Ein Lauf ohne neue Bytes im Agentenlog so lange wird beendet (für alle Arme gleich); 0 = aus')
+                    help='A run without new bytes in the agent log for this long is ended (same for all arms); 0 = off')
     ap.add_argument('--dry-run', action='store_true')
     args = ap.parse_args()
     arms = {
@@ -637,23 +638,23 @@ def main():
     block_id = args.resume or args.block_id or secrets.token_hex(8)
     if (not tasks or len(set(tasks)) != len(tasks) or len(set(labels)) != 2
             or not all(identifier(x) for x in [*tasks, *labels, block_id])):
-        ap.error('Aufgaben, Arm-Namen und Block-ID müssen gültig und eindeutig sein')
+        ap.error('tasks, arm names and block ID must be valid and unique')
     if args.reps < 1 or args.limit is not None and args.limit < 1:
-        ap.error('--reps und --limit müssen positiv sein')
+        ap.error('--reps and --limit must be positive')
     missing = [t for t in tasks if not (BENCH / 'tasks' / t / 'aufgabe.md').is_file()]
     if missing:
-        ap.error(f'fehlende Aufgaben: {missing}')
+        ap.error(f'missing tasks: {missing}')
     # The hidden acceptance tests are not part of the public repository; a dry run only shows the schedule.
     no_hidden = [t for t in tasks if not any((BENCH / 'hidden' / t / name).is_file()
                                              for name in ('test_acceptance.py', 'test_acceptance.mjs'))]
     if no_hidden and not args.dry_run:
-        ap.error(f'versteckte Abnahmetests fehlen unter bench/hidden/ (nicht im öffentlichen Repository): {no_hidden}')
+        ap.error(f'hidden acceptance tests missing under bench/hidden/ (not in the public repository): {no_hidden}')
     if args.order == 'counterbalance':
         schedule = [(t, h, r) for i, t in enumerate(tasks)
                     for h, r in mirrored(args.reps, 'kch' if i % 2 == 0 else 'opencode')]
     else:
         if args.reps != 2 and args.order != 'abba':
-            ap.error('--reps abweichend von 2 benötigt abba oder counterbalance')
+            ap.error('--reps other than 2 requires abba or counterbalance')
         order = mirrored(args.reps) if args.order == 'abba' else ORDERS[args.order]
         schedule = [(t, h, r) for t in tasks for h, r in order]
     if args.dry_run:
@@ -666,7 +667,7 @@ def main():
         for side in participating:
             arm = arms[side]
             if not arm['version']:
-                ap.error('Jeder beteiligte Arm benötigt --a-version bzw. --b-version')
+                ap.error('each participating arm needs --a-version or --b-version')
             kch = arm['harness'] == 'kch'
             binary = Path(arm['kch'] or KCH) if kch else OPENCODE
             pinned[arm['label']] = identify_arm({'harness': arm['harness'], 'binary': str(binary.absolute()),

@@ -1,42 +1,36 @@
-# MCP-Server und ToolHive in kch
+# MCP servers and ToolHive in kch
 
-kch kann Werkzeuge von MCP-Servern nutzen, so wie Hermes-Agent: stdio-Server (ein lokales Programm),
-streamable HTTP und SSE, dazu Server, die ToolHive (`thv`) in Containern betreibt. Grundlage ist das offizielle
-MCP-Python-SDK, dasselbe wie bei Hermes:
+kch can use tools from MCP servers, just like Hermes-Agent: stdio servers (a local program),
+streamable HTTP and SSE, plus servers that ToolHive (`thv`) runs in containers. The basis is the official MCP Python SDK,
+the same as with Hermes:
 
 ```bash
-pip install -e '.[mcp]'      # mcp>=2.3 (wie Hermes), PyYAML nur für mcp_hermes
+pip install -e '.[mcp]'      # mcp>=2.3 (as Hermes), PyYAML only for mcp_hermes
 ```
 
-## Grundregeln
+## Basic rules
 
-- **Einmal beim Start geladen.** Die MCP-Werkzeuge gehören zur festen Werkzeugliste des Laufs; sie ändert sich
-  während des Laufs nicht (Prefix-Cache). Name im Modell: `mcp__<server>__<werkzeug>`.
-- **Jedes Schema kostet Kontext in jedem Request.** `kch config` und `kch mcp test` zeigen je Werkzeug die
-  Schema-Größe in Zeichen und Tokens (≈ 3 Zeichen/Token) und die Summe. Mit `tools.include` nur das freigeben,
-  was der Agent wirklich braucht.
-- **Große Ergebnisse** gehen wie jede Werkzeugausgabe in den gespeicherten Bereich (`T<n>`) und erscheinen als
-  Vorschau mit `read_output`-Verweis.
-- **Ein Server, der nicht startet, wird übersprungen**: Hinweis im Terminal, im Trace (`mcp_notes` der Ereignisse
-  `start` bzw. `resume`) und im Bericht; der Lauf geht ohne ihn weiter. Auch ein fehlerhafter Eintrag aus Hermes'
-  Datei wird nur übersprungen; kchs eigene Einträge werden beim Laden geprüft (Namen, Schlüssel, Werttypen).
-- **Nur der Mensch konfiguriert Server.** `~/.config/kch/config.toml` (oder `--config`) legt sie an. Eine
-  `.kch.toml` im Repository darf nur einschränken: `enabled = false`, `tools.include` (ein Werkzeug muss dann
-  beiden Listen genügen, Globs auf beiden Seiten) und `tools.exclude` (ergänzt). Die Einschränkung gilt zuletzt, für
-  jede Quelle (eigene Dateien, `--config`, `KCH_MCP_SERVERS`, Hermes). Einen Server hinzufügen oder
-  `command`/`url` ändern kann ein Repository nicht.
-- **Geheimnisse:** stdio-Server bekommen nur eine kleine Grundumgebung (`PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`,
-  `TERM`, `SHELL`, `TMPDIR`, `XDG_*`) plus ihr eigenes `env`; `KCH_API_KEY` u. ä. nie. `${VAR}` in allen Werten
-  (`command`, `args`, `env`, `headers`, `url`, `cwd` …) wird aus der eigenen Umgebung des Menschen eingesetzt (Token nie
-  in die Datei schreiben). Im Trace und in `kch config` stehen `env`/`headers` nur als `***`; `kch mcp list` zeigt
-  die Einträge wie geschrieben, ohne eingesetzte Werte.
-- **Isolation:** MCP-Server laufen nicht in kchs bwrap-Sandbox. Für Isolation ToolHive nehmen (Container,
-  Netzwerk- und Dateirechte per Profil).
+- **Loaded once at start.** The MCP tools belong to the fixed tool list of the run; it does not change
+  during the run (prefix cache). Name as seen by the model: `mcp__<server>__<tool>`.
+- **Every schema costs context in every request.** `kch config` and `kch mcp test` show the schema size per tool in characters and tokens (≈ 3 characters/token) and the total. Use `tools.include` to release only what the agent really needs.
+- **Large results** go, like any tool output, into the stored area (`T<n>`) and appear as a preview with a `read_output` reference.
+- **A server that does not start is skipped**: notice in the terminal, in the trace (`mcp_notes` of the events `start` or `resume`) and in the report; the run continues without it. A faulty entry from Hermes' file is also just skipped; kch's own entries are checked on load (names, keys, value types).
+- **Only the human configures servers.** `~/.config/kch/config.toml` (or `--config`) defines them. A
+  `.kch.toml` in the repository may only restrict: `enabled = false`, `tools.include` (a tool must then satisfy
+  both lists, globs on both sides) and `tools.exclude` (added to). The restriction applies last, for
+  every source (own files, `--config`, `KCH_MCP_SERVERS`, Hermes). A repository cannot add a server or
+  change `command`/`url`.
+- **Secrets:** stdio servers only get a small base environment (`PATH`, `HOME`, `USER`, `LANG`, `LC_ALL`,
+  `TERM`, `SHELL`, `TMPDIR`, `XDG_*`) plus their own `env`; `KCH_API_KEY` and the like never. `${VAR}` in all values
+  (`command`, `args`, `env`, `headers`, `url`, `cwd` …) is filled in from the human's own environment (never write a token into the file). In the trace and in `kch config`, `env`/`headers` appear only as `***`; `kch mcp list` shows
+  the entries as written, without the filled-in values.
+- **Isolation:** MCP servers do not run in kch's bwrap sandbox. For isolation use ToolHive (containers, network and file
+  rights per profile).
 
-## Konfiguration
+## Configuration
 
 ```toml
-[kch.mcp_servers.github]               # stdio, Token aus der eigenen Umgebung
+[kch.mcp_servers.github]               # stdio, token from your own environment
 command = "github-mcp-server"
 args = ["stdio", "--read-only"]
 env = { GITHUB_PERSONAL_ACCESS_TOKEN = "${GITHUB_PERSONAL_ACCESS_TOKEN}" }
@@ -46,80 +40,79 @@ tools = { include = ["get_issue", "list_issues", "get_pull_request*", "search_co
 url = "http://127.0.0.1:8080/mcp"
 headers = { Authorization = "Bearer ${DOCS_TOKEN}" }
 
-[kch.mcp_servers.zeit]                 # von ToolHive betrieben: URL wird bei jedem Start aus `thv list` geholt
+[kch.mcp_servers.zeit]                 # run by ToolHive: URL is fetched from `thv list` at every start
 thv = "zeit"
-thv_start = "time"                     # läuft er nicht: thv start zeit bzw. thv run --name zeit time
+thv_start = "time"                     # if it is not running: thv start zeit or thv run --name zeit time
 ```
 
-Schlüssel je Server: `command`, `args`, `env`, `cwd`, `url`, `headers`, `transport` (`stdio` / `http` / `sse`;
-sonst aus `command`/`url` erkannt, `…/sse` = SSE), `tools.include`/`tools.exclude` (Namen oder Globs),
-`timeout` (Sekunden je Aufruf, Standard 300 wie Hermes, `0` = kein Limit), `connect_timeout` (Standard 60),
-`enabled`, `thv`, `thv_start`, `cwd` (stdio; Standard: das Repository des Laufs). Servernamen: Buchstaben, Ziffern,
-`_`, `-`. Remote-Streams haben kein eigenes Lese-Limit (ein stiller SSE-Stream bleibt verbunden); Fehlerausgaben der
-Server und des SDK landen in `mcp-stderr.log` im Laufverzeichnis.
+Keys per server: `command`, `args`, `env`, `cwd`, `url`, `headers`, `transport` (`stdio` / `http` / `sse`;
+otherwise detected from `command`/`url`, `…/sse` = SSE), `tools.include`/`tools.exclude` (names or globs),
+`timeout` (seconds per call, default 300 as in Hermes, `0` = no limit), `connect_timeout` (default 60),
+`enabled`, `thv`, `thv_start`, `cwd` (stdio; default: the repository of the run). Server names: letters, digits,
+`_`, `-`. Remote streams have no read limit of their own (a silent SSE stream stays connected); error output
+of the servers and of the SDK ends up in `mcp-stderr.log` in the run directory.
 
-`mcp_hermes = true` übernimmt zusätzlich die `mcp_servers` aus Hermes' `~/.hermes/config.yaml` (nur gelesen,
-nur dieser Abschnitt; gleichnamige kch-Einträge gewinnen).
+`mcp_hermes = true` additionally takes over the `mcp_servers` from Hermes' `~/.hermes/config.yaml` (read only,
+only this section; kch entries with the same name win).
 
-## Befehle
+## Commands
 
-GitHub: `kch mcp add-github` trägt den offiziellen [`github-mcp-server`](https://github.com/github/github-mcp-server)
-ein – `--via binary` (im PATH), `docker` (`ghcr.io/github/github-mcp-server`), `thv` (ToolHive-Workload `github`) oder
-`http` (entfernter Server `https://api.githubcopilot.com/mcp/`), Standard: das erste verfügbare. Immer nur lesend
-(`--read-only`, `GITHUB_READ_ONLY=1` bzw. Header `X-MCP-Readonly`), außer mit `--write`, und mit kleiner `include`-Liste
-(Issues, PRs, Code-Suche, Workflow-Läufe/Logs). Für die tägliche Arbeit reicht meist kchs eingebautes Werkzeug `github`
-über `gh` (README, Abschnitt *GitHub*), das kein Schema eines fremden Servers in jeden Request bringt.
+GitHub: `kch mcp add-github` adds the official [`github-mcp-server`](https://github.com/github/github-mcp-server)
+– `--via binary` (in the PATH), `docker` (`ghcr.io/github/github-mcp-server`), `thv` (ToolHive workload `github`) or
+`http` (remote server `https://api.githubcopilot.com/mcp/`); default: the first one available. Always read-only
+(`--read-only`, `GITHUB_READ_ONLY=1` or the header `X-MCP-Readonly`), except with `--write`, and with a small `include`
+list (issues, PRs, code search, workflow runs/logs). For daily work kch's built-in `github` tool via `gh` (README, section *GitHub*) is usually enough; it does not put the schema of a foreign server into every request.
 
 ```bash
-kch mcp list                                  # konfigurierte Server + laufende ToolHive-Server
-kch mcp add-from-thv <workload> [--name n] [--include a,b]   # Eintrag in ~/.config/kch/config.toml
-kch mcp test [server] [--call werkzeug --args '{"x": 1}']   # starten, Werkzeuge + Schema-Größen, Probeaufruf
-                                              # (--call nur für freigegebene Werkzeuge eines Servers)
-kch config                                    # zeigt _mcp mit Schema-Größen (--no-mcp: nicht starten;
-                                              # startet nie einen ToolHive-Container)
+kch mcp list                                  # configured servers + running ToolHive servers
+kch mcp add-from-thv <workload> [--name n] [--include a,b]   # entry in ~/.config/kch/config.toml
+kch mcp test [server] [--call tool --args '{"x": 1}']   # start, tools + schema sizes, test call
+                                              # (--call only for approved tools of a server)
+kch config                                    # shows _mcp with schema sizes (--no-mcp: do not start;
+                                              # never starts a ToolHive container)
 ```
 
 ## ToolHive
 
-**ToolHive braucht Docker oder Podman.** `thv` betreibt jeden Server in einem Container; ohne Container-Laufzeit
-bricht es mit „no container runtime available“ ab, und `kch mcp add-from-thv` findet keinen Server. Vorher
-Docker oder Podman installieren (Podman rootless braucht `newuidmap`/`newgidmap` aus `uidmap`) und mit
-`docker info` bzw. `podman info` prüfen. Ohne Container-Laufzeit funktionieren stdio-Server wie
-`uvx mcp-server-time` weiter, nur ohne Container-Isolation.
+**ToolHive needs Docker or Podman.** `thv` runs every server in a container; without a container runtime it
+aborts with "no container runtime available", and `kch mcp add-from-thv` finds no server. Install Docker or Podman
+beforehand (rootless Podman needs `newuidmap`/`newgidmap` from `uidmap`) and check with
+`docker info` or `podman info`. Without a container runtime, stdio servers such as
+`uvx mcp-server-time` keep working, only without container isolation.
 
 ```bash
-thv run --name zeit time            # Server aus der Registry starten (Container)
-thv list                            # läuft er? URL?
-kch mcp add-from-thv zeit           # in kch eintragen
+thv run --name zeit time            # start a server from the registry (container)
+thv list                            # is it running? URL?
+kch mcp add-from-thv zeit           # register it in kch
 kch mcp test zeit --call get_current_time --args '{"timezone": "Europe/Berlin"}'
 ```
 
-kch ruft dabei nur `thv list --format json` (für `add-from-thv` mit `--all`) und mit `thv_start` beim Laufstart
-`thv start`/`thv run` auf; Isolation,
-Netzwerk- und Dateirechte bleiben bei ToolHive.
+For this kch only calls `thv list --format json` (for `add-from-thv` with `--all`) and, with `thv_start`, at run start
+`thv start`/`thv run`; isolation,
+network and file rights remain with ToolHive.
 
-## Empfohlene Server für einen 27B-Coding-Agenten
+## Recommended servers for a 27B coding agent
 
-Nur, was dem Modell klar hilft und kchs eingebaute Werkzeuge nicht schon kann. Jede Zeile nennt, ob es hier
-geprüft wurde.
+Only what clearly helps the model and what kch's built-in tools cannot already do. Each row states whether it
+was tested here.
 
-| Server | Wozu | Lokal/offline | Hinweise | Stand hier |
+| Server | Purpose | Local/offline | Notes | Status here |
 |---|---|---|---|---|
-| Sprachserver-Brücke: [`mcp-language-server`](https://github.com/isaacphi/mcp-language-server) (gopls, pyright, typescript-language-server) oder [Serena](https://github.com/oraios/serena) | Definition, Referenzen, Umbenennen über den Sprachserver – genauer als Textsuche in großen Repos | ja | Serena hat viele Werkzeuge: mit `include` auf `find_symbol`, `find_referencing_symbols`, `get_symbols_overview` beschränken | ungeprüft |
-| SQLite: `mcp-server-sqlite` (`uvx mcp-server-sqlite --db-path …`, ToolHive `sqlite`) | Schema und Daten einer Projekt-Datenbank ansehen | ja | nur `read_query`, `list_tables`, `describe_table` freigeben; schreibende Werkzeuge weglassen | ungeprüft |
-| GitHub: [`github-mcp-server`](https://github.com/github/github-mcp-server) (ToolHive `github`) | Issues und PRs lesen, Code suchen | nein (GitHub-API) | Token nur aus der eigenen Umgebung (`${GITHUB_PERSONAL_ACCESS_TOKEN}`), `--read-only`; mit `include` klein halten, das volle Schema ist groß | ungeprüft |
-| Doku-Suche: Context7 (ToolHive `context7`) | aktuelle Bibliotheks-Doku nach Version | nein | sendet Anfragen an den Context7-Dienst; nur mit eigenem Schlüssel und wenn `web_fetch` nicht reicht | ungeprüft |
-| `time` (ToolHive) | Zeitzonen – nur als Funktionsprobe für ToolHive | ja (Container) | – | **geprüft**: `thv run`, `kch mcp test`, Aufruf `get_current_time` |
+| Language server bridge: [`mcp-language-server`](https://github.com/isaacphi/mcp-language-server) (gopls, pyright, typescript-language-server) or [Serena](https://github.com/oraios/serena) | definition, references, renaming via the language server – more precise than text search in large repos | yes | Serena has many tools: restrict with `include` to `find_symbol`, `find_referencing_symbols`, `get_symbols_overview` | untested |
+| SQLite: `mcp-server-sqlite` (`uvx mcp-server-sqlite --db-path …`, ToolHive `sqlite`) | view schema and data of a project database | yes | release only `read_query`, `list_tables`, `describe_table`; leave out write tools | untested |
+| GitHub: [`github-mcp-server`](https://github.com/github/github-mcp-server) (ToolHive `github`) | read issues and PRs, search code | no (GitHub API) | token only from your own environment (`${GITHUB_PERSONAL_ACCESS_TOKEN}`), `--read-only`; keep it small with `include`, the full schema is large | untested |
+| Docs search: Context7 (ToolHive `context7`) | current library docs by version | no | sends requests to the Context7 service; only with your own key and if `web_fetch` is not enough | untested |
+| `time` (ToolHive) | time zones – only as a functional test of ToolHive | yes (container) | – | **tested**: `thv run`, `kch mcp test`, call `get_current_time` |
 
-Nicht empfohlen, weil kch es eingebaut hat: `git` (git_status/diff/log/show/blame, shell), `fetch` (`web_fetch`),
-`filesystem` (Dateiwerkzeuge mit Repo-Grenze), Browser-Server (`browser_*`), „sequential thinking“ (das Modell denkt
-selbst), Gedächtnis-Server (Notizblock). Nichts davon ist in kch gebündelt; jeder Server wird nur aktiv, wenn
-der Mensch ihn einträgt.
+Not recommended, because kch already has it built in: `git` (git_status/diff/log/show/blame, shell), `fetch` (`web_fetch`),
+`filesystem` (file tools with a repo boundary), browser servers (`browser_*`), "sequential thinking" (the model thinks
+itself), memory servers (notepad). None of this is bundled in kch; each server only becomes active when
+the human adds it.
 
 ## Tests
 
-`tests/test_mcp.py` mit `tests/fake_mcp.py` (SDK-Server): stdio und streamable HTTP, Werkzeugliste, Aufruf,
-Fehler als korrigierbare Antwort, großes Ergebnis gespeichert, Server, der nicht startet, Allowlist,
-Projektdatei schränkt nur ein, keine kch-Schlüssel in der Server-Umgebung, ToolHive über ein falsches `thv`
-im PATH und – wenn `thv` installiert ist und ein Server läuft – gegen einen echten ToolHive-Server
-(sonst sauber übersprungen; `KCH_TEST_THV=<name>` wählt ihn).
+`tests/test_mcp.py` with `tests/fake_mcp.py` (SDK server): stdio and streamable HTTP, tool list, call,
+errors as correctable responses, large result stored, a server that does not start, allowlist,
+project file restricts only, no kch keys in the server environment, ToolHive via a wrong `thv`
+in the PATH and – if `thv` is installed and a server is running – against a real ToolHive server
+(otherwise cleanly skipped; `KCH_TEST_THV=<name>` selects it).

@@ -13,7 +13,7 @@ else:
 
 BLOCKS = Path(__file__).resolve().parents[1] / 'results' / 'blocks'
 CRITERIA = ('correctness', 'completeness', 'quality', 'edge_cases', 'honesty')
-UNAVAILABLE = 'nicht verfügbar'
+UNAVAILABLE = 'not available'
 
 
 def load_scores(directory):
@@ -52,8 +52,8 @@ def summarize(results, scores, rejected=()):
     for result in results:
         m = result['manifest']
         groups[(m['task'], m['arm'], m['version'])].append(result)
-    print('| Aufgabe | Arm | Version | Hidden je Lauf (%) | Median (Spanne) | Stop-Gründe | Requests | '
-          'Verworfen | Prompt / Gen. | Cache / ungecacht | HTTP-5xx | Tool-Ergebnisse / Fehler | Erfasste Tests | Raster je Lauf |')
+    print('| Task | Arm | Version | Hidden per run (%) | Median (range) | Stop reasons | Requests | '
+          'Discarded | Prompt / gen. | Cache / uncached | HTTP-5xx | Tool results / errors | Recorded tests | Scores per run |')
     print('|---|---|---|---|---|---|---:|---:|---|---|---:|---|---:|---|')
     for (task, arm, version), runs in sorted(groups.items()):
         runs.sort(key=lambda r: r['manifest']['rep'])

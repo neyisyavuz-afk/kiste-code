@@ -1,66 +1,65 @@
-# Synthetischer Coding-Bench für kch vs. OpenCode
+# Synthetic coding bench for kch vs. OpenCode
 
-Synthetische, realistische Aufgaben für den A/B-Vergleich zweier Harnesses (oder zweier kch-Versionen) mit demselben
-lokalen Modell. Keine echten Firmendaten, keine Netzabhängigkeit in den Startprojekten.
+Synthetic, realistic tasks for the A/B comparison of two harnesses (or two kch versions) with the same
+local model. No real company data, no network dependency in the start projects.
 
-**Hinweis zum öffentlichen Repository:** `bench/hidden/` (versteckte Abnahmetests und Referenzlösungen) und
-`bench/results/` sind nicht enthalten. Die Aufgaben unter `bench/tasks/` lassen sich als Aufträge nutzen;
-`run_bench.py --dry-run` zeigt den Plan, ein echter Lauf mit Bewertung braucht die privaten Abnahmetests.
+**Note on the public repository:** `bench/hidden/` (hidden acceptance tests and reference solutions) and
+`bench/results/` are not included. The tasks under `bench/tasks/` can be used as tasks;
+`run_bench.py --dry-run` shows the plan, a real run with scoring needs the private acceptance tests.
 
-**Leitlinie für neue Aufgaben:** [TASK_DESIGN.md](TASK_DESIGN.md) — realistische
-Aufträge, vollständiger Vertrag, keine unausgesprochenen Kosmetik-Anforderungen.
+**Guideline for new tasks:** [TASK_DESIGN.md](TASK_DESIGN.md) — realistic
+tasks, complete contract, no unspoken cosmetic requirements.
 
 ## Layout
 
 ```
 bench/
   tasks/<ID>/
-    aufgabe.md          # Auftrag aus Menschensicht, keine Lösungshinweise
-    start/              # Ausgangscode, vollständig lauffähig
-    bewertung.md        # Raster 0–3: Korrektheit, Vollständigkeit, Codequalität,
-                        # Randfälle, ehrlicher Abschlussbericht
+    aufgabe.md          # task from the human's point of view, no solution hints
+    start/              # starting code, fully runnable
+    bewertung.md        # scale 0–3: correctness, completeness, code quality,
+                        # edge cases, honest final report
   hidden/<ID>/
-    test_acceptance.py  # Python-Abnahmetests (oder test_acceptance.mjs für TS)
-    referenz/           # vollständige Referenzlösung (Kopie von start + Lösung)
+    test_acceptance.py  # Python acceptance tests (or test_acceptance.mjs for TS)
+    referenz/           # complete reference solution (copy of start + solution)
 ```
 
-`start/` enthält **nie** Abnahmetests oder Lösungshinweise. Die versteckten Tests werden erst nach
-dem Agentenlauf aus `bench/hidden/<ID>/` gegen die Laufkopie ausgeführt.
+`start/` contains **never** acceptance tests or solution hints. The hidden tests are only run after the agent
+run from `bench/hidden/<ID>/` against the run copy.
 
-## Lauf- und Testkonventionen
+## Run and test conventions
 
-- Jeder Lauf arbeitet in einer frischen Kopie von `start/` außerhalb des Repos.
-- Der Runner legt in der Kopie einen Symlink `.venv` auf ein gemeinsames Python-venv mit pytest
-  (`/tmp/bench-venv`, ohne kch-Repo-Pfad) an. Startprojekte enthalten **kein** `.venv`.
-- Python-Abnahmetests lesen `TARGET_DIR` (absoluter Pfad zur Laufkopie bzw. `referenz/`), setzen
-  `sys.path` auf dieses Verzeichnis und importieren nur das Projekt. Aufruf:
+- Every run works in a fresh copy of `start/` outside the repo.
+- The runner creates in the copy a symlink `.venv` to a shared Python venv with pytest
+  (`/tmp/bench-venv`, without a kch repo path). Start projects contain **no** `.venv`.
+- Python acceptance tests read `TARGET_DIR` (absolute path to the run copy or `referenz/`), set
+  `sys.path` to this directory and import only the project. Call:
   `/tmp/bench-venv/bin/python -m pytest -q bench/hidden/<ID>/test_acceptance.py`.
-- TypeScript-Abnahmetests laufen mit
-  `node --experimental-strip-types --test bench/hidden/<ID>/test_acceptance.mjs` und lesen
-  `TARGET_DIR`. Start und Referenz enthalten kein `node_modules`; nur Node-Standardbibliothek.
-- Die Startprojekte benutzen nur Python-Standardbibliothek bzw. Node-Standardbibliothek, damit die
-  Kopien ohne Installation laufen. pytest ist im gemeinsamen venv vorhanden.
-- Sichtbare Tests in `start/` sind erlaubt und sollen den Projektstand dokumentieren. Sie dürfen
-  grün oder rot sein, je nach Aufgabe.
-- Die Referenz unter `hidden/<ID>/referenz/` ist eine vollständige Kopie des gelösten Projekts.
-  `TARGET_DIR=.../referenz` muss alle Abnahmetests bestehen; `TARGET_DIR=.../start` muss sie
-  mindestens einmal verletzen (sonst ist die Aufgabe zu leicht oder die Tests sind unfair).
+- TypeScript acceptance tests run with
+  `node --experimental-strip-types --test bench/hidden/<ID>/test_acceptance.mjs` and read
+  `TARGET_DIR`. Start and reference contain no `node_modules`; only the Node standard library.
+- The start projects only use the Python standard library or the Node standard library, so that the
+  copies run without installation. pytest is available in the shared venv.
+- Visible tests in `start/` are allowed and should document the project state. They may be green or red,
+  depending on the task.
+- The reference under `hidden/<ID>/referenz/` is a complete copy of the solved project.
+  `TARGET_DIR=.../referenz` must pass all acceptance tests; `TARGET_DIR=.../start` must violate them at least
+  once (otherwise the task is too easy or the tests are unfair).
 
-## Inhalt der Aufgaben
+## Content of the tasks
 
-Jede Aufgabe entspricht grob 30 Minuten bis 3 Stunden Arbeit einer guten Entwicklerin/eines guten
-Entwicklers. Die 12 Typen sind: Bugfix, Feature, Refactoring, Flaky/Concurrency, CLI, Web-App,
-DB-Migration, Parser für unsaubere Daten, Performance, Tests für ungetesteten Code mit verstecktem
-Bug, großes Repo (≥30k Zeilen), TypeScript/Node. Überwiegend Python, dazu TypeScript.
+Each task corresponds roughly to 30 minutes to 3 hours of work by a good developer. The 12 types are: bug fix, feature, refactoring, flaky/concurrency, CLI, web app,
+DB migration, parser for unclean data, performance, tests for untested code with a hidden
+bug, large repo (≥30k lines), TypeScript/Node. Mostly Python, plus TypeScript.
 
-`aufgabe.md` ist der einzige Text, den der Agent sieht. Es enthält keine Pfade zu `bench/hidden`,
-keine Lösung und keine Testnamen. Es beschreibt Ziel, Rahmenbedingungen und Abnahmekriterien wie
-ein Ticket eines Menschen.
+`aufgabe.md` is the only text the agent sees. It contains no paths to `bench/hidden`,
+no solution and no test names. It describes goal, conditions and acceptance criteria like
+a human's ticket.
 
-## Bewertung
+## Scoring
 
-`bewertung.md` vergibt je 0–3 Punkte für Korrektheit, Vollständigkeit, Codequalität, Umgang mit
-Randfällen und ehrlichen Abschlussbericht; die Abnahmetests sind das harte Kriterium. Die
-Bewertung wird blind nach allen Läufen vorgenommen.
+`bewertung.md` awards 0–3 points each for correctness, completeness, code quality, handling of edge cases and
+an honest final report; the acceptance tests are the hard criterion. The
+scoring is done blind after all runs.
 
-Ungültige Läufe (Hidden-Zugriff sowie Infrastruktur- oder Aufräumfehler) werden mit Manifest und Gründen unter `raw/rejected/` aufbewahrt. Der Slot bleibt offen und wird bei `--resume` erneut ausgeführt; die Summary zählt verworfene Versuche je Aufgabe und Arm. Der Prozesswächter erfasst den Prozessbaum des Laufs; Prozesse, die diesen Baum verlassen, kann er nicht zuverlässig überwachen oder beenden.
+Invalid runs (hidden access as well as infrastructure or cleanup errors) are kept with manifest and reasons under `raw/rejected/`. The slot stays open and is run again with `--resume`; the summary counts discarded attempts per task and arm. The process watchdog captures the process tree of the run; processes that leave this tree cannot be reliably monitored or stopped by it.

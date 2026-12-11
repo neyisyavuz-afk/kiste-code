@@ -30,7 +30,7 @@ Every fix listed here comes with a regression test (`tests/test_review_04*.py`, 
   tests; T05, which a hanging test blocked for over an hour with 0.4.5, took 8 minutes.
 - **No built-in endpoint:** `base_url` and `model` default to empty and come from a profile or the configuration.
   Without them `kch run/chat` stops before the agent starts, a model request fails with a clear message, and
-  `kch model` shows "kein Endpunkt gesetzt" instead of probing a fixed local port.
+  `kch model` shows "no endpoint set" instead of probing a fixed local port.
 
 ## 0.4.5 – 2026-12-07
 

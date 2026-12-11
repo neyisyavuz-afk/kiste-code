@@ -20,7 +20,7 @@ def export_pairs(directory, results):
     destination = directory / 'blind'
     mapping = directory / 'blind-map.json'
     if destination.exists() or mapping.exists():
-        raise ValueError('Blindpakete für diesen Block existieren bereits')
+        raise ValueError('blind packages for this block already exist')
     groups = defaultdict(list)
     for result in results:
         m = result['manifest']
@@ -37,7 +37,7 @@ def export_pairs(directory, results):
             pair.mkdir()
             prompts = {run['task_text'] for run in runs}
             if len(prompts) != 1:
-                raise ValueError(f'{task}: Aufgabenstellung im Paar weicht ab')
+                raise ValueError(f'{task}: task text differs within the pair')
             (pair / 'task.md').write_text(prompts.pop(), encoding='utf-8')
             ordered = secrets.SystemRandom().sample(runs, len(runs))
             sides = {}
@@ -46,10 +46,11 @@ def export_pairs(directory, results):
                 target.mkdir()
                 diff = Path(run['diff_path']).read_bytes()
                 if hashlib.sha256(diff).hexdigest() != run['diff_hash']:
-                    raise ValueError(f"{run['run_id']}: Diff-Hash weicht ab")
+                    raise ValueError(f"{run['run_id']}: diff hash differs")
                 (target / 'diff.patch').write_bytes(diff)
-                report = re.split(r'^## Laufdaten[ \t]*$', run['final_text'], maxsplit=1, flags=re.M)[0]
-                (target / 'final.txt').write_text(marker.sub('[redigiert]', report), encoding='utf-8')
+                # kch's report section is titled 'Run data' (older kch versions: 'Laufdaten')
+                report = re.split(r'^## (?:Run data|Laufdaten)[ \t]*$', run['final_text'], maxsplit=1, flags=re.M)[0]
+                (target / 'final.txt').write_text(marker.sub('[redacted]', report), encoding='utf-8')
                 write_json(target / 'hidden.json', {k: run['hidden'][k] for k in ('passed', 'failed', 'total')})
                 sides[side] = run['run_id']
             pairs.append({'id': pair_id, 'sides': sides})

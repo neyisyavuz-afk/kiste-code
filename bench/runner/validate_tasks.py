@@ -26,7 +26,7 @@ def run_test(task, target):
     elif js.is_file():
         cmd = ['node', '--experimental-strip-types', '--test', str(js)]
     else:
-        return {'rc': 2, 'passed': 0, 'failed': 1, 'total': 1, 'out': 'keine Abnahmetests'}
+        return {'rc': 2, 'passed': 0, 'failed': 1, 'total': 1, 'out': 'no acceptance tests'}
     p = subprocess.run(cmd, cwd=str(ROOT), env=env, capture_output=True, text=True)
     out = (p.stdout or '') + (p.stderr or '')
     passed = failed = 0
@@ -54,16 +54,16 @@ def main():
         problems = []
         for rel in ('aufgabe.md', 'bewertung.md', 'start'):
             if not (td / rel).exists():
-                problems.append(f'fehlt {rel}')
+                problems.append(f'missing {rel}')
         if not (hd / 'referenz').is_dir():
-            problems.append('fehlt referenz')
+            problems.append('missing referenz')
         if not ((hd / 'test_acceptance.py').is_file() or (hd / 'test_acceptance.mjs').is_file()):
-            problems.append('fehlt test_acceptance')
+            problems.append('missing test_acceptance')
         if (td / 'aufgabe.md').is_file():
             text = (td / 'aufgabe.md').read_text(encoding='utf-8', errors='replace')
             for needle in ('bench/hidden', 'TARGET_DIR', 'referenz/', '/home/'):
                 if needle in text:
-                    problems.append(f'aufgabe enthält {needle!r}')
+                    problems.append(f'aufgabe.md contains {needle!r}')
         if (td / 'start').is_dir():
             for p in (td / 'start').rglob('test_acceptance*'):
                 problems.append(f'hidden test in start: {p.relative_to(td)}')
@@ -76,9 +76,9 @@ def main():
         ok_ref = ref['rc'] == 0 and ref['failed'] == 0 and ref['passed'] > 0
         ok_start = start['rc'] != 0 or start['failed'] > 0
         if not ok_ref:
-            problems.append(f'referenz nicht grün ({ref["passed"]}/{ref["total"]})')
+            problems.append(f'referenz not green ({ref["passed"]}/{ref["total"]})')
         if not ok_start:
-            problems.append(f'start besteht alle Tests ({start["passed"]}/{start["total"]})')
+            problems.append(f'start passes all tests ({start["passed"]}/{start["total"]})')
         lines.append({'task': task, 'reference': {k: ref[k] for k in ('rc', 'passed', 'failed', 'total')},
                       'start': {k: start[k] for k in ('rc', 'passed', 'failed', 'total')}})
         print(f'{task}: referenz {ref["passed"]}/{ref["total"]} rc={ref["rc"]}; '

@@ -69,7 +69,7 @@ def main():
                 wd, mask, cookie, length = struct.unpack_from('iIII', data, off)
                 off += 16
                 if mask & IN_Q_OVERFLOW:
-                    raise RuntimeError('Inotify-Ereignisse verloren')
+                    raise RuntimeError('inotify events lost')
                 name = data[off:off + length].split(b'\0', 1)[0].decode('utf-8', 'replace')
                 off += length
                 base = watches.get(wd, '')
