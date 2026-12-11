@@ -311,7 +311,7 @@ def test_short_window_warning_and_real_budget(repo, setup):
 
     def short(profile, others=()):
         return mp.Health(
-            reachable=True, level='warnung', summary='reachable', model_present=True, max_model_len=60000,
+            reachable=True, level='warning', summary='reachable', model_present=True, max_model_len=60000,
             notes=['Server runs at 60k instead of 150k – start the server with the full context? (until then kch uses the real value)'])
 
     async def scenario(p):
@@ -418,7 +418,7 @@ def test_wrong_checkpoint_blocks_the_task_and_input_while_busy_waits(repo, setup
 
     def health(profile, others=()):
         if state['wrong']:
-            return mp.Health(reachable=True, level='fehler', summary='wrong checkpoint loaded', model_present=True,
+            return mp.Health(reachable=True, level='error', summary='wrong checkpoint loaded', model_present=True,
                              checkpoint='Qwen3.8-27B-W4A16-AutoRound', checkpoint_ok=False,
                              hint='switch needs a restart of vllm-serving (only after confirmation)')
         return ok_health(profile)

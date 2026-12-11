@@ -655,5 +655,5 @@ class MCPHub:
 
     def report(self) -> list[dict]:
         """Per tool: server, name, schema size in characters and estimated tokens (3 chars/token)."""
-        return [{'server': t.server, 'werkzeug': t.wire, 'schema_zeichen': t.schema_chars,
-                 'schema_tokens_ca': t.schema_chars // 3} for t in self.tools]
+        return [{'server': t.server, 'tool': t.wire, 'schema_chars': t.schema_chars,
+                 'schema_tokens_approx': t.schema_chars // 3} for t in self.tools]

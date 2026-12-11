@@ -214,7 +214,7 @@ def k(tokens: Optional[int]) -> str:
 @dataclass
 class Health:
     reachable: bool = False
-    level: str = 'fehler'        # ok | warnung | fehler
+    level: str = 'error'        # ok | warning | error
     summary: str = ''
     served: list = field(default_factory=list)   # model ids the server offers
     model_present: Optional[bool] = None
@@ -279,7 +279,7 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
     entry = next((e for e in entries if e.get('id') == profile.model), None)
     health.model_present = entry is not None if entries else None
     if health.model_present is False:
-        health.level = 'fehler'
+        health.level = 'error'
         health.summary = f'model id {profile.model} missing (served: {", ".join(health.served) or "none"})'
         health.hint = (f'Another checkpoint/service loaded? {profile.switch}' if profile.switch else start_hint(profile))
         return health
@@ -315,9 +315,9 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
     elif not health.checkpoint and shared:
         health.notes.append('same service – checkpoint unknown')
     if health.checkpoint_ok is False:
-        health.level, health.summary = 'fehler', 'wrong checkpoint loaded'
+        health.level, health.summary = 'error', 'wrong checkpoint loaded'
     elif health.notes:
-        health.level, health.summary = 'warnung', 'reachable'
+        health.level, health.summary = 'warning', 'reachable'
     else:
         health.level, health.summary = 'ok', 'reachable'
     if profile.key_note:

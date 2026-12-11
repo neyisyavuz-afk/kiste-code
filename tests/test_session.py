@@ -213,8 +213,8 @@ def test_config_command_lists_tools(repo, capsys, tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))
     assert main(['config', '--repo', str(repo)]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert {'glob', 'apply_patch', 'diagnostics', 'proc_start', 'web_fetch'} <= set(data['_werkzeuge'])
-    assert 'web_search' not in data['_werkzeuge'] and data['_web_search'].startswith('hidden')
+    assert {'glob', 'apply_patch', 'diagnostics', 'proc_start', 'web_fetch'} <= set(data['_tools'])
+    assert 'web_search' not in data['_tools'] and data['_web_search'].startswith('hidden')
     assert data['api_key'] in ('', '***')
 
 

@@ -133,7 +133,7 @@ def offload_old_results(messages: list[dict], start: int, cfg: Config, store) ->
         content = msg.get('content') or ''
         if msg.get('role') != 'tool' or len(content) < OFFLOAD_MIN_CHARS or content.startswith(OFFLOAD_MARK):
             continue
-        ident = msg.get('_stored') or store.put(content, msg.get('_label', 'Werkzeugausgabe'))
+        ident = msg.get('_stored') or store.put(content, msg.get('_label', 'tool output'))
         msg['_stored'] = ident
         msg['content'] = store.reference(ident, store.get(ident), 'offloaded')
         count += 1

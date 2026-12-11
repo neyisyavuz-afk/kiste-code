@@ -145,7 +145,7 @@ def test_secrets_masked_in_config_and_profile_views(tmp_path, env_key, capsys, m
     monkeypatch.chdir(repo)
     assert main(['config', '--config', str(path), '--no-mcp', '--profile', 'openai-compatible', '--no-check']) == 0
     out = capsys.readouterr().out
-    assert env_key not in out and '"profil": "openai-compatible"' in out
+    assert env_key not in out and '"profile": "openai-compatible"' in out
     assert main(['model', 'list', '--config', str(path), '--no-check']) == 0
     out = capsys.readouterr().out
     assert env_key not in out and 'qwen38-stock' in out and 'local-moe-mini' in out and 'standard' in out
@@ -188,7 +188,7 @@ def test_short_server_window_is_a_warning_and_sets_the_budgets(tmp_path, env_key
         cfg = load_config(str(path))
         plist = mp.profiles(cfg.models, cfg)
         health = mp.check_health(mp.find(plist, 'qwen38-uncensored'), plist)
-        assert health.usable and health.level == 'warnung'
+        assert health.usable and health.level == 'warning'
         assert any('Server runs with 60k instead of 150k – start the server with the full context?' in n for n in health.notes)
         run_cfg, note = mp.served_window(cfg, health)
         assert run_cfg.context_window == 60000 and run_cfg.trigger_tokens == 60000 - 6000 - 60000 // 7 and note

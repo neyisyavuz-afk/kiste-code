@@ -88,7 +88,7 @@ def test_allowlist_filters_tools_and_schema_report():
     try:
         assert [t.name for t in hub.tools] == ['echo']
         report = hub.report()
-        assert report[0]['werkzeug'] == 'mcp__fake__echo' and report[0]['schema_tokens_ca'] > 10
+        assert report[0]['tool'] == 'mcp__fake__echo' and report[0]['schema_tokens_approx'] > 10
     finally:
         hub.close()
 

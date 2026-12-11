@@ -215,20 +215,20 @@ def show_config(args) -> int:
     names = [t['function']['name'] for t in build_registry(cfg, browser=browser_ok, search=search_ok).schemas()]
     _, used = project_instructions(repo, cfg.instructions_chars) if cfg.instructions else ('', [])
     data = cfg.public_dict()
-    data['_quellen'] = [str(p) for p in config_sources(args.config, repo)]
+    data['_sources'] = [str(p) for p in config_sources(args.config, repo)]
     from . import models as mp
     plist = mp.profiles(cfg.models, load_config(args.config, {'profile': mp.STANDARD},
                                                  repo=repo if repo.is_dir() else None))
     active = mp.find(plist, cfg.profile)
-    endpoint = {'profil': cfg.profile or mp.STANDARD, 'base_url': cfg.base_url, 'model': cfg.model,
+    endpoint = {'profile': cfg.profile or mp.STANDARD, 'base_url': cfg.base_url, 'model': cfg.model,
                 'context_window': cfg.context_window, 'api_key': '***' if cfg.api_key else 'none'}
     if active is not None and not getattr(args, 'no_check', False):
         probe = mp.Profile(**{**vars(active), 'base_url': cfg.base_url, 'model': cfg.model,
                               'context_window': cfg.context_window, 'api_key': cfg.api_key, 'headers': cfg.headers})
         health = mp.check_health(probe, plist)
         endpoint['health'] = mp.describe(probe, health) + (f' – {health.hint}' if health.hint else '')
-    data['_modell'] = endpoint
-    data['_werkzeuge'] = names
+    data['_model'] = endpoint
+    data['_tools'] = names
     data['_browser'] = ('available: ' if browser_ok else 'hidden: ') + browser_note
     data['_web_search'] = ('available: ' if search_ok else 'hidden: ') + search_note
     data['_web_fetch'] = 'available' if cfg.web else 'hidden: web = false'
@@ -237,17 +237,17 @@ def show_config(args) -> int:
     from .sandbox import Workspace
     gh_ok, gh_note = github_available(cfg, repo, git(Workspace(repo), 'rev-parse', '--is-inside-work-tree').returncode != 0)
     data['_github'] = ('available: ' if gh_ok else 'hidden: ') + gh_note
-    data['_berechtigungen'] = Permissions.from_config(cfg, repo).describe()
-    data['_vorgaben'] = used or 'none (.kch.md, AGENTS.md, CLAUDE.md, .cursorrules, ~/.config/kch/instructions.md)'
+    data['_permissions'] = Permissions.from_config(cfg, repo).describe()
+    data['_instructions'] = used or 'none (.kch.md, AGENTS.md, CLAUDE.md, .cursorrules, ~/.config/kch/instructions.md)'
     notes: list = []
     specs = [s for s in specs_from_config(cfg, notes) if s.enabled]
     if specs and not getattr(args, 'no_mcp', False):
         # schema sizes need the real tool lists; a display command never starts a ToolHive container
         hub = MCPHub(specs, notes=notes, cwd=str(repo), start_thv=False).start()
         try:
-            data['_werkzeuge'] = names + [t.wire for t in hub.tools]
-            data['_mcp'] = {'werkzeuge': hub.report(), 'hinweise': hub.notes,
-                            'schema_tokens_ca_gesamt': sum(t.schema_chars for t in hub.tools) // 3}
+            data['_tools'] = names + [t.wire for t in hub.tools]
+            data['_mcp'] = {'tools': hub.report(), 'notes': hub.notes,
+                            'schema_tokens_approx_total': sum(t.schema_chars for t in hub.tools) // 3}
         finally:
             hub.close()
     elif specs:
@@ -343,7 +343,7 @@ def mcp_command(args, out=None) -> int:
         for note in hub.notes:
             print(f'note: {note}', file=out)
         for item in hub.report():
-            print(f'  {item["werkzeug"]}: schema {item["schema_zeichen"]} chars ≈ {item["schema_tokens_ca"]} tokens', file=out)
+            print(f'  {item["tool"]}: schema {item["schema_chars"]} chars ≈ {item["schema_tokens_approx"]} tokens', file=out)
         print(f'Total ≈ {sum(t.schema_chars for t in hub.tools) // 3} tokens in the system part of every request.', file=out)
         if hub.notes:
             print(f'Server output: {log}', file=out)
