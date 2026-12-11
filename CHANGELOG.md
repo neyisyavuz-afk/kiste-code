@@ -3,6 +3,24 @@
 Notable changes to kch, condensed. Format loosely follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 Every fix listed here comes with a regression test (`tests/test_review_04*.py`, `tests/test_livetest*.py`, …).
 
+## Unreleased
+
+- **Everything is English now:** terminal UI, CLI messages, system prompt, tool descriptions, tool results and
+  hints, report, and docs (`docs/README.de.md` is gone; `docs/hermes-vergleich.md` is `docs/hermes-comparison.md`).
+  German input keeps working where kch reads it: `j`/`ja` for yes, permission sentences such as "du darfst
+  committen", and reports, notepads and stored outputs of sessions saved by older versions. Internal status values
+  (`abgeschlossen`, …) are unchanged. The prompts changed language: the measurements in the README were taken
+  with the German texts of 0.5.0.
+- **Renamed keys** in `kch config` output: `_sources`, `_model` (`profile`), `_tools`, `_permissions`,
+  `_instructions`, MCP report `tool`/`schema_chars`/`schema_tokens_approx`; model health levels `warning`/`error`.
+- **Bench:** T06 and T12 can be scored without Playwright's browser download or a Node with built-in type
+  stripping (`BENCH_CHROME`, `BENCH_NODE_TYPES`, see `bench/runner/README.md`); measured once each, plus two more
+  runs of T05/T13/T15/T18 for the spread (README).
+- **Live check** of the background handover, the notes turn with named `tool_choice` and its retry without
+  reasoning against Qwen 4: [`docs/live-paths.md`](docs/live-paths.md).
+- CI uses `actions/checkout` and `actions/setup-python` v7 (Node 24); `.gitleaks.toml` allows only the fake
+  secrets of the redaction tests.
+
 ## 0.5.0 – 2026-12-11
 
 - **A hanging command no longer blocks the model.** A `shell` or `run_tests` command still running after

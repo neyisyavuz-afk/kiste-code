@@ -175,7 +175,7 @@ size), 131k is enough; the sample is too small to claim one is better.
 One run per task, 2026-12-11. Hardware: one RTX 3090 Ti (24 GB), Ryzen 9 5900X, 128 GB RAM. `kch` 0.5.0,
 profile `qwen4` above (262k, `max_reply_tokens = 41000`, reasoning effort `high`, sandbox on), Qwen 4 35B-A3B
 UD-IQ4_XS on Strata. Tasks: the 18 tasks of [`bench/tasks`](bench/tasks) that can be scored here (T06 and T12 could not be scored on
-this host); scored by hidden acceptance tests that are not part of this
+this host at first; see below); scored by hidden acceptance tests that are not part of this
 repository, so these numbers cannot be reproduced from the repository alone. T14 needs a browser: scored with the
 system Chrome instead of Playwright's bundled Chromium. One sample per task – read the table as a description of
 this run, not as a rate.
@@ -205,6 +205,34 @@ In total 13 of 18 tasks solved, 5 partly; 352 of 366 hidden tests pass; 74 minut
 Prompt tokens are summed over all requests (the server's prefix cache serves most of them). No task reached the
 compaction threshold at 262k, and no command had to be handed over to the background in this run (in an earlier
 run with 0.4.5, a hanging test blocked T05 for over an hour; see the changelog for 0.5.0).
+
+**T06 and T12**, scored later the same day once the bench could run them (Playwright with the system Chrome for
+T06; type stripping with amaro for a Node build without it for T12, see [`bench/runner/README.md`](bench/runner/README.md)),
+one run each: T06 web notes solved 9/9 (375 s, 54 requests, largest prompt 81k), T12 TypeScript CLI solved 21/21
+(140 s, 20 requests, 47k).
+
+### Spread over three runs (four long tasks)
+
+T05, T13, T15 and T18 – the four tasks with the most requests in the table above – ran two more times on
+2026-12-11 with the same profile and settings (runs 2 and 3 with the final 0.5.0 commit; run 1 is the table
+above). n = 3 per task: this shows how much one run can differ, it is not a rate.
+
+| Task | Hidden tests (run 1 / 2 / 3) | Time | Model requests | Largest prompt |
+|---|---|---|---|---|
+| T05 CLI | 13/13 · 13/13 · 13/13 | 235–565 s | 36–69 | 70–122k |
+| T13 consolidation | 21/21 · 21/21 · 21/21 | 180–320 s | 36–66 | 94–141k |
+| T15 onboarding | 19/22 · 20/22 · 2/22 | 285–385 s | 9–69 | 33–131k |
+| T18 correlation | 20/21 · 21/21 · 21/21 | 220–600 s | 23–87 | 68–153k |
+
+8 of 12 runs solved their task, 3 solved it in part (1–3 hidden tests open), 1 did not; time per task varies by a
+factor of up to 2.7 between runs. The one outlier, T15 run 3, stopped after 9 requests: three replies in a row consisted only of
+reasoning (15–30k tokens each, no text and no tool call), and kch ended the task visibly after the third
+(“3× in a row no usable answer”, exit 3, session resumable) instead of looping. In run 2 of T05 a test script that waited
+for stdin hung; after `shell_background_s` (180 s) kch handed it over as background process `P1`, and the model
+stopped it with `proc_stop` in the next step and went on.
+
+All numbers on this page were measured with 0.5.0, whose prompts and tool texts were still German; the English
+texts that followed have not been benchmarked yet.
 
 ## Known quirks of small local models (seen with Qwen 4) and what kch does about them
 

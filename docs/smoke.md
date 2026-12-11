@@ -62,3 +62,6 @@ Chat smoke test (interactive): `~/.venvs/kch/bin/kch chat --repo /tmp/kch-smoke`
 5. `/exit` ends the session (the state stays saved); `kch resume last` continues with the same profile.
 
 Do not write keys into reports or logs.
+
+Three rarer paths (a hanging command handed to the background, the notes turn with a named `tool_choice`, its
+retry without reasoning) have their own repeatable live scenarios: [`live-paths.md`](live-paths.md).
