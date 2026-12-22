@@ -4,11 +4,10 @@ The client sends the conversation as it is stored: assistant turns keep their
 ``reasoning_content`` (clean replay). The one exception is ``strip_reasoning=True``, which the
 agent uses only for the retry of a notes turn that failed on a real context-length error.
 
-vLLM with ``--reasoning-parser qwen3`` returns reasoning in ``reasoning_content`` (newer versions:
-``reasoning``; both are read, and with ``reasoning_field = "auto"`` replayed in the key the server
-used) and, with ``--tool-call-parser qwen3_coder``, structured ``tool_calls``. When a
-server returns tool calls as text (``<tool_call>`` blocks), they are parsed here, so the loop
-always sees one shape.
+Consistent with the backend manifest, reasoning is read from ``reasoning_content`` or ``reasoning``
+(both are read, and with ``reasoning_field = "auto"`` replayed in the key the server used) and tool
+calls are read from structured ``tool_calls`` or from text markup (``<tool_call>`` blocks), so the
+loop always sees one shape.
 """
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ from .redact import redact
 
 
 def _local(url: str) -> bool:
-    """A model server on this machine or in the LAN (own vLLM), not a remote provider."""
+    """A model server on this machine or in the LAN, not a remote provider."""
     import ipaddress
     from urllib.parse import urlparse
     host = urlparse(url).hostname or ''
@@ -50,7 +49,7 @@ class ContextLengthError(ModelError):
 
     @property
     def window(self) -> Optional[int]:
-        """The served window named in vLLM's message ("maximum context length is N tokens")."""
+        """The served window named in the server's message ("maximum context length is N tokens")."""
         m = re.search(r'maximum context length is (\d+)', str(self))
         return int(m.group(1)) if m else None
 
@@ -112,8 +111,8 @@ def load_arguments(raw: str):
 def normalize_arguments(raw) -> tuple[str, Optional[str]]:
     """(arguments to store and replay, the raw text if it was unusable).
 
-    The stored assistant turn is sent back with every request; vLLM ``json.loads`` each
-    ``arguments`` (strict) for the chat template and answers HTTP 400 when that fails – one broken
+    The stored assistant turn is sent back with every request; the server's chat template parses each
+    ``arguments`` strictly and answers HTTP 400 when that fails – one broken
     call would break every later request of the session. So: a valid object stays byte-identical,
     a tolerant parse (raw newlines in strings) is stored re-encoded, anything else is stored as
     ``{}`` and the raw text goes to the error message for the model."""
@@ -151,11 +150,11 @@ def _xml_call(func: re.Match) -> ToolCall:
 
 
 def parse_text_tool_calls(content: str) -> tuple[str, list[ToolCall]]:
-    """Tool calls written as text (JSON or qwen3_coder XML, with or without the ``<tool_call>``
+    """Tool calls written as text (JSON or XML, with or without the ``<tool_call>``
     wrapper) -> (remaining text, calls)."""
     calls: list[ToolCall] = []
     blocks = _TOOL_BLOCK.findall(content)
-    # qwen3_coder XML without the wrapper – only as the end of the reply (like a call), not a
+    # XML without the wrapper – only as the end of the reply (like a call), not a
     # report that merely mentions the format in its text.
     if not blocks and '<function=' in content and content.rstrip().endswith('</function>'):
         calls = [_xml_call(m) for m in _XML_FUNC.finditer(content)]
@@ -203,7 +202,7 @@ def _wire_call(c: dict) -> ToolCall:
                     fn.get('arguments') or '{}')
 
 
-def reply_from_payload(payload: dict) -> Reply:
+def reply_from_payload(payload: dict, tool_call_format: str = 'auto') -> Reply:
     try:
         choice = payload['choices'][0]
     except (KeyError, IndexError, TypeError):
@@ -228,7 +227,7 @@ def reply_from_payload(payload: dict) -> Reply:
     raw_calls = msg.get('tool_calls') if isinstance(msg.get('tool_calls'), list) else []
     # A null element (or one without a function) carries no call; a null name is an empty one.
     calls = [_wire_call(c) for c in raw_calls if isinstance(c, dict) and isinstance(c.get('function'), dict)]
-    if not calls and ('<tool_call>' in content or '<function=' in content):
+    if not calls and tool_call_format != 'openai' and ('<tool_call>' in content or '<function=' in content):
         content, calls = parse_text_tool_calls(content)
     usage = _dict(payload.get('usage'))
     cached = _dict(usage.get('prompt_tokens_details')).get('cached_tokens')
@@ -243,7 +242,7 @@ def wire_messages(messages: Iterable[dict], replay_reasoning: bool = True,
                   field: str = 'auto') -> list[dict]:
     """Messages as sent. Stored reasoning lives in ``reasoning_content``; ``field`` names the key
     the server's chat template reads (``reasoning_content``, ``reasoning``, ``both``) or ``auto``:
-    the key the server itself returned this turn's reasoning in (vLLM versions differ)."""
+    the key the server itself returned this turn's reasoning in (server versions differ)."""
     out = []
     for msg in messages:
         clean = {k: v for k, v in msg.items() if not k.startswith('_')}
@@ -535,7 +534,9 @@ class OpenAIChatModel:
         headers = {'Content-Type': 'application/json', **{str(k): str(v) for k, v in (cfg.headers or {}).items()}}
         if cfg.api_key:
             headers['Authorization'] = f'Bearer {cfg.api_key}'
-        url = cfg.base_url.rstrip('/') + '/chat/completions'
+        from .backends import endpoint_url, tool_call_format
+        url = endpoint_url(cfg)
+        self._tool_call_format = tool_call_format(cfg)
         with self._lock:
             self._active = True
             self._aborted.clear()
@@ -563,12 +564,12 @@ class OpenAIChatModel:
                             payload = json.loads(resp.read().decode('utf-8'))
                 finally:
                     self._check_abort()
-                return reply_from_payload(payload)
+                return reply_from_payload(payload, getattr(self, '_tool_call_format', 'auto'))
             except urllib.error.HTTPError as err:
                 text = redact(err.read().decode('utf-8', 'replace'))
                 if err.code == 400 and any(h in text.lower() for h in _LENGTH_HINTS):
                     raise ContextLengthError(text[:500]) from None
-                if err.code >= 500:  # vLLM: an engine crash (CUDA out of memory) answers 500
+                if err.code >= 500:  # an engine crash (e.g. out of memory) answers 500
                     server_error = _server_error(cfg, url, err.code, text)
                     if attempt < self.retries:
                         self._back_off(delay)
@@ -577,7 +578,7 @@ class OpenAIChatModel:
                     raise ModelError(server_error) from None
                 raise ModelError(f'HTTP {err.code} from {url}: {text[:500]}') from None
             except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, OSError) as err:
-                if attempt < self.retries:  # a restarting vLLM: 2+4+8+16+32 s
+                if attempt < self.retries:  # a restarting local server: 2+4+8+16+32 s
                     self._back_off(delay)
                     delay *= 2
                     continue
@@ -590,9 +591,11 @@ class OpenAIChatModel:
 
 
 def _server_error(cfg: Config, url: str, code: int, text: str) -> str:
+    from .backends import manifest_for
     from .models import server_error_hint
     hint = server_error_hint(cfg)
-    what = 'check the vLLM log (e.g. CUDA out of memory)' if _local(url) else 'check the provider status/log'
+    from_hint = manifest_for(cfg).log_hint
+    what = from_hint or ('check the server log' if _local(url) else 'check the provider status/log')
     return f'Model server error {code} – {what}' + (f'; {hint}' if hint else '') + f'. Reply from {url}: {text[:500]}'
 
 

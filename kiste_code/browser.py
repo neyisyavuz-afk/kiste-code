@@ -174,7 +174,11 @@ class BrowserSession:
             pass
 
     def _add(self, kind: str, text: str, where: str = '') -> None:
-        self.events.append({'n': len(self.events) + 1, 'kind': kind, 'text': text[:2000], 'where': where})
+        cut = len(text) > 2000
+        self.events.append({'n': len(self.events) + 1, 'kind': kind,
+                            'text': text[:2000] + (f' …[+{len(text) - 2000} chars cut at 2000; '
+                                                  'browser_eval may repeat the value]' if cut else ''),
+                            'where': where})
 
     def close(self) -> None:
         """Shut the browser down on its own thread, then end that thread."""
@@ -288,6 +292,7 @@ LAYOUT_PROBE = r'''() => {
           cut_count: innermost.length,
           wide: wide.filter(el => !wide.some(o => o !== el && o.contains(el))).slice(0, 10)
                     .map(el => [label(el), Math.round(el.getBoundingClientRect().right)]),
+          wide_count: wide.filter(el => !wide.some(o => o !== el && o.contains(el))).length,
           overlaps: over};
 }'''
 
@@ -298,8 +303,13 @@ def layout_text(data: dict, errors: int = 0) -> str:
     lines = [f'Layout facts (viewport {w}x{h}):']
     page = data.get('page_width') or 0
     if page > (w or 0) + 1:
-        wide = ', '.join(f'{name} (right edge at {right}px)' for name, right in data.get('wide') or [])
-        lines.append(f'- horizontal overflow: page {page}px wide in a {w}px window' + (f'; sticking out: {wide}' if wide else ''))
+        wide_data = data.get('wide') or []
+        wide = ', '.join(f'{name} (right edge at {right}px)' for name, right in wide_data)
+        wide_more = (data.get('wide_count') or len(wide_data)) - len(wide_data)
+        suffix = (f' … {wide_more} more (full list: browser_eval measures all elements)'
+                  if wide_more > 0 else '')
+        lines.append(f'- horizontal overflow: page {page}px wide in a {w}px window'
+                     + (f'; sticking out: {wide}{suffix}' if wide else ''))
     else:
         lines.append('- no horizontal overflow')
     cut = data.get('cut') or []
@@ -307,19 +317,25 @@ def layout_text(data: dict, errors: int = 0) -> str:
         more = (data.get('cut_count') or len(cut)) - len(cut)
         lines.append('- content wider than its element (scrollWidth > clientWidth): '
                      + ', '.join(f'{name} {sw}>{cw}px (overflow-x {ov})' for name, sw, cw, ov in cut)
-                     + (f' … {more} more' if more > 0 else ''))
+                     + (f' … {more} more (full list: browser_eval measures all elements)' if more > 0 else ''))
     else:
         lines.append('- no element with content wider than the element')
     over = data.get('overlaps') or []
-    lines.append('- overlaps: ' + ('; '.join(f'{a} ↔ {b} ({ow}x{oh}px)' for a, b, ow, oh in over) if over else 'none'))
+    over_cap = ' (list capped at 10; browser_eval measures more overlaps)' if len(over) >= 10 else ''
+    lines.append('- overlaps: ' + ('; '.join(f'{a} ↔ {b} ({ow}x{oh}px)' for a, b, ow, oh in over) if over else 'none')
+                 + over_cap)
     lines.append(f'- console errors so far: {errors}')
     return '\n'.join(lines)
+
+
+# Also the pattern in the tool schema (plain character classes: every server's grammar understands them).
+VIEWPORT = r'^ *([0-9]{2,5}) *[x×] *([0-9]{2,5}) *$'
 
 
 def _viewport(text) -> Optional[tuple[int, int]]:
     if text in (None, ''):
         return None
-    m = re.match(r'^\s*(\d{2,5})\s*[x×]\s*(\d{2,5})\s*$', str(text))
+    m = re.match(VIEWPORT, str(text))
     if not m:
         raise ToolError(f'got viewport {text!r}; allowed: WIDTHxHEIGHT in pixels, e.g. "390x844" (phone) or "1280x900"')
     return int(m.group(1)), int(m.group(2))

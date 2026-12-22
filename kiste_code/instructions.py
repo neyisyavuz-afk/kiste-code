@@ -45,15 +45,20 @@ def _fit(text: str, limit: int, where: str, store=None) -> str:
         tail_n += 1
     head_n = max(head_n, 1)
     head, tail = '\n'.join(lines[:head_n]), '\n'.join(lines[len(lines) - tail_n:]) if tail_n else ''
-    if len(head) > limit * 7 // 10:  # one very long first line: its start
-        head = head[:limit * 7 // 10]
+    cut_line = len(head) > limit * 7 // 10
+    if cut_line:  # one very long first line: its start, said as cut
+        head = head[:limit * 7 // 10] + '…'
     skipped = len(lines) - head_n - tail_n
     if store is not None:
         ident = store.put(text, f'Instructions {where}')
-        call = f"read_output(id='{ident}', offset={head_n + 1})"
+        call = f"read_output(id='{ident}', offset={1 if cut_line else head_n + 1})"
     else:
-        call = f'read_file(path={where!r}, offset={head_n + 1})'
-    return f'{head}\n…[{skipped} lines skipped – read with {call}]…\n{tail}'
+        call = f'read_file(path={where!r}, offset={1 if cut_line else head_n + 1})'
+    if cut_line:
+        middle = f'first line cut at {limit * 7 // 10} chars' + (f'; {skipped} lines skipped' if skipped else '')
+    else:
+        middle = f'{skipped} lines skipped'
+    return f'{head}\n…[{middle} – read with {call}]…\n{tail}'
 
 
 def _strip_frontmatter(text: str) -> str:

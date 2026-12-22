@@ -10,7 +10,8 @@ Rules (from the KIste agent runtime: the model authors its own state, replay sta
   turns are never touched. If that brings the prompt below the low-water mark, done.
 * Step 2 – compaction: a notes turn first (the model updates its own notepad; only notes_write
   runs), then the context becomes system + task + boundary (notepad verbatim + system facts) +
-  the recent tail in whole turn groups (assistant turn with its tool results, reasoning kept).
+  the recent tail in whole turn groups (assistant turn with its tool results, reasoning kept). The
+  human's task messages have a budget of their own; what leaves the context is stored and named there.
   No summary is written by anyone but the model itself.
 """
 from __future__ import annotations
@@ -23,6 +24,17 @@ from .config import ESTIMATE_CHARS_PER_TOKEN, Config
 
 OFFLOAD_MIN_CHARS = 600
 OFFLOAD_MARK = ('[offloaded', '[ausgelagert')  # also the German stub of older sessions
+CORE_CHARS = 160  # one short core line per dropped tool result at a boundary (the full text stays stored)
+BOUNDARY_LISTS_CHARS = 4000  # one budget for the boundary's earlier-results cores and read register
+
+
+def condense_tool_result(text: str, max_chars: int = CORE_CHARS) -> str:
+    """The short core of a tool result: its first meaningful line, shortened with a marker."""
+    lines = [ln.strip() for ln in (text or '').splitlines() if ln.strip()]
+    core = lines[0] if lines else '(empty)'
+    if len(core) > max_chars:
+        core = core[:max_chars - 1] + '…'
+    return core
 
 
 IMAGE_CHARS = 4500  # planning value for one screenshot (~1500 tokens) until the usage anchor measures it
@@ -134,6 +146,8 @@ def offload_old_results(messages: list[dict], start: int, cfg: Config, store) ->
         if msg.get('role') != 'tool' or len(content) < OFFLOAD_MIN_CHARS or content.startswith(OFFLOAD_MARK):
             continue
         ident = msg.get('_stored') or store.put(content, msg.get('_label', 'tool output'))
+        msg.setdefault('_core', condense_tool_result(content))
+        msg.setdefault('_chars', len(content))
         msg['_stored'] = ident
         msg['content'] = store.reference(ident, store.get(ident), 'offloaded')
         count += 1
@@ -142,22 +156,37 @@ def offload_old_results(messages: list[dict], start: int, cfg: Config, store) ->
 
 
 def select_tail(messages: list[dict], start: int, budget_tokens: int, ratio: float = 1.0) -> list[dict]:
-    """Recent whole groups within ``budget_tokens`` (at least the last group), measured like the whole prompt: the
-    character estimate scaled by the ratio measured for this model (Meter.ratio)."""
-    tail: list[dict] = []
-    used = 0
+    """Recent whole groups within ``budget_tokens`` (at least the newest model step), measured like the whole prompt: the
+    character estimate scaled by the ratio measured for this model (Meter.ratio). Task messages of the human are
+    preferred: newest first, within a budget of the same size of their own – none when the newest does not fit (the
+    boundary then names it as the current task, and no older task may follow it). Everything else (screenshots and
+    nudges of the loop included) shares the normal budget. Collected backwards then flattened once, so
+    selecting across many groups stays linear in the message count."""
+    selected: list[list[dict]] = []
+    used = used_tasks = 0
+    full = has_step = False
+    task_budget = budget_tokens
     for a, b in reversed(turn_groups(messages, start)):
         group = messages[a:b]
         if any(m.get('_notes_turn') or m.get('_boundary') for m in group):
             continue
         size = int(sum(msg_chars(m) for m in group) / ESTIMATE_CHARS_PER_TOKEN * ratio)
-        if tail and used + size > budget_tokens:
-            break
-        tail[:0] = group
+        if group[0].get('_task'):
+            if used_tasks + size <= task_budget:
+                selected.append(group)
+                used_tasks += size
+            elif not used_tasks:
+                task_budget = 0
+            continue
+        if has_step and (full or used + size > budget_tokens):
+            full = True
+            continue
+        selected.append(group)
         used += size
+        has_step = has_step or group[0].get('role') == 'assistant'
     # A tail must not begin with tool results or a dangling user hint of the loop; it may begin
     # with an assistant turn (the boundary message precedes it).
-    return tail
+    return [m for group in reversed(selected) for m in group]
 
 
 def tools_chars(schemas: list[dict]) -> int:

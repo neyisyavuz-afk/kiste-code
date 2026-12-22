@@ -324,7 +324,8 @@ def t_web_fetch(ctx: ToolContext, a: dict) -> str:
     capped = len(body) > MAX_DOWNLOAD_BYTES
     kind, text = page_to_text(ctype, body[:MAX_DOWNLOAD_BYTES], final)
     head = (f'{final} – HTTP {status}, {kind}, {len(text)} characters'
-            + (f' (download truncated at {MAX_DOWNLOAD_BYTES // 1048576} MB)' if capped else ''))
+            + (f' (download truncated at {MAX_DOWNLOAD_BYTES // 1048576} MB; rest not downloaded: '
+               f'shell curl "{final}" with a Range header or wget for the full file)' if capped else ''))
     result = stored_head(ctx, head + '\n', redact(text) if ctx.cfg.redact_secrets else text, f'web_fetch({final})')
     if 200 <= status < 300:
         ctx.web_cache[url] = (time.time(), result)
@@ -354,7 +355,8 @@ def _search(cfg, query: str, count: int, timeout: float) -> list[dict]:
         url = cfg.search_url.rstrip('/') + '/search?' + urllib.parse.urlencode({'q': query, 'format': 'json'})
         _, _, body, _ = fetch(url, timeout, {'Accept': 'application/json'})
         rows = json.loads(body).get('results', [])
-        return [{'title': r.get('title', ''), 'url': r.get('url', ''), 'snippet': r.get('content', '')} for r in rows[:count]]
+        return [{'title': r.get('title', ''), 'url': r.get('url', ''), 'snippet': r.get('content', '')}
+                for r in rows[:count]]
     if provider == 'brave':
         url = 'https://api.search.brave.com/res/v1/web/search?' + urllib.parse.urlencode({'q': query, 'count': count})
         _, _, body, _ = fetch(url, timeout, {'Accept': 'application/json', 'X-Subscription-Token': cfg.search_api_key})
@@ -383,6 +385,14 @@ def t_web_search(ctx: ToolContext, a: dict) -> str:
         raise ToolError(f'web_search ({cfg.search_provider}): {getattr(err, "reason", err)}') from None
     if not rows:
         return f'No results for {a["query"]!r}'
-    lines = [f'{n}. {r["title"].strip()}\n   {r["url"]}\n   {_one_line(r["snippet"])[:300]}'
-             for n, r in enumerate(rows, 1)]
-    return f'Results for {a["query"]!r} ({cfg.search_provider}):\n' + '\n'.join(lines) + '\nRead pages with web_fetch(url=...).'
+    cut = False
+    lines = []
+    for n, r in enumerate(rows, 1):
+        snippet = _one_line(r['snippet'])
+        if len(snippet) > 300:
+            cut = True
+            snippet = snippet[:300] + '…[cut]'
+        lines.append(f'{n}. {r["title"].strip()}\n   {r["url"]}\n   {snippet}')
+    tail = ('\n(snippets cut at 300 characters; web_fetch(url=...) reads the full page)'
+            if cut else '')
+    return f'Results for {a["query"]!r} ({cfg.search_provider}):\n' + '\n'.join(lines) + '\nRead pages with web_fetch(url=...).' + tail

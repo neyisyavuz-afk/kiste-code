@@ -56,7 +56,9 @@ def _gh(ctx, *args: str, data: Optional[str] = None) -> str:
     proc = subprocess.run(['gh', *args], cwd=ctx.ws.repo, capture_output=True, text=True, errors='replace',
                           input=data, env=_env())
     if proc.returncode:
-        err = (proc.stderr or proc.stdout).strip()[:600]
+        full = (proc.stderr or proc.stdout).strip()
+        err = full[:600] + (f'…[+{len(full) - 600} chars; full: shell gh {" ".join(args)}]'
+                            if len(full) > 600 else '')
         hint = (' – gh auth login in the terminal (human)' if 'auth' in err.lower() or 'login' in err.lower() else '')
         raise GitHubError(f'gh {" ".join(args[:3])}: {err}{hint}')
     return proc.stdout
@@ -130,27 +132,45 @@ def pr_view(ctx, a: dict) -> str:
     number = _number(a)
     pr = _json(ctx, 'pr', 'view', *([number] if number else []), '--json',
                'number,title,state,url,author,body,baseRefName,headRefName,files,reviews,comments,statusCheckRollup')
-    lines = [f'PR #{pr["number"]}: {pr["title"]} [{pr["state"]}] {pr.get("headRefName")} → {pr.get("baseRefName")}',
+    num = pr['number']
+    lines = [f'PR #{num}: {pr["title"]} [{pr["state"]}] {pr.get("headRefName")} → {pr.get("baseRefName")}',
              f'{pr.get("url")} by {(pr.get("author") or {}).get("login", "?")}', '']
     body = (pr.get('body') or '').strip()
     if body:
-        lines += ['Description:', body[:3000], '']
+        lines.append('Description:')
+        if len(body) > 3000:
+            lines.append(body[:3000] + f'…[body cut: {len(body)} chars, showing 3000; full: shell gh pr view {num} '
+                                       '--json body -q .body]')
+        else:
+            lines.append(body)
+        lines.append('')
     files = pr.get('files') or []
-    lines.append(f'Files ({len(files)}): ' + ', '.join(f'{f["path"]} (+{f.get("additions", 0)}/−{f.get("deletions", 0)})'
-                                                       for f in files[:40]))
+    files_text = ', '.join(f'{f["path"]} (+{f.get("additions", 0)}/−{f.get("deletions", 0)})' for f in files[:40])
+    if len(files) > 40:
+        files_text += (f', … +{len(files) - 40} more files; full: shell gh pr view {num} --json files -q '
+                       '".files[].path"')
+    lines.append(f'Files ({len(files)}): {files_text}')
     for r in pr.get('reviews') or []:
         if r.get('body') or r.get('state') not in ('COMMENTED',):
-            lines.append(f'Review {(r.get("author") or {}).get("login", "?")}: {r.get("state")} – {(r.get("body") or "").strip()[:500]}')
+            rbody = (r.get('body') or '').strip()
+            cut = rbody[:500] + (f'…[+{len(rbody) - 500} chars; full: shell gh pr view {num} --json reviews]'
+                                 if len(rbody) > 500 else '')
+            lines.append(f'Review {(r.get("author") or {}).get("login", "?")}: {r.get("state")} – {cut}')
     repo = _json(ctx, 'repo', 'view', '--json', 'nameWithOwner')['nameWithOwner']
-    inline = _json(ctx, 'api', f'repos/{repo}/pulls/{pr["number"]}/comments', '--paginate')
+    inline = _json(ctx, 'api', f'repos/{repo}/pulls/{num}/comments', '--paginate')
     if inline:
         lines.append(f'Review comments in the code ({len(inline)}):')
         for c in inline:
             line = c.get('line') or c.get('original_line') or '?'
-            lines.append(f'- {c.get("path")}:{line} {(c.get("user") or {}).get("login", "?")}: '
-                         f'{(c.get("body") or "").strip()[:500]}')
+            cbody = (c.get('body') or '').strip()
+            cut = cbody[:500] + (f'…[+{len(cbody) - 500} chars; full: shell gh api '
+                                 f'repos/{repo}/pulls/{num}/comments]' if len(cbody) > 500 else '')
+            lines.append(f'- {c.get("path")}:{line} {(c.get("user") or {}).get("login", "?")}: {cut}')
     for c in pr.get('comments') or []:
-        lines.append(f'Comment {(c.get("author") or {}).get("login", "?")}: {(c.get("body") or "").strip()[:500]}')
+        cbody = (c.get('body') or '').strip()
+        cut = cbody[:500] + (f'…[+{len(cbody) - 500} chars; full: shell gh pr view {num} --json comments]'
+                             if len(cbody) > 500 else '')
+        lines.append(f'Comment {(c.get("author") or {}).get("login", "?")}: {cut}')
     checks = _checks_lines(pr.get('statusCheckRollup'))
     if checks:
         lines += ['Checks:'] + checks
@@ -170,12 +190,14 @@ def ci_log(ctx, a: dict) -> str:
         raise GitHubError(f'run_id: got {run_id!r}; allowed: the number of a workflow run (gh run list)')
     if not run_id:
         branch = _git(ctx, 'rev-parse', '--abbrev-ref', 'HEAD')
+        # only the last 20 runs are listed when no run_id is given: say so instead of pretending it is all
         runs = _json(ctx, 'run', 'list', '--branch', branch, '--limit', '20', '--json',
                      'databaseId,conclusion,status,workflowName,displayTitle,url')
         failed = [r for r in runs or [] if r.get('conclusion') in ('failure', 'timed_out', 'cancelled', 'startup_failure')]
         if not failed:
             states = ', '.join(f'{r.get("workflowName")}: {r.get("conclusion") or r.get("status")}' for r in (runs or [])[:5])
-            return f'No failed run on {branch} (last: {states or "none"}).'
+            return (f'No failed run on {branch} among the last 20 runs (last: {states or "none"}); '
+                    f'older runs: shell gh run list --branch {branch} --limit 100)')
         run_id = str(failed[0]['databaseId'])
         head = f'Run {run_id} ({failed[0].get("workflowName")}: {failed[0].get("displayTitle")}) – {failed[0].get("url")}\n'
     else:
@@ -187,8 +209,11 @@ def ci_log(ctx, a: dict) -> str:
         start = max(0, marked[0] - 20)
         shown = lines[start:start + LOG_LINES // 2] + ['…'] + lines[-LOG_LINES // 2:]
     else:
-        shown = lines[-LOG_LINES:]
-    return head + f'Failed steps ({len(lines)} lines, showing {len(shown)}):\n' + '\n'.join(shown)
+        shown = lines[-LOG_LINES:] if len(lines) > LOG_LINES else lines
+    omitted = max(0, len(lines) - sum(1 for s in shown if s != '…'))
+    tail = (f'\n… {omitted} of {len(lines)} log lines omitted; full log: shell gh run view {run_id} --log-failed'
+            if omitted else '')
+    return head + f'Failed steps ({len(lines)} lines, showing {len(shown)}):\n' + '\n'.join(shown) + tail
 
 
 def _list(ctx, kind: str, a: dict) -> str:
@@ -209,11 +234,18 @@ def issue_view(ctx, a: dict) -> str:
     if not number:
         raise GitHubError('issue_view needs number (the number of the issue)')
     issue = _json(ctx, 'issue', 'view', number, '--json', 'number,title,state,url,author,body,labels,comments')
-    lines = [f'Issue #{issue["number"]}: {issue["title"]} [{issue["state"]}] – {issue.get("url")}',
-             'Labels: ' + (', '.join(lab['name'] for lab in issue.get('labels') or []) or 'none'), '',
-             (issue.get('body') or '').strip()[:4000]]
+    num = issue['number']
+    raw_body = (issue.get('body') or '').strip()
+    body = raw_body if len(raw_body) <= 4000 else (
+        raw_body[:4000] + f'…[body cut: {len(raw_body)} chars, showing 4000; full: shell gh issue view {num} '
+                          '--json body -q .body]')
+    lines = [f'Issue #{num}: {issue["title"]} [{issue["state"]}] – {issue.get("url")}',
+             'Labels: ' + (', '.join(lab['name'] for lab in issue.get('labels') or []) or 'none'), '', body]
     for c in issue.get('comments') or []:
-        lines.append(f'\nComment {(c.get("author") or {}).get("login", "?")}: {(c.get("body") or "").strip()[:1500]}')
+        cbody = (c.get('body') or '').strip()
+        cut = cbody[:1500] + (f'…[+{len(cbody) - 1500} chars; full: shell gh issue view {num} --json comments]'
+                              if len(cbody) > 1500 else '')
+        lines.append(f'\nComment {(c.get("author") or {}).get("login", "?")}: {cut}')
     return '\n'.join(lines)
 
 

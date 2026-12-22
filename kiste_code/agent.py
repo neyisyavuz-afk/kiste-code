@@ -19,7 +19,8 @@ from . import prompt
 from .browser import BrowserSession, browser_available
 from .checkpoints import Checkpoints
 from .config import ESTIMATE_CHARS_PER_TOKEN, Config
-from .context import Meter, estimate_tokens, offload_old_results, select_tail, tools_chars
+from .context import (BOUNDARY_LISTS_CHARS, Meter, condense_tool_result, estimate_tokens, offload_old_results,
+                      select_tail, tools_chars)
 from .finalcheck import Finding, info_points, run_checks
 from .instructions import DirectoryHints, project_instructions
 from . import __version__
@@ -31,6 +32,8 @@ from .storage import OutputStore
 from .tools import (EMPTY_TREE, ENV_PATHSPEC, Probe, RunFacts, TestRun, ToolContext, ToolError, build_registry, changed_files, commit_range, committed_since,
                     detect_test_command, file_hash, git, git_env, missing_test_setup, path_list, project_python, take_snapshot)
 from .mcp import MCPHub, specs_from_config
+from .mentions import ATTACHED_HEAD
+from .prompt import FOLLOWUP_HEAD
 from .web import search_available
 
 PATH_ARGS = ('path', 'paths', 'cwd')
@@ -66,6 +69,7 @@ def shadow_size_note(root: Path) -> str:
 
 
 
+TASK_MIN_CHARS = 2000  # a very long task text keeps at least this much (beginning and end) at a compaction
 BOUNDARY_STAT_FILES = 40  # files of the diff stat and new files named at the boundary (H4)
 COLLECT_TIMEOUT_S = 120  # kcode's own count at the start (pytest --collect-only), not a limit of the model
 
@@ -115,6 +119,19 @@ def loaded_messages(messages: list[dict]) -> list[dict]:
 class ReplyLoopError(ModelError):
     """The run stopped visibly on an observed stall (replies cut at the limit again and again, steps without any new
     result, replies that stay unusable); the session stays resumable."""
+
+
+def _result_importance(label: str, core: str) -> int:
+    """Order cores at the boundary by usefulness: errors/tests/edits before plain reads."""
+    low = f'{label} {core}'.lower()
+    if core.lower().startswith('error:') or 'refused' in low or 'failed' in low or ' red' in low:
+        return 0
+    if any(name in label for name in ('edit_file', 'write_file', 'multi_edit', 'apply_patch', 'run_tests', 'git_diff')):
+        return 1
+    if any(name in label for name in ('read_file', 'search', 'glob', 'outline', 'read_output', 'git_status',
+                                      'git_log')):
+        return 3
+    return 2
 
 
 STATUS_LABELS = {'abgeschlossen': 'completed', 'abgeschlossen_mit_offenen_punkten': 'completed with open points',
@@ -219,13 +236,14 @@ class Agent:
                                procs=ProcessManager(self.shell, self.run_dir),
                                browser=BrowserSession(cfg, self.run_dir, self.ws.repo, self.shell.localnet)
                                if self.browser_ok else None,
-                               progress=self.facts_text, finish_answer=self._finish_answer)
+                               progress=self.facts_text, finish_answer=self._finish_answer, notify=self._say)
         self.ctx.procs.on_adopt = self._handed_over
         self.instructions, self.instruction_files = (project_instructions(self.ws.repo, cfg.instructions_chars, self.store)
                                                      if cfg.instructions else ('', []))
         self.hints = DirectoryHints(self.ws.repo, cfg.instructions_chars, enabled=cfg.instructions, store=self.store)
         self.failures: dict = {}
         self.tasks: list[str] = []
+        self.shown_rule_hints: set = set()  # (kind, call key) said once per context segment
         self.closed = False
         # kcode run (headless): no human reads a plain answer, so it gets the final check's facts once. In chat and
         # TUI a plain answer ends the turn as in Hermes (it may be a real question to the human).
@@ -238,6 +256,7 @@ class Agent:
         self.stuck_after_compaction = False
         self.repeats: dict = {}  # (name, arguments) -> (result hash, times in a row)
         self.seen_results: set = set()  # (name, arguments, result hash) of the task: progress is a new one
+        self.core_records: dict[str, dict] = {}  # stored output cores kept across compactions (bounded at the boundary)
         self.step_progress = False
         self.used = 0          # model steps of the running task (max_steps, correction_steps when the human sets them)
         self.correction_used: Optional[int] = None
@@ -312,17 +331,25 @@ class Agent:
 
     def _reply_budget(self, prompt_tokens: int) -> int:
         """Reply tokens for this request: the configured budget, but never more than the window leaves after the
-        (estimated) prompt – vLLM refuses prompt + max_tokens > window. Too little room is made before the call
+        (estimated) prompt – the server refuses prompt + max_tokens > window. Too little room is made before the call
         (``_call_recovering``), never promised beyond the window."""
         return max(1, min(self.cfg.reply_tokens, self._room(prompt_tokens)))
 
-    def _call(self, strip_reasoning: bool = False, tool_choice: Optional[str] = None) -> Reply:
-        self.facts.step += 1
+    def _prompt_before(self, strip_reasoning: bool = False) -> int:
         before = self.meter.tokens(self.messages)
         if strip_reasoning and self.cfg.replay_reasoning:  # the stored reasoning is not sent: its room is free
             before -= int(sum(len(m.get('reasoning_content') or '') for m in self.messages)
                           / ESTIMATE_CHARS_PER_TOKEN * self.meter.ratio)
-        self.last_budget = self._reply_budget(before)
+        return before
+
+    def _call(self, strip_reasoning: bool = False, tool_choice: Optional[str] = None,
+              max_tokens: Optional[int] = None) -> Reply:
+        self.facts.step += 1
+        before = self._prompt_before(strip_reasoning)
+        if max_tokens is None:
+            self.last_budget = self._reply_budget(before)
+        else:  # an explicit retry budget: never more than the window leaves
+            self.last_budget = max(1, min(max_tokens, self._room(before)))
         self._emit('model_start', step=self.facts.step, tokens=before)
         estimate = estimate_tokens(self.messages, self.meter.tools_chars)  # the raw measure the ratio calibrates
         extra = {'tool_choice': tool_choice} if tool_choice else {}
@@ -354,6 +381,7 @@ class Agent:
             self._emit('tool_call', id=call.id, name=call.name, arguments=call.raw or call.arguments)
             error = ''  # the answer is an error (trace field ``error``: refusals, bad arguments, cut calls)
             args = None
+            parse_notes: list[str] = []
             self.ctx.mutations, self.ctx.reread = [], False
             self.ctx.turn_room = max(budget, 0)
             if truncated:
@@ -366,14 +394,17 @@ class Agent:
             else:
                 try:
                     tool, args = self.registry.parse(call.name, call.raw if call.raw is not None else call.arguments)
+                    parse_notes = list(self.registry.last_notes)
                     refusal = self._gate(tool, args)
                     if refusal:
                         raise ToolError(refusal)
                     before = self._journal_begin() if tool.mutates else None
+                    self.ctx.defer_reads = True
                     try:
                         text = tool.handler(self.ctx, args)
                         after_finish = tool.name == 'finish'
                     finally:
+                        self.ctx.defer_reads = False
                         if before is not None:
                             self._journal_end(before)
                     self.failures.pop((call.name, call.arguments), None)
@@ -390,9 +421,13 @@ class Agent:
                     self._note_progress(call, text)
                     key = (call.name, call.arguments)
                     self.failures[key] = self.failures.get(key, 0) + 1
-                    if self.cfg.loop_hint_after and self.failures[key] >= self.cfg.loop_hint_after:
+                    if (self.cfg.loop_hint_after and self.failures[key] >= self.cfg.loop_hint_after
+                            and ('loop', key) not in self.shown_rule_hints):
+                        self.shown_rule_hints.add(('loop', key))
                         text += prompt.LOOP_HINT.format(count=self.failures[key])
                     error = text.splitlines()[0][:200]
+                if parse_notes:
+                    text += '\n' + '\n'.join(f'[Read: {note}]' for note in parse_notes)
                 if args:
                     hint = self.hints.for_paths(self._paths(args))
                     if hint:
@@ -401,11 +436,14 @@ class Agent:
             text, stored = self._fit(text, label, budget, call.name)
             budget -= len(text)
             candidate, self.ctx.read_candidate = self.ctx.read_candidate, None
-            if candidate is not None and len(candidate) == 3 and not stored:  # read_reuse: the content stands in context
+            if candidate is not None and len(candidate) >= 6:
+                self._record_read(candidate, text)
+            if candidate is not None and not stored:  # read_reuse: the content stands in context
                 self.ctx.reads[candidate[0]] = (candidate[1], self.facts.step, candidate[2])
             msg = {'role': 'tool', 'tool_call_id': call.id, 'content': text, '_label': label}
             if stored:
                 msg['_stored'] = stored
+                msg['_core'] = condense_tool_result(text)
             if only:
                 msg['_notes_turn'] = True
             self.messages.append(msg)
@@ -414,6 +452,20 @@ class Agent:
                         **({'error': error} if error else {}))
         self._attach_images()
         self.save_session()
+
+    def _record_read(self, candidate: tuple, text: str) -> None:
+        """Record only complete lines present in the final tool text (after the step budget)."""
+        rel, digest, rows = candidate[3], candidate[4], candidate[5]
+        present, runs = set(text.splitlines()), []
+        for row, number in rows:
+            if row not in present:
+                continue
+            if runs and number == runs[-1][1] + 1:
+                runs[-1][1] = number
+            else:
+                runs.append([number, number])
+        for first, last in runs:
+            self.ctx.read_register.record(rel, digest, first, last)
 
     def _note_progress(self, call, text: str) -> None:
         """Progress is observed, not counted: a call whose (name, arguments, result) was not seen before in this task.
@@ -645,7 +697,10 @@ class Agent:
         prev = self.repeats.get(key)
         count = prev[1] + 1 if prev and prev[0] == digest else 1
         self.repeats[key] = (digest, count)
-        return prompt.REPEAT_HINT.format(count=count) if count >= REPEAT_HINT_AFTER else ''
+        if count >= REPEAT_HINT_AFTER and ('repeat', key) not in self.shown_rule_hints:
+            self.shown_rule_hints.add(('repeat', key))
+            return prompt.REPEAT_HINT.format(count=count)
+        return ''
 
     @staticmethod
     def _paths(args: dict, strict: bool = False) -> list[str]:
@@ -742,11 +797,15 @@ class Agent:
                 self._event('notes_turn_retry', error=str(err)[:300])
                 reply = self._call(strip_reasoning=True, tool_choice='notes_write')
             else:
-                if reply.finish_reason == 'length' and self.last_budget < self.cfg.reply_tokens and replayed:
-                    # cut because the window had no more room (not the configured budget): once without the
-                    # stored reasoning, whose room the reply then gets
-                    self._event('notes_turn_retry', error=f'cut at {self.last_budget} tokens (room)')
-                    reply = self._call(strip_reasoning=True, tool_choice='notes_write')
+                if reply.finish_reason == 'length':
+                    # Cut off: one retry with more room (the stored reasoning's room goes to the reply, and the
+                    # configured reply budget may be raised up to what the window leaves). Same call with the
+                    # same budget would just cut again; a cut answer is never used as notes.
+                    more = self._room(self._prompt_before(strip_reasoning=True))
+                    if more > self.last_budget:
+                        self._event('notes_turn_retry', error=f'cut at {self.last_budget} tokens; retrying '
+                                                             f'with {more} tokens')
+                        reply = self._call(strip_reasoning=True, tool_choice='notes_write', max_tokens=more)
         except ModelError as err:
             self._event('notes_turn_done', ok=False, saved=False, seconds=round(time.time() - started, 1))
             return f'\nNote: notes turn failed ({str(err)[:200]}); notepad unchanged.'
@@ -872,7 +931,7 @@ class Agent:
         first = task.splitlines()[0].strip() if task else ''
         return (first[:100] + ' …') if len(first) > 100 or len(task.splitlines()) > 1 else first
 
-    def facts_text(self) -> str:
+    def facts_text(self, task_label: Optional[str] = None) -> str:
         """The system facts next to the model's notes (answer of notes_write, notes turn, boundary): the
         current task, what it changed, in a session with follow-up tasks what the session changed, and the
         test facts. Each list is a count plus the first paths."""
@@ -880,8 +939,9 @@ class Agent:
         task = self._changes_since(self.baseline, '', now)  # the task's own commits are in its snapshot
         session_line = (prompt.FACTS_SESSION.format(session=path_list(self.session_changes(now)))
                         if len(self.tasks) > 1 else '')
-        return prompt.FACTS.format(task=f'No. {max(len(self.tasks), 1)}: {self._task_title()}',
-                                   changed=path_list(task), session_line=session_line, tests=self._last_test_text())
+        label = task_label if task_label is not None else f'No. {max(len(self.tasks), 1)}: {self._task_title()}'
+        return prompt.FACTS.format(task=label, changed=path_list(task), session_line=session_line,
+                                   tests=self._last_test_text())
 
     def boundary_structure(self) -> str:
         """H4: what the model would otherwise rebuild with git_diff after a boundary – the diff stat of the task
@@ -932,22 +992,50 @@ class Agent:
         failure = self._notes_turn()
         self.ctx.reads.clear()  # read_reuse: beyond the boundary every read gives the full content again
         self.ctx.edit_hint_shown = False  # the edit advice comes again with the next long file
+        self.ctx.rewrite_hint_shown = False
+        self.shown_rule_hints.clear()  # rule texts may be said again after a compaction
         self.facts.compactions += 1
+        number = len(self.tasks)
+        newest = next((m for m in reversed(self.messages) if m.get('_task')), None)
+        if newest is not None:
+            newest.setdefault('_task_no', number)
         budget = self.cfg.keep_recent_budget()
         tail = select_tail(self.messages, HEADER_MESSAGES, budget, self.meter.ratio)
-        current = (prompt.CURRENT_TASK.format(number=len(self.tasks), task=self.tasks[-1].strip())
-                   if len(self.tasks) > 1 else '')
-        notepad, facts, structure = self.notepad.render(), self.facts_text(), self.boundary_structure()
+        task_label = (f'No. {len(self.tasks)} (current follow-up task below)' if len(self.tasks) > 1
+                      else f'No. {max(len(self.tasks), 1)} (task text above)')
+        notepad, facts, structure = (self.notepad.render(), self.facts_text(task_label),
+                                     self.boundary_structure())
 
-        def boundary() -> dict:
-            self._store_dropped(tail)  # what leaves the context is in the store, before the boundary names it
+        def current_task_block(limit: Optional[int]) -> str:
+            """The current follow-up task, only when its own message is not in the kept history: the human's whole text
+            (above ``limit`` characters its beginning and end) and the call that reads the rest and the attachments."""
+            if number <= 1 or not self.tasks[-1].strip() or any(
+                    m.get('_task_no') == number for m in self.messages[:HEADER_MESSAGES] + tail):
+                return ''
+            ident = next((r['id'] for r in self.core_records.values() if r.get('task') == number), None)
+            message = self.store.get(ident) if ident else self.tasks[-1]
+            text, _, files = message.replace(FOLLOWUP_HEAD, '', 1).partition(ATTACHED_HEAD)
+            text = text.strip()
+            if limit is not None and len(text) > limit:
+                ident = ident or self.store.put(text, f'task {number} of the human')
+                text = self.store.preview(ident, text, limit // 2, limit // 2)
+            if files:
+                text += f"\n(the attached files: read_output(id='{ident}'))"
+            return prompt.CURRENT_TASK.format(number=number, task=text)
+
+        def boundary(task_limit: Optional[int] = None) -> dict:
+            self._store_dropped(tail)  # what leaves the context is stored, cores kept across boundaries
+            humans = self._core_text(BOUNDARY_LISTS_CHARS // 2, human=True)
+            room = BOUNDARY_LISTS_CHARS - len(humans)
+            results = self._core_text(room - (300 if self.ctx.read_register.files else 0))
+            reads = self.ctx.read_register.render(self.ws, max_chars=max(0, room - len(results)))
             ids = self.store.ids()
             outputs = f'{ids[0]}–{ids[-1]}' if len(ids) > 1 else (ids[0] if ids else 'none')
             rows = self.store.index(OUTPUT_INDEX_ROWS)
             index = (prompt.OUTPUT_INDEX.format(count=len(rows), rows='\n'.join(rows)) if rows else '')
             return {'role': 'user', '_boundary': True, 'content': prompt.BOUNDARY.format(
-                number=self.facts.compactions, outputs=outputs, notepad=notepad, facts=facts, structure=structure,
-                notes_failure=failure, index=index) + current}
+                number=self.facts.compactions, outputs=outputs, notepad=notepad, reads=reads, results=humans + results,
+                facts=facts, structure=structure, notes_failure=failure, index=index) + current_task_block(task_limit)}
         self.hints.reset()  # directory instructions were in the dropped part: show them again on next touch
         head = self.messages[:HEADER_MESSAGES] + [boundary()]
         while tail and budget > 1 and self.meter.estimate(head + tail) >= self.cfg.low_water_tokens:
@@ -955,11 +1043,26 @@ class Agent:
             smaller = select_tail(self.messages, HEADER_MESSAGES, budget, self.meter.ratio)
             if len(smaller) < len(tail):
                 tail = smaller
+                head[-1] = boundary()  # it names what just left the tail
         if self.meter.estimate(head + tail) >= self.cfg.low_water_tokens:
             # Still large (a few huge results): offload inside the tail too, keeping the newest two.
             offload_old_results(tail, 0, replace(self.cfg, keep_recent_tool_results=2, keep_recent_tokens=0),
                                 self.store)
-        head[-1] = boundary()  # once, after the final choice and every store: it names all stored outputs
+        head[-1] = boundary()  # after the final choice and every store: it names all stored outputs
+
+        def keep_chars(size: int) -> int:
+            """The length a text of ``size`` characters may keep so that the prompt is below the low-water mark."""
+            over = self.meter.estimate(head + tail) - self.cfg.low_water_tokens + 1
+            return max(TASK_MIN_CHARS, size - int(over * ESTIMATE_CHARS_PER_TOKEN / self.meter.ratio) - 600)
+        # Still over it: very long task texts keep their beginning and end and name the call that reads the whole.
+        first = head[1]
+        if self.meter.estimate(head + tail) >= self.cfg.low_water_tokens and (
+                (limit := keep_chars(len(first['content']))) < len(first['content'])):
+            ident = first.get('_stored') or self.store.put(first['content'], 'task 1 of the human')
+            first.update(_stored=ident, content=self.store.preview(ident, self.store.get(ident), limit // 2, limit // 2))
+            head[-1] = boundary()
+        if self.meter.estimate(head + tail) >= self.cfg.low_water_tokens and (block := current_task_block(None)):
+            head[-1] = boundary(keep_chars(len(block)))
         self.messages = head + tail
         self.meter.invalidate()
         after = self.meter.tokens(self.messages)
@@ -970,19 +1073,72 @@ class Agent:
                     ratio=round(self.meter.ratio, 3))
         self._say(f'    compaction #{self.facts.compactions}: ~{tokens} -> ~{after} tok, tail {len(tail)} messages')
 
-    def _store_dropped(self, tail: list[dict]) -> None:
-        """Every tool result that leaves the context at a boundary is in the store, so the boundary's
-        "tool outputs are stored (T…)" names what read_output really holds (P3)."""
-        kept = {id(m) for m in tail}
-        from .context import OFFLOAD_MARK
-        for msg in self.messages[HEADER_MESSAGES:]:
-            content = msg.get('content')
-            if (id(msg) in kept or msg.get('role') != 'tool' or msg.get('_stored') or not isinstance(content, str)
-                    or content.startswith(OFFLOAD_MARK) or msg.get('_notes_turn')):
-                continue
-            msg['_stored'] = self.store.put(content, msg.get('_label', 'tool output'))
-            self.facts.stored += 1
+    def _core_text(self, budget: int, human: bool = False) -> str:
+        """The cores of dropped tool results (most important first) or of dropped messages of the human (newest first,
+        without the current task: the boundary names it itself), within ``budget`` characters."""
+        records = [r for r in self.core_records.values()
+                   if bool(r.get('task')) == human and not (human and r['task'] == len(self.tasks))]
+        if not records or budget <= 0:
+            return ''
+        ordered = sorted(records, key=lambda r: -r['order'] if human else (r['importance'], r['order']))
+        section, kind = (prompt.EARLIER_TASKS, 'message') if human else (prompt.EARLIER_RESULTS, 'result')
 
+        def rest_note(first: int) -> str:
+            more = ', '.join(r['id'] for r in ordered[first + 1:first + 31]) if human else ''
+            return (f"- … {len(ordered) - first} more stored {kind}(s): read_output(id={ordered[first]['id']!r})"
+                    + (f' (then {more})' if more else ''))
+        lines, used = [], len(section.format(lines=''))
+        for i, r in enumerate(ordered):
+            label = ' '.join(str(r['label']).split())
+            if len(label) > 90:
+                label = label[:89] + '…'
+            line = f"- {r['id']} {label}: {r['core']} ({r['chars']} chars; read_output(id='{r['id']}'))"
+            reserve = len(rest_note(i + 1)) + 1 if i + 1 < len(ordered) else 0
+            if lines and used + len(line) + 1 + reserve > budget:
+                lines.append(rest_note(i))
+                break
+            lines.append(line)
+            used += len(line) + 1
+        return section.format(lines='\n'.join(lines))
+
+    def _store_dropped(self, tail: list[dict]) -> list[dict]:
+        """Every tool result and every task message of the human that leaves the context is in the store; core records
+        persist across compactions."""
+        kept = {id(m) for m in tail}
+        records: list[dict] = []
+        for order, msg in enumerate(self.messages[HEADER_MESSAGES:]):
+            if id(msg) in kept or not (msg.get('role') == 'tool' or msg.get('_task')):
+                continue
+            content = msg.get('content')
+            if not isinstance(content, str):
+                content = str(content or '')
+            task = msg.get('_task') and (msg.get('_task_no') or 1)
+            label = f'task {task} of the human' if task else ' '.join(str(msg.get('_label') or 'tool output').split())
+            if task:  # the core is the human's text, not the frame around it
+                msg['_core'] = condense_tool_result(' '.join(content.split(FOLLOWUP_HEAD, 1)[-1].split()))
+            ident = msg.get('_stored')
+            if not ident:
+                ident = self.store.put(content, label)
+                msg['_stored'] = ident
+                msg['_chars'] = len(content)
+                msg.setdefault('_core', condense_tool_result(content))
+                self.facts.stored += 1
+            else:
+                if not msg.get('_core'):
+                    msg['_core'] = condense_tool_result(content)
+                if not msg.get('_chars'):
+                    msg['_chars'] = self.store.size(ident) or len(content)
+            core = str(msg.get('_core') or '')
+            records.append({'id': ident, 'label': label, 'core': core,
+                            'chars': int(msg.get('_chars') or len(content)),
+                            'importance': _result_importance(label, core), 'order': order,
+                            **({'task': task} if task else {})})
+        next_order = max((r['order'] for r in self.core_records.values()), default=-1) + 1
+        for record in records:
+            if record['id'] not in self.core_records:
+                self.core_records[record['id']] = {**record, 'order': next_order}
+                next_order += 1
+        return records
     # ---- main loop ------------------------------------------------------------------------
     def _make_room(self) -> bool:
         """Offload old tool results down to the newest two, compact when still above the trigger; True when the
@@ -1220,7 +1376,7 @@ class Agent:
             key = first + '/' if sep else first
             top[key] = top.get(key, 0) + 1
         entries = [f'{k} ({n} files)' if k.endswith('/') else k for k, n in sorted(top.items())]
-        shown = ', '.join(entries[:60]) + (f', … {len(entries) - 60} more' if len(entries) > 60 else '')
+        shown = ', '.join(entries[:60]) + (f', … {len(entries) - 60} more (all via shell ls -A)' if len(entries) > 60 else '')
         changes = self.initial_changes
         test = self.cfg.test_command or detect_test_command(self.ws.repo) or 'none detected (run_tests command=...)'
         if not self.cfg.test_command and ' -m pytest' in test:
@@ -1231,15 +1387,17 @@ class Agent:
         counted = self.count_tests_at_start()
         lines = ['folder without Git (diff/undo via kcode\'s shadow copy)' if self.ws.shadow else
                  f'branch {branch}, last commit {head}',
-                 'changed before the start (not by you): ' + (', '.join(changes[:20]) + (' …' if len(changes) > 20 else '')
-                                                             if changes else 'nothing'),
+                 'changed before the start (not by you): ' + (', '.join(changes[:20])
+                     + (f' (+{len(changes) - 20} more; git_status shows all)' if len(changes) > 20 else '')
+                     if changes else 'nothing'),
                  f'test command for run_tests: {test}', *([counted] if counted else []),
                  f'top level ({len(files)} files): {shown or "empty"}']
         return '\n'.join(lines)
 
     def start_messages(self, task: str) -> None:
         self.messages = [{'role': 'system', 'content': prompt.system_prompt(str(self.ws.repo), self.instructions, self.ws.shadow)},
-                         {'role': 'user', 'content': prompt.task_message(task, self.orientation(), self.permissions.mode)}]
+                         {'role': 'user', 'content': prompt.task_message(task, self.orientation(), self.permissions.mode),
+                          '_task': True, '_task_no': 1}]
         self._event('start', task=task, version=__version__, effort_chosen=self.effort,
                     effort_sent=self.effort_label(self.effort), request=request_params(self.cfg, self.effort),
                     config=self.cfg.public_dict(), sandbox=self.shell.use_bwrap,
@@ -1284,7 +1442,8 @@ class Agent:
         if not self.messages:
             self.start_messages(sent)
         else:
-            self.messages.append({'role': 'user', 'content': self.pending_note + prompt.followup_message(
+            self.messages.append({'role': 'user', '_task': True, '_task_no': len(self.tasks) + 1,
+                                  'content': self.pending_note + prompt.followup_message(
                 sent, self.permissions.mode)})
             self.pending_note = ''
             self._event('followup', task=task)
@@ -1498,6 +1657,7 @@ class Agent:
                 'grants': self.shell.grants, 'undo': self.undo_stack, 'checkpoint_dir': str(self.checkpoints.git_dir), 'pending_note': self.pending_note,
                 'base_commit': self.ws.base_commit, 'last_status': self.last_status, 'session_started': self.shell.started,
                 'session_baseline': self.session_baseline,
+                'reads': self.ctx.read_register.save(),
                 'session_commit': self.session_commit, 'effort': self.next_effort,
                 'effort_configured': self.cfg.reasoning_effort,
                 'facts': {'step': self.facts.step, 'known': self.facts.known,
@@ -1508,7 +1668,8 @@ class Agent:
                           'tests_at_start': self.facts.tests_at_start,
                           'tests_count_tried': self.facts.tests_count_tried,
                           'red_before': self.facts.red_before, 'epoch': self.facts.epoch,
-                          'probes': [vars(p) for p in self.facts.probes]}}
+                          'probes': [vars(p) for p in self.facts.probes],
+                          'cores': list(self.core_records.values())}}
         tmp = self.run_dir / 'session.json.tmp'
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
         tmp.replace(self.run_dir / 'session.json')
@@ -1527,6 +1688,13 @@ class Agent:
                 agent.shell.grant(grant)
         agent.messages = loaded_messages(data['messages'])
         agent.tasks = data['tasks']
+        # Task messages of a session stored without marks are recognised by their frame; the last one is the newest task.
+        followups = [m for m in agent.messages[HEADER_MESSAGES:] if m.get('role') == 'user' and not m.get('_boundary')
+                     and (m.get('_task') or FOLLOWUP_HEAD in str(m.get('content')))]
+        for number, msg in zip(range(len(agent.tasks), 1, -1), reversed(followups)):
+            msg['_task'] = True
+            msg.setdefault('_task_no', number)
+        agent.ctx.read_register.load(data.get('reads'))
         agent.baseline = data['baseline']
         agent.initial_changes = data['initial_changes']
         agent.undo_stack = data.get('undo') or []
@@ -1564,6 +1732,7 @@ class Agent:
         agent.facts.red_before = f.get('red_before')
         agent.facts.epoch = int(f.get('epoch') or 0)
         agent.facts.probes = [Probe(**p) for p in f.get('probes') or []]
+        agent.core_records = {r['id']: r for r in f.get('cores') or [] if isinstance(r, dict) and 'id' in r}
         agent.ctx.baseline = agent.baseline
         agent.refused_from = len(agent.facts.refused)
         for msg in agent.messages:  # a session stored before the fix may hold unusable arguments

@@ -104,6 +104,9 @@ In `~/.config/kcode/config.toml` check or adjust at least:
 | `base_url` | endpoint with the port of your server, e.g. `http://127.0.0.1:8000/v1` |
 | `model` | model ID from step 2 |
 | `context_window` | length served by the server (`--max-model-len`, `-c`) |
+| `backend` (profile) | optional backend manifest: endpoints, tool-call format, where the reasoning effort goes (else from `provider`/model pattern) |
+| `tool_call_format` (profile) | `auto` (default; also parses text tool calls) or `openai` (structured `tool_calls` only) |
+| `start` (profile) | optional local start command; a stopped local profile with a start command stays selectable in `model use` (started only after confirmation) |
 
 Several models are stored as profiles `[models.<name>]` in the same file; `kcode.example.toml` contains three
 example profiles: `qwen4` (Qwen 4 35B-A3B, 262k, the tested main profile; serving recipe in the README),
@@ -113,7 +116,8 @@ without a profile and without `base_url`/`model` a task stops with a clear messa
 ```bash
 kcode model                          # profiles with status: reachable, model ID, server context, loaded checkpoint
 kcode model check qwen4             # details and a start suggestion
-kcode model use qwen4 --repo ~/projects/x   # remember the profile for this repo
+kcode model use qwen4 --repo ~/projects/x   # remember the profile for this repo (short reachability + chat check;
+                                            # on failure the previous choice stays; --yes forces, --no-check skips)
 ```
 
 Existing configurations without profiles keep working unchanged (shown as "default" in the picker).

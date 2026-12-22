@@ -13,8 +13,11 @@ from pathlib import Path
 _IDENT = re.compile(r'T([1-9]\d*)')
 
 
+DEFAULT_REST = "; full line: use shell (sed -n '{line}p' <file> | cut -c{col}-)"
+
+
 def page_lines(text: str, offset: int, limit: int, max_chars: int,
-               line_overhead: int = 0, rest: str = '') -> tuple[str, int, int, int]:
+               line_overhead: int = 0, rest: str = DEFAULT_REST) -> tuple[str, int, int, int]:
     """Lines ``offset``..; at most ``limit`` lines and ``max_chars`` characters.
 
     ``line_overhead`` is what the caller adds per line (e.g. a line-number prefix), so the shown
@@ -86,9 +89,17 @@ class OutputStore:
         path = self.root / f'{ident}.txt'
         if not path.is_file():
             known = self.ids()
-            shown = ', '.join(known[-20:]) if known else 'none'
+            shown = (', '.join(known[-20:]) + (f' (last 20 of {len(known)} stored outputs; older ids remain valid)'
+                                               if len(known) > 20 else '')) if known else 'none'
             raise KeyError(f'output {ident!r} does not exist; available: {shown}')
         return path.read_text(encoding='utf-8')
+
+    def size(self, ident: str) -> int:
+        ident = self.normalize(ident)
+        try:
+            return (self.root / f'{ident}.txt').stat().st_size
+        except OSError:
+            return 0
 
     def label(self, ident: str) -> str:
         try:

@@ -212,9 +212,22 @@ def test_unreachable_profile_gives_status_and_start_hint_not_a_crash(tmp_path, c
 def test_kch_model_use_remembers_per_repo(tmp_path, repo, env_key, capsys):
     path = write_config(tmp_path, PROFILES.format(url='http://127.0.0.1:9/v1'))
     state = str(tmp_path / 'state' / 'runs')
-    assert main(['model', 'use', 'local-moe-mini', '--config', str(path), '--repo', str(repo), '--state-dir', state]) == 0
-    cfg = load_config(str(path), {'state_dir': state}, repo=repo)
-    assert cfg.profile == 'local-moe-mini'
+    # a stopped local profile with a start command stays selectable (server started later)
+    assert main(['model', 'use', 'local-moe-mini', '--config', str(path), '--repo', str(repo),
+                 '--state-dir', state]) == 0
+    out = capsys.readouterr().out
+    assert 'local-moe-mini remembered' in out and 'kcode model start local-moe-mini' in out
+    assert load_config(str(path), {'state_dir': state}, repo=repo).profile == 'local-moe-mini'
+    # an unreachable profile without a start command fails and leaves the choice in place
+    assert main(['model', 'use', 'qwen38-stock', '--config', str(path), '--repo', str(repo),
+                 '--state-dir', state]) == 1
+    out = capsys.readouterr().out
+    assert 'not accepted' in out and 'Keeping local-moe-mini' in out
+    assert load_config(str(path), {'state_dir': state}, repo=repo).profile == 'local-moe-mini'
+    # --yes forces the switch without acceptance
+    assert main(['model', 'use', 'qwen38-stock', '--yes', '--config', str(path), '--repo', str(repo),
+                 '--state-dir', state]) == 0
+    assert load_config(str(path), {'state_dir': state}, repo=repo).profile == 'qwen38-stock'
     assert load_config(str(path), {'state_dir': state}).profile == 'qwen38-uncensored'  # other places: default
 
 

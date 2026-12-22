@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .notepad import Notepad
+from .reads import ReadRegister
 from .sandbox import Shell, Workspace, git_guard
 from .storage import OutputStore, page_lines
 
@@ -241,14 +242,18 @@ class ToolContext:
     # read_reuse: (path, offset, limit) -> (hash, step, head) of read_file answers that stand in the context as they
     # were given (the Agent records them after sizing and forgets all at a compaction or offload).
     reads: dict = field(default_factory=dict)
+    read_register: ReadRegister = field(default_factory=ReadRegister)  # files/line ranges read unchanged
     read_candidate: Optional[tuple] = None
+    defer_reads: bool = False  # set while the Agent sizes the result first (records after the step budget)
     read_seen: dict = field(default_factory=dict)  # P3 measurement: (path, offset, limit) -> hash of every read answer
     reread: bool = False                           # this read_file gave content again that was read before unchanged
     edit_hint_shown: bool = False                  # P2: the edit advice of a long file's first read (per segment)
+    rewrite_hint_shown: bool = False               # the targeted-change advice after a rewrite (per segment)
     turn_room: int = 0                             # characters left of the step's budget for this result (Agent)
     mutations: list = field(default_factory=list)  # P2: trace records of the file changes of the current call
     baseline: Optional[dict] = None  # snapshot at the task's start (Agent): a test run on it is "before the first change"
     progress: Optional[Callable[[], str]] = None        # the system facts next to the notepad (Agent)
+    notify: Optional[Callable[[str], None]] = None      # human-visible progress line of a long wait (Agent)
     finish_answer: Optional[Callable[[dict], str]] = None  # the final check as the answer to finish (Agent)
     # The undo journal (Agent): every file a file tool really wrote, as (path, state before, state after) with bytes
     # and mode – also outside the repository (a write the human allowed) and in ignored files.
@@ -293,7 +298,7 @@ _TYPE_NAMES = {'string': 'text', 'integer': 'integer', 'boolean': 'true/false',
                'array': 'list', 'object': 'object'}
 
 
-def _coerce_arg(tool: str, name: str, value: Any, spec: dict) -> Any:
+def _coerce_arg(tool: str, name: str, value: Any, spec: dict, notes: Optional[list] = None) -> Any:
     if not isinstance(spec, dict):  # a boolean schema (MCP): anything goes
         return value
     kind = spec.get('type')
@@ -329,20 +334,41 @@ def _coerce_arg(tool: str, name: str, value: Any, spec: dict) -> Any:
         value = str(value)
         if 'enum' in spec and value not in spec['enum']:
             raise ToolError(f'{tool}: {name} got {value!r}; allowed: {", ".join(map(str, spec["enum"]))}')
+        if 'pattern' in spec and not re.fullmatch(spec['pattern'], value):
+            allowed = 'WIDTHxHEIGHT (e.g. 390x844)' if name == 'viewport' else spec['pattern']
+            raise ToolError(f'{tool}: {name} got {value!r}; allowed: {allowed}')
         return value
     if kind == 'array' and isinstance(value, str):
         try:
             parsed = json.loads(value)
-            if isinstance(parsed, list):
-                return parsed
         except json.JSONDecodeError:
-            pass
+            parsed = None
+        if isinstance(parsed, list):
+            if notes is not None:
+                notes.append(f'parameter {name!r} read as a JSON list of {len(parsed)} item(s)')
+            return parsed
+        paths = (tool, name) in PATH_LIST_ARGS
+        if not value.strip():
+            if notes is not None:
+                notes.append(f'parameter {name!r} read as an empty list')
+            return []
+        if paths and (value.strip().startswith(('[', '{')) or value.strip() in ('null', 'true', 'false')
+                      or (parsed is not None and not isinstance(parsed, list))):
+            raise ToolError(f'{tool}: {name} got {value!r}; allowed: a JSON list (e.g. ["a.py", "b.py"]) '
+                            'or one path')
+        if paths and (',' in value or '\n' in value):
+            raise ToolError(f'{tool}: {name} got {value!r} as text; ambiguous: a JSON list split into items or '
+                            f'one item containing the punctuation; allowed: a JSON list (e.g. ["a.py", "b.py"]) or one '
+                            'item without comma/newline')
+        if notes is not None:
+            notes.append(f'parameter {name!r} read as a one-item list')
         return [value]
     return value
 
 
 # Parameter names models trained on other harnesses write instead of ours (taken as ours when
 # the tool has no such parameter and ours is not given); tool names they invent get a suggestion.
+PATH_LIST_ARGS = {('finish', 'changed_files'), ('diagnostics', 'paths')}
 PARAM_ALIASES = {'file_path': 'path', 'filepath': 'path', 'file': 'path', 'filename': 'path',
                  'absolute_path': 'path', 'target_file': 'path', 'old_str': 'old_string', 'old_text': 'old_string',
                  'new_str': 'new_string', 'new_text': 'new_string', 'cmd': 'command', 'regex': 'pattern',
@@ -361,6 +387,39 @@ TOOL_FACTS = {'notes_read': ' The notepad has no read tool: it is in the context
                             '(notes_write replaces it whole; older tool outputs: read_output).'}
 
 
+def _name_words(name: str) -> list[str]:
+    return [p for p in re.split(r'_|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', name) if p]
+
+
+def _edit_distance(a: str, b: str, limit: int = 2) -> int:
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i] + [0] * len(b)
+        for j, cb in enumerate(b, 1):
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb))
+        if min(cur) > limit:
+            return limit + 1
+        prev = cur
+    return prev[-1]
+
+
+def _typo_matches(key: str, props) -> list[str]:
+    """Real typos only: edit distance 1 (at most 2 for 8+ chars), same word and `_` parts."""
+    if not key or key.startswith('_') or key.endswith('_') or '__' in key:
+        return []
+    words, maxd = _name_words(key), 2 if len(key) >= 8 else 1
+    return [c for c in props if c != key and len(_name_words(c)) == len(words)
+            and _edit_distance(key, c, maxd) <= maxd]
+
+
+def _no_typo(tool: 'Tool') -> bool:
+    """Side-effecting tools take no typo (never execute a reinterpreted command or write; notes_write replaces the
+    whole notepad)."""
+    return tool.mutates or tool.name.startswith(('git_', 'browser_')) or tool.name in ('github', 'notes_write')
+
+
 def _suggest(name: str, choices) -> str:
     if name.lower() in TOOL_FACTS:
         return TOOL_FACTS[name.lower()]
@@ -373,11 +432,13 @@ def _suggest(name: str, choices) -> str:
 class Registry:
     def __init__(self, tools: list[Tool]):
         self.tools = {t.name: t for t in tools}
+        self.last_notes: list[str] = []  # what parse read differently (aliases, typos, JSON-list text, ...)
 
     def schemas(self) -> list[dict]:
         return [t.schema() for t in self.tools.values()]
 
     def parse(self, name: str, raw_args: str) -> tuple[Tool, dict]:
+        self.last_notes = []
         tool = self.tools.get(name)
         if tool is None:
             raise ToolError(f'Unknown tool {name!r};{_suggest(name, self.tools)} allowed: {", ".join(self.tools)}')
@@ -393,24 +454,61 @@ class Registry:
         props = tool.parameters['properties']
         if name == 'notes_write':
             args = _old_notes_args(args)
-        for key in [k for k in args if k not in props]:
+        resolved: dict = {}
+        origins: dict[str, str] = {}
+        unknown: list[str] = []
+        notes = self.last_notes
+
+        def put(target: str, key: str, value: Any) -> None:
+            if target in resolved:
+                old = resolved[target]
+                origin = origins[target]
+                if old == value:
+                    notes.append(f'parameter {key!r} repeated the value of {origin!r}; kept once')
+                    return
+                if isinstance(old, list) and isinstance(value, list):
+                    resolved[target] = old + [v for v in value if v not in old]
+                    notes.append(f"parameters {key!r} and {origin!r} read together as one {target!r} list")
+                    return
+                raise ToolError(f'{name}: {target!r} given twice: {origin!r}={old!r} and {key!r}={value!r} '
+                                f'(both mean {target!r}); allowed: one of them')
+            resolved[target] = value
+            origins[target] = key
+            if key != target:
+                notes.append(f'parameter {key!r} read as {target!r}')
+
+        for key, value in args.items():
+            if value is None and (key in props or PARAM_ALIASES.get(key) in props):
+                continue
+            if key in props:
+                put(key, key, value)
+                continue
             alias = PARAM_ALIASES.get(key)
-            if alias in props and alias not in args:
-                args[alias] = args.pop(key)
-            elif alias in props and isinstance(args[alias], list) and isinstance(args[key], list):
-                args[alias] = args[alias] + args.pop(key)  # both given (open_points + blockers): one list
-        unknown = [k for k in args if k not in props]
+            if alias is not None and alias in props:
+                put(alias, key, value)
+                continue
+            if tool.free_args:
+                resolved[key] = value
+                continue
+            close = [] if _no_typo(tool) else _typo_matches(key, props)
+            if len(close) == 1:
+                put(close[0], key, value)
+            elif len(close) > 1:
+                raise ToolError(f'{name}: parameter {key!r} got {value!r} is ambiguous: could mean '
+                                f'{" or ".join(repr(c) for c in close)}; allowed: write one of them explicitly')
+            else:
+                unknown.append(key)
         if unknown and not tool.free_args:
             hints = [f'{k} -> {m[0]}' for k in unknown if (m := difflib.get_close_matches(k, props, n=1, cutoff=0.6))]
             raise ToolError(f'{name}: unknown parameters {", ".join(unknown)}; allowed: {", ".join(props)}'
                             + (f' (Did you mean {", ".join(hints)}?)' if hints else ''))
-        missing = [k for k in tool.parameters.get('required', []) if k not in args or args[k] is None]
+        missing = [k for k in tool.parameters.get('required', []) if k not in resolved or resolved[k] is None]
         if missing:
             needs = ', '.join(f'{k} ({_TYPE_NAMES.get(t, "value") if isinstance(t := (props[k] or {}).get("type") if isinstance(props[k], dict) else None, str) else "value"})'
                               for k in missing)
             raise ToolError(f'{name}: required parameter missing: {needs}')
-        clean = {k: v if k in tool.loose else _coerce_arg(name, k, v, props.get(k, {}))
-                 for k, v in args.items() if v is not None}
+        clean = {k: v if k in tool.loose else _coerce_arg(name, k, v, props.get(k, {}), notes)
+                 for k, v in resolved.items() if v is not None}
         return tool, clean
 
 
@@ -621,12 +719,15 @@ def _match_lines(content: str, old: str, norm=str.strip) -> list[tuple[int, int]
             if [norm(l) for l in lines[i:i + n]] == target]
 
 
-def _closest(content: str, old: str) -> str:
+def _closest(content: str, old: str, rel: str = '') -> str:
     lines = content.splitlines()
     want = old.strip('\n').splitlines()
     n = max(1, len(want))
-    if not lines or len(lines) > 20000:
+    if not lines:
         return ''
+    if len(lines) > 20000:
+        return (f' (closest-match hint skipped: file has {len(lines)} lines, above the 20000-line hint cap; '
+                f'use search(pattern=...) to find the exact text)')
     best, best_i = 0.0, 0
     joined = '\n'.join(want)
     for i in range(0, max(1, len(lines) - n + 1)):
@@ -635,8 +736,20 @@ def _closest(content: str, old: str) -> str:
             best, best_i = ratio, i
     if best < 0.4:
         return ''
-    excerpt = '\n'.join(f'{best_i + k + 1:>5}| {l}' for k, l in enumerate(lines[best_i:best_i + n][:15]))
-    return f' Closest match from line {best_i + 1} (similarity {best:.2f}):\n{excerpt}'
+    preview = lines[best_i:best_i + n]
+    rows = []
+    for k, line in enumerate(preview[:15]):
+        cut = line[:200] + ('…' if len(line) > 200 else '')
+        rows.append(f'{best_i + k + 1:>5}| {cut}')
+    excerpt = '\n'.join(rows)
+    extra = ''
+    if len(preview) > 15:
+        extra += f' … (+{len(preview) - 15} more lines'
+        extra += (f"; full match: read_file(path={rel!r}, offset={best_i + 1}))" if rel else ')')
+    if len(preview) <= 15 and any(len(line) > 200 for line in preview):
+        extra += (f" (lines cut at 200 chars; full lines: read_file(path={rel!r}, offset={best_i + 1}))"
+                  if rel else ' (lines cut at 200 chars)')
+    return f' Closest match from line {best_i + 1} (similarity {best:.2f}):\n{excerpt}{extra}'
 
 
 def stored_head(ctx: 'ToolContext', header: str, text: str, label: str) -> str:
@@ -679,15 +792,24 @@ def t_read_file(ctx: ToolContext, a: dict) -> str:
     known = ctx.reads.get(key)
     if known and known[0] == digest:
         return f'{known[2]}: unchanged since step {known[1]}, that answer is above in the history.'
-    ctx.read_candidate = (key, digest)
     ctx.reread = ctx.read_seen.get(key) == digest  # P3 measurement: the same content again (left the context)
     ctx.read_seen[key] = digest
     page, first, last, _ = page_lines(text, offset, limit, ctx.inline_chars - 400, line_overhead=7,
                                       rest=f"; rest via shell: sed -n '{{line}}p' {_shq(rel)} | cut -c{{col}}-")
+    rows = [(f'{first + i:>5}| {line}', first + i) for i, line in enumerate(page.split('\n'))
+            if '[line shortened' not in line]
     numbered = '\n'.join(f'{first + i:>5}| {line}' for i, line in enumerate(page.split('\n')))
     head = f'{rel} lines {first}–{last} of {total}'
-    if ctx.read_candidate is not None:
-        ctx.read_candidate = (*ctx.read_candidate, head)
+    ctx.read_candidate = (key, digest, head, rel, digest, rows)
+    if not ctx.defer_reads:  # direct handler call: this page is the final text
+        runs: list[list[int]] = []
+        for _row, number in rows:
+            if runs and number == runs[-1][1] + 1:
+                runs[-1][1] = number
+            else:
+                runs.append([number, number])
+        for start, end in runs:
+            ctx.read_register.record(rel, digest, start, end)
     if total >= REWRITE_MIN_LINES and not ctx.edit_hint_shown:
         from .prompt import EDIT_HINT  # P2: said before a change of a long file, not only after a rewrite
         ctx.edit_hint_shown = True
@@ -727,8 +849,11 @@ def t_write_file(ctx: ToolContext, a: dict) -> str:
         # H2: a new file is not echoed back (the model just wrote it): its size, syntax and outline.
         return f'{new_file_summary(rel, a["content"], full)}{facts}{changes.warning}'
     kind = 'changed' if before else 'created'
+    hint = rewrite_hint(rel, old, changes[rel], advice=not ctx.rewrite_hint_shown)
+    if hint and not ctx.rewrite_hint_shown:
+        ctx.rewrite_hint_shown = True
     return (f'{rel} {kind} ({len(a["content"])} characters).{guard}{_note_syntax(full, before)}'
-            f'{rewrite_hint(rel, old, changes[rel])}{facts}\n{rewrite_diff(ctx, rel, old, a["content"])}{changes.warning}')
+            f'{hint}{facts}\n{rewrite_diff(ctx, rel, old, a["content"])}{changes.warning}')
 
 
 # P3: a rewritten existing file is not echoed back whole either (the model just wrote it): a diff up to this many
@@ -862,6 +987,8 @@ def commit(ctx: ToolContext, tool: str, plan: list[Mutation]) -> dict[str, int]:
         for m in plan:
             if m.before is None and m.after is None:
                 continue
+            if m.before != m.after:
+                ctx.read_register.invalidate(m.rel)
             if m.after is None:
                 ctx.facts.known.pop(m.rel, None)
             else:
@@ -988,7 +1115,7 @@ REWRITE_MIN_LINES = 30   # a file this long rewritten for a small change gets th
 REWRITE_SHARE = 0.4      # "small": at most this share of its lines changed
 
 
-def rewrite_hint(rel: str, before: str, changed: int) -> str:
+def rewrite_hint(rel: str, before: str, changed: int, advice: bool = True) -> str:
     """An existing file rewritten as a whole although only a part changed: name the numbers (feedback, never a
     refusal; the advice itself is said before, at the first read of a long file: prompt.EDIT_HINT)."""
     old = before.splitlines()
@@ -996,8 +1123,8 @@ def rewrite_hint(rel: str, before: str, changed: int) -> str:
         return ''
     if not changed or changed > len(old) * REWRITE_SHARE:
         return ''
-    from .prompt import REWRITE_FACT
-    return REWRITE_FACT.format(rel=rel, lines=len(old), changed=changed)
+    from .prompt import REWRITE_FACT, REWRITE_NUMBERS
+    return (REWRITE_FACT if advice else REWRITE_NUMBERS).format(rel=rel, lines=len(old), changed=changed)
 
 
 def apply_edit(content: str, old: str, new: str, replace_all: bool, rel: str, tool: str = 'edit_file') -> tuple[str, str]:
@@ -1008,13 +1135,14 @@ def apply_edit(content: str, old: str, new: str, replace_all: bool, rel: str, to
         if old in content or _match_lines(content, old) or _match_lines(content, old, lambda l: _unicode_ascii(l).strip()):
             return content, ' (old_string and new_string equal: nothing to change)'
         raise ToolError(f'{tool}: old_string not found in {rel} (old_string and new_string are equal).'
-                        f'{_closest(content, old)}')
+                        f'{_closest(content, old, rel)}')
     count = content.count(old)
     if count > 1 and not replace_all:
         starts = [content.count('\n', 0, m.start()) for m in re.finditer(re.escape(old), content)]
-        where = ', '.join(str(n + 1) for n in starts[:20]) + (' …' if len(starts) > 20 else '')
+        where = ', '.join(str(n + 1) for n in starts[:20]) + (
+            f' (+{len(starts) - 20} more lines; read_file(path={rel!r}, offset=...) lists them)' if len(starts) > 20 else '')
         raise ToolError(f'{tool}: old_string occurs {count}× (lines {where}); nothing changed. Matches (line before, match, '
-                        f'line after):\n{hit_excerpts(content, starts, old.count(chr(10)) + 1)}\n'
+                        f'line after):\n{hit_excerpts(content, starts, old.count(chr(10)) + 1, rel)}\n'
                         'Allowed: extend old_string by a neighbouring line that occurs only at the intended place '
                         '(keep it short), or replace_all=true')
     if count:
@@ -1029,7 +1157,7 @@ def apply_edit(content: str, old: str, new: str, replace_all: bool, rel: str, to
             where = ', '.join(str(s + 1) for s, _ in windows[:8])
             raise ToolError(f'{tool}: old_string matches only with different whitespace, and then '
                             f'{len(windows)}× (lines {where}); allowed: a unique, exact old_string')
-        raise ToolError(f'{tool}: old_string not found in {rel}.{_closest(content, old)}\n'
+        raise ToolError(f'{tool}: old_string not found in {rel}.{_closest(content, old, rel)}\n'
                         f'Copy the text exactly from read_file (without the line number prefix).')
     start, end = windows[0]
     lines = content.splitlines(keepends=True)
@@ -1048,16 +1176,33 @@ def apply_edit(content: str, old: str, new: str, replace_all: bool, rel: str, to
 HITS_SHOWN = 5
 
 
-def hit_excerpts(content: str, starts: list[int], span: int) -> str:
+def hit_excerpts(content: str, starts: list[int], span: int, rel: str = '') -> str:
     """The places of a repeated old_string with a neighbour line each side (0-based start lines), so a short
     unique anchor can be picked without reading the file again."""
     lines = content.splitlines()
     out = []
+    cut_any = False
     for start in starts[:HITS_SHOWN]:
         rows = range(max(start - 1, 0), min(start + span + 1, len(lines)))
-        out.append('\n'.join(f'{n + 1:>5}{"*" if start <= n < start + span else " "}| {lines[n][:160]}' for n in rows))
-    more = f'\n… {len(starts) - HITS_SHOWN} more (lines {", ".join(str(s + 1) for s in starts[HITS_SHOWN:][:20])})' \
-        if len(starts) > HITS_SHOWN else ''
+        rendered = []
+        for n in rows:
+            line = lines[n]
+            if len(line) > 160:
+                cut_any = True
+            rendered.append(f'{n + 1:>5}{"*" if start <= n < start + span else " "}| '
+                            + line[:160] + ('…' if len(line) > 160 else ''))
+        out.append('\n'.join(rendered))
+    more = ''
+    if len(starts) > HITS_SHOWN:
+        listed = starts[HITS_SHOWN:HITS_SHOWN + 20]
+        rest = len(starts) - HITS_SHOWN
+        more = f'\n… {rest} more (lines {", ".join(str(s + 1) for s in listed)}'
+        if rest > len(listed):
+            more += f', … +{rest - len(listed)} more'
+        more += ')'
+    if cut_any:
+        more += (f'\n(lines cut at 160 chars; full lines: read_file(path={rel!r}, offset=<line>))'
+                 if rel else '\n(lines cut at 160 chars)')
     return '\n  --\n'.join(out) + more
 
 
@@ -1126,6 +1271,7 @@ def t_search(ctx: ToolContext, a: dict) -> str:
     pattern = a['pattern']
     offset, limit = a.get('offset', 1), a.get('limit', SEARCH_LIMIT)
     warning = ''
+    cut_hits = False
     if not a.get('fixed'):
         try:
             re.compile(pattern)
@@ -1149,6 +1295,7 @@ def t_search(ctx: ToolContext, a: dict) -> str:
             warning = f'\n(note: {proc.stderr.strip().splitlines()[0][:200]})'
         prefix = str(ctx.ws.repo) + '/'
         hits = [l[len(prefix):] if l.startswith(prefix) else l for l in proc.stdout.splitlines()]
+        cut_hits = '[... omitted end of long line]' in proc.stdout
     else:
         flags = re.I if a.get('ignore_case') else 0
         rx = re.compile(re.escape(pattern) if a.get('fixed') else pattern, flags)
@@ -1161,7 +1308,9 @@ def t_search(ctx: ToolContext, a: dict) -> str:
             try:
                 for n, line in enumerate(path.read_text(encoding='utf-8').splitlines(), 1):
                     if rx.search(line):
-                        hits.append(f'{ctx.ws.rel(path)}:{n}:{line[:300]}')
+                        if len(line) > 300:
+                            cut_hits = True
+                        hits.append(f'{ctx.ws.rel(path)}:{n}:{line[:300]}' + ('…[cut]' if len(line) > 300 else ''))
             except (UnicodeDecodeError, OSError):
                 continue
     hits.sort(key=_hit_key)  # ripgrep searches in parallel: a fixed order keeps offset paging consistent
@@ -1174,8 +1323,10 @@ def t_search(ctx: ToolContext, a: dict) -> str:
     more = total - (offset - 1 + len(page))
     nxt = _call('search', a, ('pattern', 'path', 'glob', 'ignore_case', 'fixed', 'limit'), offset=offset + len(page))
     tail = f'\n… {more} more: {nxt}' if more > 0 else ''
+    cut_note = ('\n(long lines cut at 300 characters; full line: read_file(path=..., offset=<line>) at that '
+                'file:line)' if cut_hits else '')
     return (f'Hits {offset}–{offset + len(page) - 1} of {total} (file:line:text):\n' + '\n'.join(page)
-            + tail + warning)
+            + tail + warning + cut_note)
 
 
 def _shq(text: str) -> str:
@@ -1591,7 +1742,8 @@ def t_git_diff(ctx: ToolContext, a: dict) -> str:
             and len(text) > max(2000, ctx.inline_chars // 3)):
         return diff_overview(text, bool(a.get('staged')))  # H2: a large diff first as an overview
     offset, limit = a.get('offset', 1), a.get('limit', 600)
-    page, first, last, total = page_lines(text, offset, limit, ctx.inline_chars - 300)
+    page, first, last, total = page_lines(text, offset, limit, ctx.inline_chars - 300,
+                                          rest='; full line: shell (same command | sed -n "{line}p")')
     if offset > total:
         raise ToolError(f'git_diff: offset got {offset}; allowed: 1–{total}')
     more = total - last
@@ -1706,8 +1858,12 @@ def _output_hits(ident: str, label: str, lines: list[str], pattern: str, offset:
     if not hits:
         return f'{ident} ({label}): no hits for {pattern!r}' + (f' from line {offset}' if offset > 1 else '')
     out, used = [], 0
+    cut_lines = False
     for n in hits[:limit]:
-        row = f'{n}:{lines[n - 1][:300]}'
+        raw = lines[n - 1]
+        if len(raw) > 300:
+            cut_lines = True
+        row = f'{n}:{raw[:300]}' + ('…' if len(raw) > 300 else '')
         if out and used + len(row) + 1 > room:
             break
         out.append(row)
@@ -1715,8 +1871,10 @@ def _output_hits(ident: str, label: str, lines: list[str], pattern: str, offset:
     rest = len(hits) - len(out)
     nxt = (f"\n… {rest} more hits: read_output(id='{ident}', pattern={pattern!r}, "
            f"offset={hits[len(out)]})" if rest > 0 else '')
+    full = (f"\n(long lines cut at 300 characters; full line: read_output(id='{ident}', offset=<line>))"
+            if cut_lines else '')
     return (f'{ident} ({label}): {total} matching lines for {pattern!r} (line:text; surroundings with '
-            f"read_output(id='{ident}', offset=<line>)):\n" + '\n'.join(out) + nxt)
+            f"read_output(id='{ident}', offset=<line>)):\n" + '\n'.join(out) + nxt + full)
 
 
 def t_notes_write(ctx: ToolContext, a: dict) -> str:
@@ -1740,15 +1898,16 @@ _PAGE = {'offset': {'type': 'integer', 'minimum': 1, 'description': 'First line/
 
 def build_registry(cfg: Any = None, browser: bool = False, search: bool = False, mcp: Any = None,
                    github: bool = False) -> Registry:
-    """The tool list of a run. It is fixed at the start and never changes during the run (vLLM
-    prefix cache): optional groups (browser, web_search, web_fetch, MCP tools loaded at the start)
+    """The tool list of a run. It is fixed at the start and never changes during the run (stable
+    prompt prefix for caching): optional groups (browser, web_search, web_fetch, MCP tools loaded at the start)
     are in or out for the whole run."""
     from . import browser as br, codetools as ct, procs as pr, web as wb
     s = {'type': 'string'}
     b = {'type': 'boolean'}
     path = {**s, 'description': 'Path relative to the repository.'}
     snap = {'snapshot': {'type': 'boolean', 'description': 'Show a new snapshot afterwards (default true).'}}
-    viewport = {'viewport': {**s, 'description': 'Window size WIDTHxHEIGHT, e.g. "390x844" (phone); applies from now on.'}}
+    viewport = {'viewport': {**s, 'pattern': br.VIEWPORT,
+                             'description': 'Window size WIDTHxHEIGHT, e.g. "390x844" (phone); applies from now on.'}}
     ref = {**s, 'description': 'Element ref from the snapshot, e.g. "e5".'}
     tools = [
         Tool('read_file', 'Read a text file page by page with line numbers (default 400 lines). '
@@ -1766,7 +1925,7 @@ def build_registry(cfg: Any = None, browser: bool = False, search: bool = False,
                     replace_all={'type': 'boolean', 'description': 'Replace all occurrences (default false).'}),
              t_edit_file, mutates=True),
         Tool('multi_edit', 'Several replacements in ONE file in order, all or nothing (if one fails, '
-             'nothing is written). Each like edit_file.',
+             'nothing is written). Each like edit_file; edits may also be a JSON list in text.',
              _props(['path', 'edits'], path=s, edits={'type': 'array', 'items': {
                  'type': 'object', 'properties': {'old_string': s, 'new_string': s, 'replace_all': b},
                  'required': ['old_string', 'new_string']}}), ct.t_multi_edit, mutates=True),
@@ -1903,7 +2062,8 @@ def build_registry(cfg: Any = None, browser: bool = False, search: bool = False,
         ]
     tools += [
         Tool('notes_write', 'Rewrite your own notepad (working state as Markdown) in full; it survives every '
-             'context boundary verbatim. Answer: saved plus the system facts (changed files, tests).',
+             'context boundary verbatim. Keep results and decisions (values, file:line), not just "file read". '
+             'Answer: saved plus the system facts (changed files, tests).',
              _props(['text'], text={**s, 'description': 'The whole working state (replaces the previous one).'}), t_notes_write,
              loose=frozenset({'text'})),
         Tool('finish', 'Finish the work. The answer is the result of the final check.',

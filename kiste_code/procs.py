@@ -154,12 +154,16 @@ def _port_spec(spec: str) -> Optional[int]:
     return int(m.group(1)) if m else None
 
 
-def wait_until(mgr: ProcessManager, proc: Proc, spec: str, timeout_s: float) -> str:
-    """``port:<n>``, ``exit`` (the process ends) or a regex over the log; returns a short status line."""
+def wait_until(mgr: ProcessManager, proc: Proc, spec: str, timeout_s: float,
+               progress=None, progress_every_s: float = 5.0) -> str:
+    """``port:<n>``, ``exit`` (the whole process group ends) or a regex over the log; returns a short status line.
+    Checks progress (elapsed time, log size) and calls ``progress`` periodically; an ended process whose
+    condition did not occur is an answer, never a full timeout wait."""
     spec = spec.strip()
     port = None
+    exit_spec = spec.lower() == 'exit'
     m = re.fullmatch(r'(?:port:)?(\d{2,5})', spec)
-    if spec.lower() == 'exit':
+    if exit_spec:
         rx = None
     elif m:
         port = int(m.group(1))
@@ -168,20 +172,46 @@ def wait_until(mgr: ProcessManager, proc: Proc, spec: str, timeout_s: float) -> 
         try:
             rx = re.compile(spec)
         except re.error as err:
-            raise ToolError(f'wait_for got {spec!r}: not a valid regex ({err}); allowed: a regex or "port:3000"')
-    deadline = time.monotonic() + timeout_s
+            raise ToolError(f'wait_for got {spec!r}: not a valid regex ({err}); '
+                            'allowed: a regex, "exit" or "port:3000"')
+    start = time.monotonic()
+    deadline = start + timeout_s
     localnet = getattr(mgr.shell, 'localnet', None)
     probe = localnet.port_open if localnet is not None else _port_open
-    while time.monotonic() < deadline:
+    last_progress = start
+
+    def log_size() -> int:
+        try:
+            return proc.log.stat().st_size
+        except OSError:
+            return 0
+
+    while True:
+        now = time.monotonic()
+        elapsed = now - start
         if port is not None and probe(port):
             return f'Port {port} reachable'
         if rx is not None and rx.search(mgr.read_log(proc)):
             return f'log contains {spec!r}'
-        if proc.popen.poll() is not None:
+        code = proc.popen.poll()
+        done = code is not None and not mgr.group_alive(proc)
+        if done:
             time.sleep(0.3)  # the output reader writes the last lines to the log
-            return f'process exited earlier (exit {proc.popen.returncode})'
-        time.sleep(0.2)
-    return f'timeout {timeout_s:.0f}s: {spec!r} not reached (process {proc.state()}, not stopped)'
+            if port is not None and probe(port):
+                return f'Port {port} reachable'
+            if rx is not None and rx.search(mgr.read_log(proc)):
+                return f'log contains {spec!r}'
+            return f'process exited earlier (exit {code})'
+        if now >= deadline:
+            return (f'timeout {timeout_s:.0f}s: {spec!r} not reached (process {proc.state()}; '
+                    f'waited {elapsed:.1f}s, log {log_size()} bytes; not stopped)')
+        if progress is not None and now - last_progress >= progress_every_s:
+            last_progress = now
+            try:
+                progress(f'waiting for {spec!r}: {elapsed:.1f}s, log {log_size()} bytes, {proc.state()}')
+            except Exception:
+                pass
+        time.sleep(min(0.2, max(0.01, deadline - now)))
 
 
 def _tail(mgr: ProcessManager, proc: Proc, lines: int = 30) -> str:
@@ -232,7 +262,8 @@ def t_proc_start(ctx: ToolContext, a: dict) -> str:
         status = (f'\nWaiting: port {port} was already taken before the start (another process) – no evidence for {proc.ident}; '
                   'check the log or choose another port.')
     elif a.get('wait_for'):
-        status = '\nWaiting: ' + wait_until(ctx.procs, proc, a['wait_for'], a.get('timeout_s') or 60)
+        status = '\nWaiting: ' + wait_until(ctx.procs, proc, a['wait_for'], a.get('timeout_s') or 60,
+                                            progress=ctx.notify)
     else:
         time.sleep(0.5)
     return (f'{proc.ident} started (pid {proc.popen.pid}, {proc.state()}): {command}{status}\n'
@@ -247,11 +278,13 @@ def t_proc_logs(ctx: ToolContext, a: dict) -> str:
     proc = ctx.procs.get(a['id'])
     status = ''
     if a.get('wait_for'):
-        status = 'Waiting: ' + wait_until(ctx.procs, proc, a['wait_for'], a.get('timeout_s') or 60) + '\n'
+        status = 'Waiting: ' + wait_until(ctx.procs, proc, a['wait_for'], a.get('timeout_s') or 60,
+                                          progress=ctx.notify) + '\n'
     text = ctx.procs.read_log(proc)
     if not a.get('offset'):
         return f'{proc.ident} {proc.state()}: {proc.command}\n{status}{_tail(ctx.procs, proc, a.get("limit", 60))}'
-    page, first, last, total = page_lines(text, a['offset'], a.get('limit', 200), ctx.inline_chars - 300)
+    page, first, last, total = page_lines(text, a['offset'], a.get('limit', 200), ctx.inline_chars - 300,
+                                          rest=f"; full line: shell (sed -n '{{line}}p' {proc.log} | cut -c{{col}}-)")
     if total and a['offset'] > total:
         raise ToolError(f'proc_logs: got offset {a["offset"]}; allowed: 1–{total}')
     more = total - last

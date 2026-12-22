@@ -96,7 +96,7 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
         findings.append(Finding('K1', 'finish does not match the working tree: ' + '; '.join(problems) + '. '
                                 f'Actually changed in this task according to git (since its start): {path_list(actual)}. Expected: result={expected_result!r}, '
                                 f'changed_files={json.dumps(actual[:PATHS_SHOWN], ensure_ascii=False)}'
-                                + (' (truncated)' if len(actual) > PATHS_SHOWN else '') + '.'))
+                                + (f' (truncated: {len(actual) - PATHS_SHOWN} more in git_status)' if len(actual) > PATHS_SHOWN else '') + '.'))
 
     # K3 / K4
     for rel in present:
@@ -137,7 +137,7 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
         breaks = signature_breaks(old_text, now)
         if breaks:
             findings.append(Finding('K10', f'Public signature in {rel} changed, old calls bind differently or fail: '
-                                    + '; '.join(breaks[:6]) + (f' (+{len(breaks) - 6} more)' if len(breaks) > 6 else '')
+                                    + '; '.join(breaks[:6]) + (f' (+{len(breaks) - 6} more; all in {rel})' if len(breaks) > 6 else '')
                                     + '. Keep it compatible, or prove the old call form with a test and name it in the '
                                     'report.', blocking=False))
 
@@ -153,7 +153,7 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
                     else 'no successful browser check since the last change')
             findings.append(Finding('K11', f'The task asks for a narrow/mobile view; UI changed '
                                     f'({path_list(ui, 5)}), {seen}. Check the affected page at a narrow width, e.g. '
-                                    'browser_open(url, viewport="390x844") – the answer names status, overflow, '
+                                    'browser_open(url="http://localhost:3000/", viewport="390x844") – the answer names status, overflow, '
                                     'clipped elements, overlaps.', blocking=False))
 
     # K8: duplicate test names (a fact of the AST)
@@ -180,8 +180,8 @@ def plain_finding(ws: Workspace, facts: RunFacts, baseline: Optional[dict]) -> O
         return Finding('K0', 'Answer without finish: confirm completion with finish (summary, result).', blocking=False)
     return Finding('K0', 'Answer without finish and without any file change in this task. If the task asks for a '
                          'change, it has not happened; if it is done (information, check, action without a file), '
-                         'close with finish(result="keine_aenderung_noetig"); if it needs the human, with '
-                         'finish(result="offen", blockers=[…]).')
+                         'close with finish(summary="…", result="keine_aenderung_noetig"); if it needs the human, '
+                         'with finish(summary="…", result="offen", blockers=["…"]).')
 
 
 _NARROW_TASK = re.compile(r'mobil|handy|smartphone|responsive|schmal|viewport|breakpoint|tablet|\b\d{3}\s*px\b|'

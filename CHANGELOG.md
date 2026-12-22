@@ -28,6 +28,34 @@ Every fix listed here comes with a regression test (`tests/test_review_04*.py`, 
   reasoning against Qwen 4: [`docs/live-paths.md`](docs/live-paths.md).
 - CI uses `actions/checkout` and `actions/setup-python` v7 (Node 24); `.gitleaks.toml` allows only the fake
   secrets of the redaction tests.
+- **Model-facing hints are checked against the real tools:** a contract test validates every call written in prompts,
+  tool descriptions, hints and error texts, rejects unknown `snake_case` names and `name=value` pairs that the tool
+  does not have, follows the "more" calls of paged answers without a gap, and runs the calls printed in a
+  compaction boundary against what their line says. It does not judge whether a valid hint is good advice.
+- **Tool-call variants:** known aliases are accepted with a note. Real typos in a parameter name (edit distance 1, at
+  most 2 for 8+ characters, same word parts) are accepted with a note only by the file reading, search and web tools,
+  `proc_logs`, `read_output` and `finish`; every other tool, `notes_write` included, refuses the call and names the
+  likely parameter. A list given as JSON text
+  is read as that list, plain text as one entry; path lists refuse ambiguous text. Numbers are never guessed or rounded.
+- **Rule hints once per segment:** loop, repeat, rewrite and edit advice is said once per context segment and again after
+  a compaction.
+- **Compaction keeps cores and your messages:** dropped tool results leave a short core line, most important first, in one
+  character budget; the rest is a count plus a `read_output` call. Your task messages are kept first (newest first,
+  within a budget of their own); those that do not fit are stored in full and named with a short core and a
+  `read_output` call. A task text too long for the window keeps its beginning and end plus that call, so a compaction
+  also gets below its target with long pasted texts, `@file` attachments and screenshots.
+- **Notepad notes ask for results:** prompts request values, file:line and decisions instead of "file read".
+- **Read register:** the boundary names the files and line ranges read so far, most recently read first, within a budget.
+  Only complete lines that were shown count, gaps stay visible, and a changed file is dropped.
+- **Notes turn room:** a notes reply cut at its limit gets one retry if the window leaves more room; a cut reply is never
+  saved as notes.
+- **Background waits:** waits watch the process group, end early if the event can no longer occur, and report progress.
+- **Backends:** `backends.py` holds one manifest per server kind (endpoints, tool-call format, reasoning place); values in
+  your configuration win. `kcode model use` checks reachability and sends one short chat request with a tool; on failure
+  the previous profile stays. A reply cut at the short limit (a model that thinks first) is accepted with a note.
+  `--no-check` skips the checks, `--yes` forces the switch, and a stopped local profile with a start command stays
+  selectable.
+- **Visible cuts:** more shortened lists and outputs say what was left out and how to get the rest.
 
 ## 0.5.0 – 2026-12-11
 

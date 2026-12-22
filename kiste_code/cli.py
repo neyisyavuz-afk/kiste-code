@@ -103,8 +103,9 @@ def _parser() -> argparse.ArgumentParser:
         mod.add_argument('--config')
         mod.add_argument('--repo', default='.')
         mod.add_argument('--state-dir')
-        mod.add_argument('--no-check', action='store_true', help='without a reachability check')
-        mod.add_argument('--yes', '-y', action='store_true', help='run the start/stop/switch command without asking')
+        mod.add_argument('--no-check', action='store_true', help='without a reachability check (list/use)')
+        mod.add_argument('--yes', '-y', action='store_true',
+                         help='run the start/stop/switch command without asking, or force use without acceptance')
     cfg = sub.add_parser('config', help='show the effective configuration, tools and defaults')
     cfg.add_argument('--config')
     cfg.add_argument('--repo', default='.')
@@ -426,6 +427,35 @@ def _add_github(args, out) -> int:
     return 0
 
 
+def _accept_chat(args, repo: Path, prof) -> tuple[str, str]:
+    """One short chat request with a tool call: (reason, note); an empty reason = accepted. A reply cut at the short
+    limit (a model that thinks first) is accepted; the note says that no tool call was seen."""
+    from dataclasses import replace
+    from .model import ModelError, OpenAIChatModel
+    try:
+        probe = load_config(args.config, {'profile': prof.name, 'state_dir': args.state_dir}, repo=repo)
+    except ValueError as err:
+        return f'config error: {err}', ''
+    if problem := endpoint_problem(probe):
+        return problem, ''
+    probe = replace(probe, reasoning_effort='off',
+                    request_timeout_s=min(float(probe.request_timeout_s or 15), 15))
+    schema = {'type': 'object', 'properties': {}, 'additionalProperties': False}
+    tools = [{'type': 'function', 'function': {'name': 'ping', 'parameters': schema,
+                                               'description': 'Acceptance check: call with no arguments.'}}]
+    messages = [{'role': 'user', 'content': 'Call the ping tool now with no arguments.'}]
+    try:
+        reply = OpenAIChatModel(probe, retries=0).complete(messages, tools, max_tokens=512)
+    except (ModelError, KeyboardInterrupt) as err:
+        return (str(err)[:300] or type(err).__name__), ''
+    if reply.tool_calls:
+        return '', ''
+    if reply.finish_reason == 'length':
+        return '', ('the model answers, but the short test reply ended at its limit before a tool call '
+                    '(it probably thinks first); tool calls were not checked')
+    return 'the reply contained no tool call', ''
+
+
 def model_command(args, out=None, ask=None) -> int:
     """kcode model list | check NAME | use NAME | start/stop/switch NAME."""
     from . import models as mp
@@ -470,9 +500,34 @@ def model_command(args, out=None, ask=None) -> int:
             print(f'error: {repo} is not a folder (--repo); for all projects, set default_model in the configuration.',
                   file=sys.stderr)
             return 2
+        reason = ''
+        chat_note, stopped_local = '', False
+        if not prof.base_url.strip() or not prof.model.strip():
+            reason = 'no endpoint set (base_url/model missing; choose a profile or [kcode] base_url/model)'
+        elif not args.no_check:
+            health = mp.check_health(prof, plist, timeout=1.5)  # short reachability check
+            if health.usable:
+                reason, chat_note = _accept_chat(args, repo, prof)
+            elif not health.reachable and (prof.start or prof.service or prof.switch):
+                stopped_local = True  # a stopped local service can be started after confirmation
+            else:
+                reason = mp.describe(prof, health)
+        if reason and not args.yes:
+            previous = cfg.profile or mp.STANDARD
+            print(f'profile {prof.name} not accepted: {reason}. Keeping {previous} '
+                  f'(switch anyway: kcode model use {prof.name} --yes).', file=out)
+            return 1
         mp.remember_profile(cfg.runs_dir(), repo, prof.name)
-        print(f'profile {prof.name} remembered for {repo} (new sessions; running sessions keep their model).',
-              file=out)
+        if args.no_check:
+            note = ' (--no-check: no reachability check)'
+        elif stopped_local:
+            note = f' (server not running yet; start it with: kcode model start {prof.name})'
+        elif reason:
+            note = f' (forced with --yes; check failed: {reason})'
+        else:
+            note = f' ({chat_note})' if chat_note else ''
+        print(f'profile {prof.name} remembered for {repo}{note} '
+              f'(new sessions; running sessions keep their model).', file=out)
         return 0
     command = getattr(prof, args.action)
     if not command:

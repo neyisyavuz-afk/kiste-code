@@ -249,7 +249,9 @@ def failures_text(failures: list[tuple[str, str]], where: Optional[dict] = None)
     """The failed tests, each with its first cause and (failure_facts) where it failed: ``where`` = id -> file:line."""
     shown = failures[:FAILED_SHOWN]
     where = where or {}
-    lines = [f'- {ident}' + (f' @ {where[ident]}' if ident in where else '') + (f' – {cause[:240]}' if cause else '')
+    lines = [f'- {ident}' + (f' @ {where[ident]}' if ident in where else '')
+             + (f' – {cause[:240]}' + ('…[cause cut at 240 chars; raw output below]' if len(cause) > 240 else '')
+                if cause else '')
              for ident, cause in shown]
     more = len(failures) - len(shown)
     return (f'Failed ({len(failures)}):\n' + '\n'.join(lines)
@@ -400,7 +402,8 @@ def added_text(added: dict[str, int]) -> str:
     total = sum(added.values())
     if not added:
         return 'new test functions ±0'
-    detail = ', '.join(f'{p} {d:+d}' for p, d in list(added.items())[:10]) + (' …' if len(added) > 10 else '')
+    detail = ', '.join(f'{p} {d:+d}' for p, d in list(added.items())[:10]) + (
+        f' … (+{len(added) - 10} more files; git_status shows all)' if len(added) > 10 else '')
     return f'new test functions {total:+d} ({detail})'
 
 

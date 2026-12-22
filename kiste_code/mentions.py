@@ -87,11 +87,14 @@ def find_mentions(text: str, repo: Path) -> list[Attachment]:
     return out
 
 
+ATTACHED_HEAD = '\n\n# Attached by the human with @'
+
+
 def attachment_text(items: list[Attachment], vision: bool) -> str:
     """The block appended to the task message (the human's attachments, not a tool result)."""
     if not items:
         return ''
-    parts = ['\n\n# Attached by the human with @']
+    parts = [ATTACHED_HEAD]
     for item in items:
         if item.image:
             parts.append(f'\n## {item.shown} (image' + (', attached as an image)' if vision else
@@ -119,8 +122,8 @@ BUILTIN = {
     'review': ('review changes like a reviewer (changes nothing)',
                'Review the current changes like a careful reviewer (git_diff; with a PR number also github '
                'action=pr_view): bugs, edge cases, missing tests, readability, contradictions to the description. Change '
-               'nothing. Name every finding with file:line and severity in finish (result=keine_aenderung_noetig). '
-               '$ARGUMENTS'),
+               'nothing. Name every finding with file:line and severity in '
+               'finish(summary="…", result="keine_aenderung_noetig"). $ARGUMENTS'),
     'init': ('create AGENTS.md for this project',
              'Create a short AGENTS.md in the project root (if one exists, only add what is missing): '
              'purpose of the project, structure (important folders), commands for install, tests, lint and build, '

@@ -406,7 +406,9 @@ def _regex_outline(suffix: str, text: str) -> Optional[list[str]]:
     for exts, patterns in _REGEX_OUTLINE.items():
         if suffix in exts:
             rx = [re.compile(p, re.I if suffix == '.sql' else 0) for p in patterns]
-            return [f'{n:>5}       {line.rstrip()[:160]}' for n, line in enumerate(text.splitlines(), 1)
+            def row(n, line):
+                return f'{n:>5}       {line.rstrip()[:160]}' + ('…' if len(line.rstrip()) > 160 else '')
+            return [row(n, line) for n, line in enumerate(text.splitlines(), 1)
                     if any(r.search(line) for r in rx)]
     return None
 
@@ -516,7 +518,9 @@ def symbol_rows(ctx: ToolContext, root: Path, name: str, glob: str = '') -> tupl
         methods.add('Python-AST' if found is not None else 'patterns')
         found_defs, found_refs = found if found is not None else _regex_symbol(text, name)
         lines = text.splitlines()
-        defs += [f'{rel}:{n}: {lines[n - 1].strip()[:160]}' for n, _ in found_defs]
+        defs += [f'{rel}:{n}: ' + (lines[n - 1].strip()[:160] + ('… (full line via read_file at that line)'
+                                                                  if len(lines[n - 1].strip()) > 160 else ''))
+                 for n, _ in found_defs]
         refs += [f'{rel}:{n}' for n in found_refs]
     return defs, refs, ' + '.join(sorted(methods)) or 'patterns'
 
@@ -544,7 +548,19 @@ def t_outline(ctx: ToolContext, a: dict) -> str:
     if not entries:
         return f'{rel} ({total} lines, {method}): no symbols found'
     offset, limit = a.get('offset', 1), a.get('limit', 400)
-    page, first, last, count = page_lines('\n'.join(entries), offset, limit, ctx.inline_chars - 400)
+    page, first, last, count = page_lines('\n'.join(entries), offset, limit, ctx.inline_chars - 400,
+                                          rest=f"; full line: read_file(path={rel!r}, offset={{line}})")
+    rows = page.split('\n')
+    for i, row in enumerate(rows):
+        if '…[line shortened' not in row or first - 1 + i >= len(entries):
+            continue
+        entry = entries[first - 1 + i]
+        m = re.match(r'\s*(\d+)', entry)
+        parts = entry.split()
+        actual = (int(m.group(1)) if m else int(parts[2]) if len(parts) >= 3 and parts[2].isdigit()
+                  else first + i)
+        rows[i] = row.replace(f'offset={first + i})', f'offset={actual})', 1)
+    page = '\n'.join(rows)
     if offset > count:
         raise ToolError(f'outline: offset got {offset}; allowed: 1–{count}')
     more = count - last
@@ -667,7 +683,9 @@ def t_diagnostics(ctx: ToolContext, a: dict) -> str:
             break
     if missing:
         sections.append('Not available (skipped): ' + ', '.join(missing))
-    return f'Diagnostics for {len(files)} file(s): {", ".join(files[:20])}{" …" if len(files) > 20 else ""}\n\n' + \
+    files_text = ', '.join(files[:20]) + (
+        f' (+{len(files) - 20} more; pass paths=[...] or check them individually)' if len(files) > 20 else '')
+    return f'Diagnostics for {len(files)} file(s): {files_text}\n\n' + \
         '\n\n'.join(sections)
 
 
@@ -682,7 +700,8 @@ def _rev(value: str, name: str = 'rev') -> str:
 def _paged_git(ctx: ToolContext, tool: str, text: str, offset: int, limit: int, call: str) -> str:
     if not text.strip():
         return f'{tool}: (no output)'
-    page, first, last, total = page_lines(text, offset, limit, ctx.inline_chars - 300)
+    page, first, last, total = page_lines(text, offset, limit, ctx.inline_chars - 300,
+                                          rest='; full line: shell (git show/log/blame or read_file)')
     if offset > total:
         raise ToolError(f'{tool}: offset got {offset}; allowed: 1–{total}')
     more = total - last

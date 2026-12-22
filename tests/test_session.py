@@ -169,7 +169,8 @@ def test_loop_hint_after_identical_failures(repo, cfg):
     model = ScriptedModel(script)
     Agent(cfg, model, repo).run('x')
     tools = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool']
-    assert '[Note]' not in tools[0] and 'now come back with an error 2×' in tools[1] and 'now come back with an error 3×' in tools[2]
+    assert '[Note]' not in tools[0] and 'now come back with an error 2×' in tools[1]
+    assert 'now come back with an error' not in tools[2]  # the rule text is said once per segment
 
 
 def test_screenshot_message_and_offload(repo, cfg, tmp_path):
@@ -316,7 +317,7 @@ def test_a_session_of_kch_03_resumes_with_its_notepad_as_text(repo, cfg):
     assert again.notepad.text.startswith('## Goal\ncontinue\n\n## Tasks\n- [ ] test')
     assert '- calc.py:2 subtracts' in again.notepad.text
     told = [m['content'] for m in model.requests[0]['messages'] if m['role'] == 'user'
-            and 'The notepad is now a text; notes_write(text) replaces it whole' in m['content']]
+            and 'The notepad is now a text; notes_write(text=…) replaces it whole' in m['content']]
     assert len(told) == 1
     answer = next(m['content'] for m in model.requests[-1]['messages'][::-1] if m['role'] == 'tool'
                   and m['content'].startswith('Notepad saved'))

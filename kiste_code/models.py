@@ -9,8 +9,8 @@ Secrets never live in the file: ``api_key = "${VAR}"`` / ``api_key_env = "VAR"``
 in header values) are expanded from the environment at load time; every display masks them.
 
 Health (``/v1/models``): reachable? model id served? the server's ``max_model_len`` against the
-profile's window? the loaded checkpoint (vLLM ``root``; else ``checkpoint_file``) against the
-profile's ``checkpoint_match`` (glob on the checkpoint name)? Two profiles on one port (Qwen stock/uncensored are aliases of the
+profile's window? the loaded checkpoint (server metadata ``root``; else ``checkpoint_file``) against the
+profile's ``checkpoint_match`` (glob on the checkpoint name)? Two profiles on one port (stock/uncensored are aliases of the
 one loaded checkpoint) are never shown as the other: an unknown checkpoint is marked
 "same service – checkpoint unknown". ``start``/``stop``/``switch`` are hints for the human;
 kcode runs one only after an explicit confirmation and never on its own.
@@ -35,7 +35,7 @@ STANDARD = 'standard'  # the [kcode] values themselves (configs without profiles
 
 # Profile keys that set the run's Config, and keys that only describe the profile.
 CONFIG_KEYS = ('base_url', 'model', 'context_window', 'api_key', 'headers', 'extra_body', 'reasoning_field',
-               'reasoning_effort', 'reasoning_effort_via', 'reasoning_effort_map',
+               'reasoning_effort', 'reasoning_effort_via', 'reasoning_effort_map', 'backend', 'tool_call_format',
                'temperature', 'top_p', 'top_k', 'max_reply_tokens', 'request_timeout_s', 'stream', 'vision',
                'keep_recent_tokens', 'price_in', 'price_out', 'currency')
 META_KEYS = ('label', 'provider', 'api_key_env', 'health_url', 'checkpoint', 'checkpoint_match', 'checkpoint_file',
@@ -90,6 +90,12 @@ def check_profiles(table: Any, source: str) -> None:
         if 'start_timeout_s' in prof and (isinstance(prof['start_timeout_s'], bool) or
                                           not isinstance(prof['start_timeout_s'], int) or prof['start_timeout_s'] <= 0):
             raise ValueError(f'{where}: start_timeout_s must be a positive integer (seconds)')
+        from . import backends
+        if 'backend' in prof and (not isinstance(prof['backend'], str) or prof['backend'] not in backends.MANIFESTS):
+            raise ValueError(f'{where}: backend got {prof["backend"]!r}; allowed: {", ".join(backends.MANIFESTS)}')
+        if 'tool_call_format' in prof and str(prof['tool_call_format']) not in ('', *backends.TOOL_CALL_FORMATS):
+            raise ValueError(f'{where}: tool_call_format got {prof["tool_call_format"]!r}; '
+                             f'allowed: {", ".join(backends.TOOL_CALL_FORMATS)}')
 
 
 def apply_profile(cfg, name: str) -> None:
@@ -107,9 +113,13 @@ def apply_profile(cfg, name: str) -> None:
         cfg.api_key = ''
     if 'headers' not in prof:
         cfg.headers = {}
-    # The way the reasoning effort travels belongs to the endpoint too: unnamed = by the profile's provider.
+    # The way the reasoning effort travels belongs to the endpoint too: unnamed = by the profile's backend.
     if 'reasoning_effort_via' not in prof:
         cfg.reasoning_effort_via = ''
+    if 'backend' not in prof:
+        cfg.backend = ''
+    if 'tool_call_format' not in prof:
+        cfg.tool_call_format = ''
     cfg.provider = str(prof.get('provider') or '')
     if 'levers' in prof:  # 0.4.2: switches of the levers, the standard path since 0.4.3
         from .config import retired_levers
@@ -162,13 +172,16 @@ class Profile:
     stop: str = ''
     switch: str = ''
     note: str = ''
-    log: str = ''              # the model server's own log (vLLM), named on server errors
+    log: str = ''              # the model server's own log, named on server errors
     start_timeout_s: int = START_TIMEOUT_S
     synthetic: bool = False
+    backend: str = ''          # backend manifest name (defaults from models name / provider / model)
 
     @property
     def models_url(self) -> str:
-        return self.health_url or self.base_url.rstrip('/') + '/models'
+        from .backends import manifest_for_values, models_endpoint
+        manifest = manifest_for_values(self.backend, self.provider, self.model)
+        return self.health_url or models_endpoint(self.base_url, manifest)
 
 
 def profiles(models: dict, standard) -> list[Profile]:
@@ -190,10 +203,12 @@ def profiles(models: dict, standard) -> list[Profile]:
             checkpoint_file=str(prof.get('checkpoint_file') or ''), service=str(prof.get('service') or ''),
             start=str(prof.get('start') or ''), stop=str(prof.get('stop') or ''),
             switch=str(prof.get('switch') or ''), note=str(prof.get('note') or ''), log=str(prof.get('log') or ''),
-            start_timeout_s=int(prof.get('start_timeout_s') or START_TIMEOUT_S)))
+            start_timeout_s=int(prof.get('start_timeout_s') or START_TIMEOUT_S),
+            backend=str(prof.get('backend') or '')))
     out.append(Profile(name=STANDARD, label='values from [kcode] (no profile)', provider='openai',
                        base_url=standard.base_url, model=standard.model, context_window=standard.context_window,
-                       api_key=standard.api_key, headers=dict(standard.headers), synthetic=True))
+                       api_key=standard.api_key, headers=dict(standard.headers), synthetic=True,
+                       backend=getattr(standard, 'backend', '') or ''))
     return out
 
 
@@ -293,7 +308,7 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
     if health.max_model_len and health.max_model_len < profile.context_window:
         health.notes.append(f'Server runs with {k(health.max_model_len)} instead of {k(profile.context_window)} – '
                             'start the server with the full context? (until then kcode uses the real value for all budgets)')
-    # The loaded checkpoint: the server's own word (vLLM: root = model path) first, else the file.
+    # The loaded checkpoint: the server's own word (metadata root = model path) first, else the file.
     root = str(entry.get('root') or entry.get('path') or '')
     if root and root != profile.model and ('/' in root or root not in health.served):
         health.checkpoint = _checkpoint_name(root)

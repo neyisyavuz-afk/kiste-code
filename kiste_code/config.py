@@ -48,14 +48,9 @@ def effort_levels(cfg) -> tuple:
 
 
 def effort_via(cfg) -> str:
-    """Where the reasoning effort goes: the configured way, else chat_template_kwargs for a vLLM endpoint or a
-    Qwen model whose provider is not named (the [kcode] default), else 'none' (not sent)."""
-    if cfg.reasoning_effort_via:
-        return cfg.reasoning_effort_via
-    provider = (cfg.provider or '').lower()
-    if provider == 'vllm' or (not provider and 'qwen' in (cfg.model or '').lower()):
-        return 'chat_template_kwargs'
-    return 'none'
+    """Where the reasoning effort goes: the configured way, else the resolved backend manifest's default."""
+    from .backends import reasoning_via
+    return reasoning_via(cfg)
 
 
 def effort_value(cfg, level: str) -> str:
@@ -109,11 +104,11 @@ def endpoint_problem(cfg) -> str:
 
 @dataclass
 class Config:
-    # Model endpoint (OpenAI-compatible: vLLM, llama.cpp, SGLang ...). No built-in server: both come from a model
+    # Model endpoint (OpenAI-compatible server). No built-in server: both come from a model
     # profile ([models.<name>]) or from [kcode] / KCODE_BASE_URL / KCODE_MODEL / --base-url / --model (see endpoint_problem).
     base_url: str = ''
     model: str = ''
-    api_key: str = ''  # most local vLLM setups need none; read from KCODE_API_KEY if set ("${VAR}" is expanded)
+    api_key: str = ''  # most local setups need none; read from KCODE_API_KEY if set ("${VAR}" is expanded)
     # Extra HTTP headers of every model request (values may be "${VAR}"; masked in every display).
     headers: dict = field(default_factory=dict)
     temperature: float = 1.0
@@ -124,12 +119,14 @@ class Config:
     # Reasoning effort: the human's setting per profile, task and session (--effort, /effort);
     # kcode never changes it itself and never between two steps of a task. "off" = send nothing.
     reasoning_effort: str = 'xhigh'
-    # How the level reaches the server: chat_template_kwargs.reasoning_effort (vLLM/llama.cpp chat
-    # template) | reasoning_effort (top-level, OpenAI style) | reasoning ({effort: …}) | none.
-    # '' (default) = by the endpoint: chat_template_kwargs for provider "vllm" or a Qwen model without another
-    # provider, else nothing is sent (another provider gets the level only when the profile names the way).
+    # How the level reaches the server: chat_template_kwargs.reasoning_effort (chat template) |
+    # reasoning_effort (top-level, OpenAI style) | reasoning ({effort: …}) | none.
+    # '' (default) = from the backend manifest (see backends.py).
     reasoning_effort_via: str = ''
-    provider: str = ''  # the profile's provider (vllm | openai | …); '' = not named
+    provider: str = ''  # the profile's provider; '' = not named (resolved through the backend manifests)
+    # Explicit backend manifest name (backends.py) and tool-call format override ('' = manifest).
+    backend: str = ''
+    tool_call_format: str = ''
     # Set by load_config when the human named the level for this start (--effort, KCODE_REASONING_EFFORT): it
     # wins over the level stored in a resumed session.
     effort_explicit: bool = False
@@ -327,6 +324,7 @@ def _coerce(name: str, raw: Any, current: Any) -> Any:
 # A repository's own .kcode.toml may tune the run, but not widen what a cloned, untrusted repo
 # could do to the machine or leak: these keys come only from the user's files, env or CLI.
 REPO_FORBIDDEN = ('api_key', 'headers', 'models', 'default_model', 'profile', 'search_api_key', 'approval', 'allow_commands', 'base_url', 'state_dir',
+                  'backend', 'tool_call_format',
                   'browser_executable', 'sandbox', 'sandbox_hide', 'sandbox_writable', 'grants', 'redact_secrets', 'write_guard', 'search_provider',
                   'search_url', 'mcp_hermes', 'mcp_restrict',
                   # the reasoning effort and the request body are the human's choice (profile, --effort, /effort)
@@ -511,9 +509,13 @@ def load_config(path: str | None = None, overrides: dict[str, Any] | None = None
                          ('theme', ('dark', 'light', 'mono')),
                          ('reasoning_field', ('auto', 'reasoning_content', 'reasoning', 'both')),
                          ('stream', ('auto', 'on', 'off')),
+                         ('tool_call_format', ('', 'auto', 'openai')),
                          ('reasoning_effort_via', EFFORT_VIA)):
         if getattr(cfg, key) not in allowed:
             raise ValueError(f'{key}: got {getattr(cfg, key)!r}; allowed: {", ".join(allowed)}')
+    from . import backends
+    if cfg.backend and cfg.backend not in backends.MANIFESTS:
+        raise ValueError(f'backend: got {cfg.backend!r}; allowed: {", ".join(backends.MANIFESTS)}')
     if env('LEVERS'):
         retired_levers(env('LEVERS'), 'KCODE_LEVERS')
     allowed_efforts = effort_levels(cfg)

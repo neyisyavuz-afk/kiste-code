@@ -181,11 +181,11 @@ def test_notes_turn_cut_for_lack_of_room_retries_once_without_reasoning(repo, tm
     notes = _notes_requests(model)
     retries = [i for i, r in enumerate(notes) if r['strip_reasoning']]
     assert retries, [(r['strip_reasoning'], r['max_tokens']) for r in notes]
-    first, retry = notes[retries[0] - 1], notes[retries[0]]
-    assert not first['strip_reasoning'] and first['max_tokens'] < 5500  # the room, not the budget, was the limit
+    room_retries = [i for i in retries if notes[i - 1]['max_tokens'] < 5500]
+    assert room_retries
+    first, retry = notes[room_retries[0] - 1], notes[room_retries[0]]
+    assert not first['strip_reasoning']  # the room, not the budget, was the limit
     assert retry['tool_choice'] == 'notes_write'
-    # a notes turn cut at the full budget (5500) is not retried
-    assert all(notes[i - 1]['max_tokens'] < 5500 for i in retries)
     assert retry['max_tokens'] > first['max_tokens']  # the replayed reasoning's room goes to the reply
     assert not any(m.get('reasoning_content') for m in retry['messages'])
     events = [e['kind'] for e in _events(agent.run_dir)]
@@ -193,14 +193,18 @@ def test_notes_turn_cut_for_lack_of_room_retries_once_without_reasoning(repo, tm
     assert 'Status' in agent.notepad.text  # the retry's notes were saved
 
 
-def test_notes_turn_cut_at_the_full_budget_is_not_retried(repo, tmp_path):
+def test_notes_turn_cut_at_the_full_budget_retries_once_with_more_room(repo, tmp_path):
     model = ScriptedModel(notes_script(cut=lambda i, messages: True))
     agent = Agent(small_cfg(tmp_path, max_reply_tokens=600), model, repo)
     agent.run('Evaluate logs')
     notes = _notes_requests(model)
     assert notes and notes[0]['max_tokens'] == 600
-    assert not any(r['strip_reasoning'] for r in notes)  # the budget was the limit, not the room: no retry
-    assert 'notes_turn_retry' not in [e['kind'] for e in _events(agent.run_dir)]
+    assert len(notes) % 2 == 0  # each cut attempt got exactly one retry
+    for first, retry in zip(notes[0::2], notes[1::2]):
+        assert not first['strip_reasoning'] and first['max_tokens'] == 600
+        assert retry['strip_reasoning'] and retry['max_tokens'] > 600
+        assert retry['tool_choice'] == 'notes_write'
+    assert 'notes_turn_retry' in [e['kind'] for e in _events(agent.run_dir)]
 
 
 class _ToolChoiceServer:

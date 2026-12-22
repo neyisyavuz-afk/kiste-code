@@ -10,14 +10,15 @@ You have tools to read, search, change, test and for your notepad. Work on your 
 
 Rules:
 1. Understand first, then change: search and read the relevant files; keep changes small and targeted, in the project's style.
-2. Notepad: for longer work, keep goal, plan and state with notes_write (done/open, next step, assumptions, findings as file:line). At a context boundary only it and the most recent history remain; older tool outputs stay stored (read_output).
+2. Notepad: for longer work, keep goal, plan and state with notes_write (done/open, next step, assumptions, results and decisions with the value or file:line, not just "file read"). At a context boundary only it and the most recent history remain; older tool outputs stay stored (read_output).
 3. Tool results are paged. Read on selectively (offset) instead of loading everything. On an error message, correct the value it names.
 4. Check: after relevant changes, run a check that fits the task and prove its result (usually run_tests; if tests were red before your change, the affected ones specifically). Fix errors at the cause, do not weaken tests. If the task changes an outside contract (public signature, CLI option or exit code, file format), prove its riskiest behaviour specifically, e.g. the old call still valid or the error path including cleanup.
 5. Close with finish: an honest report of what was changed and how it was checked (evidence with result). blockers = only what leaves the task undone or needs the human (then the task is open). hints = notes that do not block completion (side issues, environment problems that existed before). Claim nothing that is not checked."""
 
 NOTES_TURN = ("[Context boundary] The context is about to be compacted: afterwards only your notepad and the "
               "most recent steps remain. Update your working state NOW with notes_write (goal, plan, done/open, "
-              "next step, assumptions, changed files, important findings as file:line). "
+              "next step, assumptions, changed files, important results and decisions with the value or file:line, "
+              "not just \"file read\"). "
               "Only write the notes now, do not continue working: brief but complete (also unsolved errors "
               "and decisions made). In this step only notes_write is run.\n\n")
 NOTES_ONLY = 'In this step only notes_write is run; the call was not run. Call it again after the compaction.'
@@ -34,7 +35,17 @@ BOUNDARY = """[Context compacted #{number}] Older steps are no longer in the con
 # Your notepad (written by you)
 {notepad}
 
+# Files read so far (unchanged since the read; ranges without gaps)
+{reads}{results}
+
 # {facts}{structure}{notes_failure}"""
+
+# Messages of the human that left the context: the whole text stays stored.
+EARLIER_TASKS = ('\n\n# Earlier messages of the human (short cores, newest first; full texts stored and readable with '
+                 'read_output)\n{lines}')
+
+EARLIER_RESULTS = ('\n\n# Earlier tool results (short cores, most important first; full outputs stored and readable '
+                   'with read_output)\n{lines}')
 
 # The newest stored outputs at the boundary: id, tool and arguments, size (OutputStore.index).
 OUTPUT_INDEX = '\nStored outputs (newest {count}):\n{rows}'
@@ -45,7 +56,7 @@ STRUCTURE = """
 # Changed files (git diff --stat against the task's start)
 {stat}
 
-# Outline of the changed files (line[-end] symbol; content with read_file(path, offset))
+# Outline of the changed files (line[-end] symbol; content with read_file(path=…, offset=…))
 {outlines}"""
 
 CURRENT_TASK = """
@@ -91,15 +102,16 @@ INSTRUCTIONS_BLOCK = """
 LOOP_HINT = ('\n[Note] The same call has now come back with an error {count}×. Do not repeat it: '
              'read the error message, change the arguments or take another way.')
 
-NOTEPAD_MIGRATED = '[Note] The notepad is now a text; notes_write(text) replaces it whole.\n\n'
+NOTEPAD_MIGRATED = '[Note] The notepad is now a text; notes_write(text=…) replaces it whole.\n\n'
 UNDO_NOTE = ('[Note] The human undid the file changes of the last task ({files}). '
              'Read the files again before further changes.\n\n')
 
 # P2: the advice for changing an existing file, said at the first read of a long file (before a rewrite, once per
 # context segment); after a rewrite the numbers are a fact of the answer.
 EDIT_HINT = '(to change: edit_file/multi_edit with a short, unique old_string; write_file only for a rewrite)'
-REWRITE_FACT = ('\nNote: write_file rewrote {rel} entirely ({lines} lines), only {changed} lines changed. '
-                'For targeted changes use edit_file/multi_edit/apply_patch: shorter answer, no risk for the rest of the file.')
+REWRITE_NUMBERS = ('\nNote: write_file rewrote {rel} entirely ({lines} lines), only {changed} lines changed.')
+REWRITE_FACT = (REWRITE_NUMBERS + ' For targeted changes use edit_file/multi_edit/apply_patch: shorter '
+                'answer, no risk for the rest of the file.')
 
 IMAGE_NOTE = '[Image of {label} – file {path}]'
 
@@ -140,7 +152,10 @@ def task_message(task: str, orientation: str = '', mode: str = 'auto') -> str:
             + (ORIENTATION.format(facts=orientation) if orientation else ''))
 
 
+FOLLOWUP_HEAD = 'Follow-up task (same session, the state so far stays):\n'
+
+
 def followup_message(task: str, mode: str = 'auto') -> str:
-    return (f'Follow-up task (same session, the state so far stays):\n{task.strip()}\n\n'
+    return (f'{FOLLOWUP_HEAD}{task.strip()}\n\n'
             + ('Adjust the plan and close with finish again.' + PLAN_NOTE if mode == 'plan' else
                'Implement it, check it suitably and close with finish again.'))

@@ -3,7 +3,9 @@
 # Per project additionally <repo>/.kcode.toml (it can only restrict: no api_key, approval, allow_commands, base_url,
 # sandbox, models, reasoning_effort, extra_body, ...).
 [kcode]
-# Model profile for new sessions (profiles below; choose with kcode --profile NAME, KCODE_PROFILE, kcode model use NAME, /model).
+# Model profile for new sessions (which one: kcode --profile NAME, KCODE_PROFILE, kcode model use NAME, /model).
+# kcode model use NAME: short reachability + chat check with a tool call; on failure the previous choice
+# stays (--yes forces, --no-check skips; a stopped local profile with start command stays selectable).
 default_model = "qwen4"
 # Values without a profile (shown as "standard" in the picker); a profile overrides them.
 base_url = "http://127.0.0.1:8000/v1"   # your server's port
@@ -85,6 +87,8 @@ redact_secrets = true
 [models.qwen4]
 label = "Qwen 4 35B-A3B (262k)"
 provider = "openai"
+# backend = "vllm"              # backend manifest: endpoints, tool-call format, where reasoning effort goes
+# tool_call_format = "openai"   # auto (also parse text tool calls) | openai (structured tool_calls only)
 base_url = "http://127.0.0.1:8080/v1"
 model = "qwen4-35b-a3b"         # the id your server reports at /v1/models (Strata: model_name, llama-server: --alias)
 context_window = 262144         # = --max-context (Strata) / -c (llama-server); every budget derives from it
