@@ -62,7 +62,7 @@ def test_model_use_runs_acceptance_and_falls_back_automatically(tmp_path, repo, 
     from kiste_code.cli import main
     from fake_qwen import FakeQwen, xml_call
     monkeypatch.delenv('KCODE_PROFILE', raising=False)
-    good = FakeQwen(lambda b, i: xml_call('finish', summary='ok', result='keine_aenderung_noetig'),
+    good = FakeQwen(lambda b, i: xml_call('finish', summary='ok', result='no_change_needed'),
                     models=[{'id': 'good-model'}])
     broken = FakeQwen(lambda b, i: (500, {'error': {'message': 'chat broken'}}), models=[{'id': 'broken-model'}])
     try:

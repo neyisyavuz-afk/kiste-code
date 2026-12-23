@@ -88,7 +88,7 @@ def test_missing_pytest_everywhere_names_venv_alternatives(repo, tmp_path, monke
         tool(ctx, 'run_tests')
     text = str(err.value)
     assert 'python3 -m venv .venv' in text and 'uv venv .venv' in text
-    model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
+    model = ScriptedModel([step(call('finish', summary='x', result='no_change_needed'))])
     Agent(Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state')), model, repo).run('Look')
     assert 'ATTENTION' in model.requests[0]['messages'][1]['content']  # said up front, before any step
 
@@ -118,10 +118,10 @@ def test_commit_with_grant_is_a_change_for_the_final_check(repo, tmp_path):
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q', grants=['commit'])
     plan = [step(call('edit_file', **FIX)), step(call('run_tests')),
             step(call('shell', command='git -c user.name=t -c user.email=t@example.invalid commit -qam "add fixed"')),
-            step(call('finish', summary='fixed and committed', result='geaendert', changed_files=['calc.py']))]
+            step(call('finish', summary='fixed and committed', result='changed', changed_files=['calc.py']))]
     result = Agent(cfg, ScriptedModel(plan), repo).run('Fix add and commit')
     assert result.findings_before == [] and result.correction_turns == 0, result.report
-    assert result.status == 'abgeschlossen'
+    assert result.status == 'completed'
     assert 'Commits of this task (1)' in result.report and 'add fixed' in result.report
 
 
@@ -132,15 +132,15 @@ def test_commit_in_a_repo_without_first_commit_counts(tmp_path):
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command='echo "1 passed in 0.01s"', grants=['commit'])
     plan = [step(call('write_file', path='app.py', content='x = 1\n')), step(call('run_tests')),
             step(call('shell', command='git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm start')),
-            step(call('finish', summary='created', result='geaendert', changed_files=['app.py']))]
+            step(call('finish', summary='created', result='changed', changed_files=['app.py']))]
     result = Agent(cfg, ScriptedModel(plan), repo).run('Create app.py and commit')
-    assert result.findings_before == [] and result.status == 'abgeschlossen', result.report
+    assert result.findings_before == [] and result.status == 'completed', result.report
 
 
 # ---- P3: open points are open -----------------------------------------------------------------------
-@pytest.mark.parametrize('finish', [dict(result='keine_aenderung_noetig', open_points=['commit needs permission']),
-                                    dict(result='offen')])
-def test_open_points_or_result_offen_give_status_and_exit_1(repo, tmp_path, monkeypatch, finish):
+@pytest.mark.parametrize('finish', [dict(result='no_change_needed', open_points=['commit needs permission']),
+                                    dict(result='open')])
+def test_open_points_or_result_open_give_status_and_exit_1(repo, tmp_path, monkeypatch, finish):
     import kiste_code.cli as cli
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel([step(call('finish', summary='x', **finish))]))
     code = main(['run', 'Commit', '--repo', str(repo), '--state-dir', str(tmp_path / 'state'), '--sandbox', 'none',
@@ -246,18 +246,18 @@ def test_no_network_browser_reaches_the_dev_server(repo, tmp_path):
 def test_followup_baseline_is_reset_per_task(repo, cfg):
     """Uncommitted work of an earlier task is no change of the next one (resume/chat)."""
     first = Agent(cfg, ScriptedModel([step(call('edit_file', **FIX)), step(call('run_tests'), call('git_diff')),
-                                      step(call('finish', summary='x', result='geaendert'))]), repo)
-    assert first.run('Fix add').status == 'abgeschlossen'
+                                      step(call('finish', summary='x', result='changed'))]), repo)
+    assert first.run('Fix add').status == 'completed'
     again = Agent.resume(cfg, ScriptedModel([step(call('read_file', path='calc.py')),
-                                             step(call('finish', summary='only explained', result='keine_aenderung_noetig'))]),
+                                             step(call('finish', summary='only explained', result='no_change_needed'))]),
                          first.run_dir)
     result = again.run('Explain calc.py')
-    assert result.findings_before == [] and result.status == 'abgeschlossen', result.report
+    assert result.findings_before == [] and result.status == 'completed', result.report
 
 
 def test_reasoning_field_follows_the_server(repo, tmp_path):
     plan = ['<think>Read first.</think>\n' + xml_call('read_file', path='calc.py'),
-            xml_call('finish', summary='read', result='keine_aenderung_noetig')]
+            xml_call('finish', summary='read', result='no_change_needed')]
     server = FakeQwen(lambda body, i: plan[min(i, 1)], reasoning_key='reasoning')
     try:
         cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), base_url=server.url, test_command='true')
@@ -271,14 +271,14 @@ def test_reasoning_field_follows_the_server(repo, tmp_path):
 
 def test_k2_accepts_a_test_run_after_the_last_change(repo, cfg):
     plan = [step(call('edit_file', **FIX)), step(call('run_tests')),
-            step(call('finish', summary='x', result='geaendert', changed_files=['calc.py']))]
+            step(call('finish', summary='x', result='changed', changed_files=['calc.py']))]
     result = Agent(cfg, ScriptedModel(plan), repo).run('Fix add')
     assert result.findings_before == [] and result.correction_turns == 0, result.report
 
 
 def test_k2_accepts_diagnostics_after_the_last_change(repo, cfg):
     plan = [step(call('write_file', path='README.md', content='# Calculator\n')), step(call('diagnostics')),
-            step(call('run_tests')), step(call('finish', summary='x', result='geaendert'))]
+            step(call('run_tests')), step(call('finish', summary='x', result='changed'))]
     result = Agent(cfg, ScriptedModel(plan), repo).run('Docs')
     assert not [f for f in result.findings_before if f.code == 'K2'], result.report
 
@@ -286,7 +286,7 @@ def test_k2_accepts_diagnostics_after_the_last_change(repo, cfg):
 def test_system_prompt_is_byte_stable_and_states_no_permission_rules(repo, cfg):
     prompts = []
     for _ in range(2):
-        model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
+        model = ScriptedModel([step(call('finish', summary='x', result='no_change_needed'))])
         Agent(cfg, model, repo).run('Look')
         prompts.append(model.requests[0]['messages'][0]['content'])
     assert prompts[0] == prompts[1]  # byte-stable across runs
@@ -310,10 +310,10 @@ def test_undo_takes_back_only_the_runs_own_hunks(repo, cfg):
             calc.write_text(calc.read_text() + '# Human after\n')  # and one after it
             (repo / 'human.txt').write_text('only from the human\n')
             return step(call('write_file', path='new.py', content='x = 1\n'), call('run_tests'), call('git_diff'))
-        return step(call('finish', summary='x', result='geaendert'))
+        return step(call('finish', summary='x', result='changed'))
     agent = Agent(cfg, ScriptedModel(script), repo)
     agent.ask('Fix add')
-    label, done = agent.undo()
+    done = agent.undo().lines()
     text = calc.read_text()
     assert 'return a - b' in text and '# Human before' in text and '# Human after' in text, (done, text)
     assert not (repo / 'new.py').exists() and (repo / 'human.txt').exists()
@@ -329,7 +329,7 @@ def test_undo_keeps_an_overlapping_human_change_and_asks_separately(repo, tmp_pa
             return step(call('edit_file', **FIX))
         if i == 1:
             calc.write_text(calc.read_text().replace('return a + b', 'return a + b  # human check'))
-        return step(call('finish', summary='x', result='geaendert'))
+        return step(call('finish', summary='x', result='changed'))
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel(script))
     state = str(tmp_path / 'state')
     main(['run', 'Fix add', '--repo', str(repo), '--state-dir', state, '--sandbox', 'none', '--quiet',
@@ -387,7 +387,7 @@ def test_compaction_under_heavy_context_pressure_end_to_end(repo, tmp_path):
         tools_seen = [m['content'] for m in body['messages'] if m['role'] == 'tool']
         if not any(t.startswith('Tests green') for t in tools_seen[-3:]):
             return '<think>All set, now test.</think>\n' + xml_call('run_tests') + xml_call('git_diff')
-        return xml_call('finish', summary='15 values set, tests green', result='geaendert', changed_files=['werte.py'])
+        return xml_call('finish', summary='15 values set, tests green', result='changed', changed_files=['werte.py'])
 
     server = FakeQwen(script, window=150000, chars_per_token=3.0)
     try:
@@ -399,7 +399,7 @@ def test_compaction_under_heavy_context_pressure_end_to_end(repo, tmp_path):
         server.close()
     assert not server.errors, server.errors[:2]  # every request fit the window
     assert result.compactions >= 2, result.report
-    assert result.status == 'abgeschlossen', result.report
+    assert result.status == 'completed', result.report
     text = (repo / 'werte.py').read_text()
     assert all(f'{w} = {n * 10}\n' in text for n, w in enumerate(names, 1))
     errors = [m['content'] for r in server.requests for m in r['messages'] if m['role'] == 'tool'

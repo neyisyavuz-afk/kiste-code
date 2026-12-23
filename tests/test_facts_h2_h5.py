@@ -120,8 +120,8 @@ def test_ruff_findings_when_installed_and_only_new_ones(repo, tmp_path, monkeypa
 
 def test_k8_stays_the_net_at_finish(repo, cfg):
     plan = [step(call('write_file', path='tests/test_dup.py', content=DUP + '\n\ndef test_a():\n    pass\n')),
-            step(call('run_tests')), step(call('finish', summary='x', result='geaendert', changed_files=['tests/test_dup.py'])),
-            step(call('finish', summary='x', result='geaendert', changed_files=['tests/test_dup.py']))]
+            step(call('run_tests')), step(call('finish', summary='x', result='changed', changed_files=['tests/test_dup.py'])),
+            step(call('finish', summary='x', result='changed', changed_files=['tests/test_dup.py']))]
     model = ScriptedModel(plan)
     result = Agent(cfg, model, repo).run('Add tests')
     write_answer = next(m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')

@@ -39,8 +39,9 @@ def test_register_records_only_lines_shown_after_sizing_and_bounds_its_render(re
         (repo / name).write_text(''.join(f'line_{i} = "{"q" * 40}"\n' for i in range(400)))
     agent._run_tools(step(*[call('read_file', path=n) for n in ('b0.py', 'b1.py', 'b2.py', 'b3.py')]))
     reg = agent.ctx.read_register.render(agent.ws)
-    assert '- b0.py: lines' in reg and '1–191' not in reg
-    assert 'b1.py' not in reg and 'b2.py' not in reg and 'b3.py' not in reg  # stored without lines shown
+    pages = [m['content'] for m in agent.messages if m.get('role') == 'tool']
+    for name, page in zip(('b0.py', 'b1.py', 'b2.py', 'b3.py'), pages):  # each has its share of the step
+        assert f'- {name}: lines 1–{page.count("line_")}\n' in reg + '\n' and page.count('line_') < 100
     (repo / 'long.txt').write_text('z' * 50000 + '\nend\n')
     agent._run_tools(step(call('read_file', path='long.txt')))
     assert 'long.txt' not in agent.ctx.read_register.render(agent.ws)  # shortened line not claimed read

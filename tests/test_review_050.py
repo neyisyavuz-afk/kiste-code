@@ -108,7 +108,7 @@ def test_handover_in_the_agent_loop_is_traced_and_stopped_at_the_end(repo, tmp_p
         if i == 1:
             seen['result'] = messages[-1]['content']
             return step(call('proc_logs', id='P1'))
-        return step(call('finish', summary='process still running', result='keine_aenderung_noetig'))
+        return step(call('finish', summary='process still running', result='no_change_needed'))
     start = time.monotonic()
     result = Agent(cfg, ScriptedModel(script), repo).run('Test')
     assert time.monotonic() - start < 60
@@ -153,7 +153,7 @@ def notes_script(cut=None, think=250):
                 reply.finish_reason = 'length'
             return reply
         if i >= 30:
-            return step(call('finish', summary='s', result='keine_aenderung_noetig'), prompt_tokens=tokens)
+            return step(call('finish', summary='s', result='no_change_needed'), prompt_tokens=tokens)
         return step(call('shell', command=f'python3 -c "print(\'line{i} \' * 600)"'),
                     reasoning=f'Thought {i} ' * think, prompt_tokens=tokens)
     return script
@@ -174,14 +174,14 @@ def test_notes_turn_asks_for_notes_write_by_name(repo, tmp_path):
 
 
 def test_notes_turn_cut_for_lack_of_room_retries_once_without_reasoning(repo, tmp_path):
-    # max_reply_tokens 5500 > the room the window leaves near the threshold: a cut there is a lack of room
+    # max_reply_tokens 6500 > the room the window leaves near the threshold: a cut there is a lack of room
     model = ScriptedModel(notes_script(cut=lambda i, messages: any(m.get('reasoning_content') for m in messages)))
-    agent = Agent(small_cfg(tmp_path, max_reply_tokens=5500), model, repo)
+    agent = Agent(small_cfg(tmp_path, max_reply_tokens=6500), model, repo)
     agent.run('Evaluate logs')
     notes = _notes_requests(model)
     retries = [i for i, r in enumerate(notes) if r['strip_reasoning']]
     assert retries, [(r['strip_reasoning'], r['max_tokens']) for r in notes]
-    room_retries = [i for i in retries if notes[i - 1]['max_tokens'] < 5500]
+    room_retries = [i for i in retries if notes[i - 1]['max_tokens'] < 6500]
     assert room_retries
     first, retry = notes[room_retries[0] - 1], notes[room_retries[0]]
     assert not first['strip_reasoning']  # the room, not the budget, was the limit
@@ -288,8 +288,8 @@ def test_read_output_pattern_lists_matching_lines_with_numbers(ctx):
     page = run(ctx, 'read_output', id=ident, pattern='ERROR', limit=2)
     assert '80:' in page and '120:' not in page and f"read_output(id='{ident}', pattern='ERROR', offset=120)" in page
     assert 'no hits' in run(ctx, 'read_output', id=ident, pattern='doesnotexist')
-    with pytest.raises(Exception, match='not a valid regular expression'):
-        run(ctx, 'read_output', id=ident, pattern='(')
+    out = run(ctx, 'read_output', id=ident, pattern='(')  # no regular expression: the text itself is meant
+    assert 'no hits' in out and 'searched as literal text' in out
 
 
 def test_boundary_lists_the_stored_outputs(repo, tmp_path):
@@ -298,9 +298,10 @@ def test_boundary_lists_the_stored_outputs(repo, tmp_path):
     agent.run('Evaluate logs')
     boundary = next(m['content'] for r in model.requests for m in r['messages']
                     if m['role'] == 'user' and m['content'].startswith('[Context compacted'))
-    assert 'Stored outputs (newest' in boundary and 'pattern=' in boundary
-    row = next(line for line in boundary.splitlines() if line.startswith('T1: '))
-    assert 'shell(' in row and 'line' in row and row.endswith('characters)')
+    assert 'pattern=' in boundary
+    for ident in ('T1', 'T2', 'T3'):  # with its core, or in the index while its message is still in the context
+        row, = [line for line in boundary.splitlines() if line.startswith((f'- {ident} ', f'{ident}: '))]
+        assert 'shell(' in row and 'line' in row and row.endswith((f"chars; read_output(id='{ident}'))", 'characters)'))
 
 
 def test_output_index_is_short_and_newest_first_limited(tmp_path):

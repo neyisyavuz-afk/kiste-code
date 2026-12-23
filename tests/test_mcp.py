@@ -16,6 +16,7 @@ from kiste_code.agent import Agent  # noqa: E402
 from kiste_code.config import Config, load_config  # noqa: E402
 from kiste_code.mcp import MCPHub, normalize_schema, specs_from_config, tool_name, thv_available, thv_list  # noqa: E402
 from kiste_code.model import ScriptedModel  # noqa: E402
+from kiste_code.tools import ToolError, build_registry  # noqa: E402
 
 from conftest import PYTEST, call, step  # noqa: E402
 
@@ -74,6 +75,34 @@ def test_stdio_server_lists_and_calls_tools():
         hub.close()
 
 
+def test_a_server_that_ended_is_started_again_by_the_next_call():
+    hub = _hub(fake=_stdio())
+    try:
+        with pytest.raises(RuntimeError, match='ended the connection during this call.*unknown.*starts the server again'):
+            hub.call('fake', 'die', {})
+        assert hub.call('fake', 'echo', {'text': 'back'}) == 'back'  # and the call before was not repeated: it would have ended it
+        assert hub.call('fake', 'echo', {'text': 'still'}) == 'still'
+    finally:
+        hub.close()
+
+
+def test_mcp_tools_with_typical_slips_in_name_and_arguments():
+    hub = _hub(fake=_stdio())
+    try:
+        registry = build_registry(Config(), mcp=hub)
+        for name in ('mcp__fake__echo', 'mcp_fake_echo'):
+            tool, args = registry.parse(name, '{"text": "a", "times": "2"}')
+            assert (tool.name, args) == ('mcp__fake__echo', {'text': 'a', 'times': 2})
+        for name in ('echo', 'fake__echo'):
+            with pytest.raises(ToolError) as err:
+                registry.parse(name, '{"text": "a"}')
+            assert 'Did you mean mcp__fake__echo?' in str(err.value)
+        with pytest.raises(ToolError, match='required parameter missing: text .text.; got the unknown message'):
+            registry.parse('mcp__fake__echo', '{"message": "a"}')
+    finally:
+        hub.close()
+
+
 def test_http_server_lists_and_calls_tools(http_server):
     hub = _hub(web=dict(url=http_server))
     try:
@@ -108,7 +137,7 @@ def test_run_with_mcp_tools_stable_list_large_result_stored_and_failure_visible(
                               'broken': {'command': '/not/here/mcp-server', 'connect_timeout': 5}})
     plan = [step(call('mcp__fake__echo', text='hi')), step(call('mcp__fake__big', n=5000)),
             step(call('mcp__fake__fail')),
-            step(call('finish', summary='just looked', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='just looked', result='no_change_needed'))]
     seen = []
 
     def script(messages, tools, i):
@@ -123,7 +152,7 @@ def test_run_with_mcp_tools_stable_list_large_result_stored_and_failure_visible(
     assert tool_msgs[0]['content'] == 'hi'
     assert 'read_output' in tool_msgs[1]['content'] and len(tool_msgs[1]['content']) < 20000  # stored + preview
     assert tool_msgs[2]['content'].startswith('Error: ')
-    assert 'MCP broken: skipped' in result.report and result.status == 'abgeschlossen'
+    assert 'MCP broken: skipped' in result.report and result.status == 'completed'
 
 
 def _user_and_repo(tmp_path, monkeypatch, repo, user_text, repo_text):
@@ -230,7 +259,9 @@ def test_toolhive_workload_via_fake_thv(http_server, tmp_path, monkeypatch, caps
     from kiste_code import cli
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))  # never the human's own files
     monkeypatch.delenv('KCODE_CONFIG', raising=False)
-    monkeypatch.chdir(tmp_path)
+    (tmp_path / 'project').mkdir()
+    monkeypatch.chdir(tmp_path / 'project')
+    monkeypatch.setattr('kiste_code.sandbox.TEMP_ROOTS', ())  # the human's thv is not in a folder commands can write to
     config = tmp_path / 'config.toml'
     config.write_text('[kcode]\nmodel = "x"\n')
     assert cli.main(['mcp', 'add-from-thv', 'fake-thv', '--name', 'my server', '--config', str(config)]) == 2

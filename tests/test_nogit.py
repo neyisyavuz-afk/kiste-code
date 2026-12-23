@@ -29,14 +29,14 @@ def fixing_script(messages, tools, i):
         return step(call('edit_file', **FIX))
     if not any('exit 0' in t for t in texts[-3:]):
         return step(call('run_tests'), call('git_diff'))
-    return step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))
+    return step(call('finish', summary='add fixed', result='changed', changed_files=['calc.py']))
 
 
 def test_folder_without_git_runs_checks_reports_and_undoes(folder, cfg):
     model = ScriptedModel(fixing_script)
     agent = Agent(cfg, model, folder)
     result = agent.ask('Fix add')
-    assert result.status == 'abgeschlossen', result.report
+    assert result.status == 'completed', result.report
     assert 'calc.py' in result.report and 'shadow copy' in result.report
     # the model saw its diff through git_diff although the folder has no Git
     diff = next(m['content'] for r in model.requests for m in r['messages']
@@ -45,27 +45,27 @@ def test_folder_without_git_runs_checks_reports_and_undoes(folder, cfg):
     system = model.requests[0]['messages'][0]['content']
     assert 'without Git' in system
     assert not (folder / '.git').exists()  # kcode never creates a repository in the human's folder
-    label, done = agent.undo()
+    done = agent.undo().lines()
     assert 'return a - b' in (folder / 'calc.py').read_text() and done
     agent.close()
 
 
 def test_second_task_counts_only_its_own_changes(folder, cfg):
     script = iter([step(call('edit_file', **FIX)), step(call('run_tests'), call('git_diff')),
-                   step(call('finish', summary='ok', result='geaendert', changed_files=['calc.py'])),
+                   step(call('finish', summary='ok', result='changed', changed_files=['calc.py'])),
                    step(call('git_status')),
-                   step(call('finish', summary='nothing to do', result='keine_aenderung_noetig'))])
+                   step(call('finish', summary='nothing to do', result='no_change_needed'))])
     model = ScriptedModel(lambda m, t, i: next(script))
     agent = Agent(cfg, model, folder)
-    assert agent.ask('Fix add').status == 'abgeschlossen'
+    assert agent.ask('Fix add').status == 'completed'
     second = agent.ask('Just check')
-    assert second.status == 'abgeschlossen', second.report  # calc.py of task 1 is no change of task 2
+    assert second.status == 'completed', second.report  # calc.py of task 1 is no change of task 2
     agent.close()
 
 
 def test_cli_run_in_folder_without_git(folder, cfg, monkeypatch, capsys):
     calls = iter([step(call('edit_file', **FIX)), step(call('run_tests'), call('git_diff')),
-                  step(call('finish', summary='ok', result='geaendert', changed_files=['calc.py']))])
+                  step(call('finish', summary='ok', result='changed', changed_files=['calc.py']))])
     monkeypatch.setattr('kiste_code.cli.OpenAIChatModel', lambda cfg, **kw: ScriptedModel(lambda m, t, i: next(calls)))
     code = main(['run', 'Fix add', '--repo', str(folder), '--sandbox', 'none',
                  '--state-dir', cfg.state_dir, '--test-command', PYTEST + ' -q'])
@@ -93,7 +93,7 @@ def test_git_repo_unchanged(repo, cfg):
     model = ScriptedModel(fixing_script)
     agent = Agent(cfg, model, repo)
     result = agent.ask('Fix add')
-    assert result.status == 'abgeschlossen'
+    assert result.status == 'completed'
     assert 'Schattenkopie' not in model.requests[0]['messages'][0]['content']
     assert 'Git repository' in model.requests[0]['messages'][0]['content']
     assert subprocess.run(['git', 'status', '--porcelain'], cwd=repo, capture_output=True, text=True).stdout.strip() \

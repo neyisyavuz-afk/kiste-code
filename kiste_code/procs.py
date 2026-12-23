@@ -24,8 +24,8 @@ from pathlib import Path
 from typing import Optional
 
 from .sandbox import child_env
-from .storage import page_lines
-from .tools import ToolContext, ToolError
+from .storage import page_lines, split_lines
+from .tools import ToolContext, ToolError, terminal_text
 
 
 @dataclass
@@ -91,7 +91,8 @@ class ProcessManager:
         return proc
 
     def get(self, ident: str) -> Proc:
-        proc = self.procs.get(ident.strip().upper())
+        name = ident.strip().upper()
+        proc = self.procs.get(f'P{name}' if name.isdigit() else name)
         if proc is None:
             known = ', '.join(f'{p.ident} ({p.state()}: {p.command[:40]})' for p in self.procs.values()) or 'none'
             raise ToolError(f'process {ident!r} unknown; known: {known}')
@@ -135,7 +136,7 @@ class ProcessManager:
         if not proc.log.exists():
             return ''
         from .sandbox import _LEFTOVER  # the sandbox wrapper's marker at the end of a handed-over command
-        return proc.log.read_bytes().decode('utf-8', 'replace').replace(_LEFTOVER + '\n', '').replace(_LEFTOVER, '')
+        return terminal_text(proc.log.read_bytes().decode('utf-8', 'replace').replace(_LEFTOVER + '\n', '').replace(_LEFTOVER, ''))
 
 
 def _q(text: str) -> str:
@@ -150,8 +151,16 @@ def _port_open(port: int, host: str = '127.0.0.1') -> bool:
 
 
 def _port_spec(spec: str) -> Optional[int]:
-    m = re.fullmatch(r'(?:port:)?(\d{2,5})', spec.strip())
+    """"port:3000", "3000", "localhost:3000", "http://127.0.0.1:3000/"."""
+    m = re.fullmatch(r'(?:port[:= ] ?|:|(?:https?://)?(?:localhost|127\.0\.0\.1|0\.0\.0\.0):)?(\d{2,5})/?', spec.strip(), re.I)
     return int(m.group(1)) if m else None
+
+
+def _wait_regex(spec: str) -> re.Pattern:
+    try:
+        return re.compile(spec)
+    except re.error:  # "Listening on (": the text itself is meant
+        return re.compile(re.escape(spec))
 
 
 def wait_until(mgr: ProcessManager, proc: Proc, spec: str, timeout_s: float,
@@ -160,20 +169,8 @@ def wait_until(mgr: ProcessManager, proc: Proc, spec: str, timeout_s: float,
     Checks progress (elapsed time, log size) and calls ``progress`` periodically; an ended process whose
     condition did not occur is an answer, never a full timeout wait."""
     spec = spec.strip()
-    port = None
-    exit_spec = spec.lower() == 'exit'
-    m = re.fullmatch(r'(?:port:)?(\d{2,5})', spec)
-    if exit_spec:
-        rx = None
-    elif m:
-        port = int(m.group(1))
-        rx = None
-    else:
-        try:
-            rx = re.compile(spec)
-        except re.error as err:
-            raise ToolError(f'wait_for got {spec!r}: not a valid regex ({err}); '
-                            'allowed: a regex, "exit" or "port:3000"')
+    port = _port_spec(spec)
+    rx = None if port is not None or spec.lower() == 'exit' else _wait_regex(spec)
     start = time.monotonic()
     deadline = start + timeout_s
     localnet = getattr(mgr.shell, 'localnet', None)
@@ -216,7 +213,7 @@ def wait_until(mgr: ProcessManager, proc: Proc, spec: str, timeout_s: float,
 
 def _tail(mgr: ProcessManager, proc: Proc, lines: int = 30) -> str:
     text = mgr.read_log(proc).rstrip()
-    rows = text.splitlines()
+    rows = split_lines(text)
     shown = rows[-lines:]
     skipped = len(rows) - len(shown)
     return ((f'… {skipped} earlier lines: proc_logs(id={proc.ident!r}, offset=1)\n' if skipped else '')
@@ -228,8 +225,8 @@ def handed_over(ctx: ToolContext, result, tool: str = 'shell') -> str:
     P<n>; the output so far, the log and the calls that wait for it, read it or end it."""
     popen, seconds = result.background
     proc = ctx.procs.adopt(result.command, popen, Path(result.log), seconds)
-    output = result.output.rstrip()
-    rows = output.splitlines()
+    output = terminal_text(result.output).rstrip()
+    rows = split_lines(output)
     shown = '\n'.join(rows[-30:]) if rows else '(no output yet)'
     skipped = f'… {len(rows) - 30} earlier lines in the log\n' if len(rows) > 30 else ''
     return (f'[still running in the background as {proc.ident}] {tool}: the command was still running after {seconds:.0f}s and '
@@ -242,8 +239,8 @@ def handed_over(ctx: ToolContext, result, tool: str = 'shell') -> str:
 
 def t_proc_start(ctx: ToolContext, a: dict) -> str:
     command = a['command']
-    from .sandbox import ESCALATION
-    if ESCALATION.search(command):  # said before any question: an approval could not be used in the background
+    from .permissions import escalates
+    if escalates(command):  # said before any question: an approval could not be used in the background
         raise ToolError(f'proc_start: {command!r} needs elevated rights (sudo and the like) – those run only in the foreground with '
                         'the human\'s terminal (shell), not as a background process. Allowed: shell for this step.')
     cwd = None
@@ -259,6 +256,7 @@ def t_proc_start(ctx: ToolContext, a: dict) -> str:
     proc = ctx.procs.start(command, cwd)
     status = ''
     if busy:
+        time.sleep(1.5)  # the failed bind usually ends the process at once: its message is in the log below
         status = (f'\nWaiting: port {port} was already taken before the start (another process) – no evidence for {proc.ident}; '
                   'check the log or choose another port.')
     elif a.get('wait_for'):
@@ -266,9 +264,11 @@ def t_proc_start(ctx: ToolContext, a: dict) -> str:
                                             progress=ctx.notify)
     else:
         time.sleep(0.5)
-    return (f'{proc.ident} started (pid {proc.popen.pid}, {proc.state()}): {command}{status}\n'
-            f'Log ({proc.log.name}), last lines:\n{_tail(ctx.procs, proc)}\n'
-            f'Continue with proc_logs(id={proc.ident!r}) / proc_stop(id={proc.ident!r}); ends at the latest at the end of the run.')
+    head = f'{proc.ident} started (pid {proc.popen.pid}, {proc.state()}): {command}{status}\nLog ({proc.log.name}), last lines:\n' + _tail(
+        ctx.procs, proc)
+    if proc.popen.poll() is not None and not ctx.procs.group_alive(proc):
+        return f'{head}\n{proc.ident} no longer runs.'
+    return (f'{head}\nContinue with proc_logs(id={proc.ident!r}) / proc_stop(id={proc.ident!r}); ends at the latest at the end of the run.')
 
 
 def t_proc_logs(ctx: ToolContext, a: dict) -> str:

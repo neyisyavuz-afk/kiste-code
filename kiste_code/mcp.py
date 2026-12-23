@@ -175,7 +175,9 @@ def interpolate(value):
 
 def safe_env(extra: Optional[dict]) -> dict:
     """Environment of a stdio server: a small baseline (no kcode or model keys) plus its own ``env``."""
+    from .sandbox import user_path
     env = {k: v for k, v in os.environ.items() if k in _SAFE_ENV or k.startswith('XDG_')}
+    env['PATH'] = user_path()
     env.update({k: str(v) for k, v in (extra or {}).items() if not _ENV_REF.fullmatch(str(v))})
     return env
 
@@ -438,6 +440,7 @@ class _Server:
         self.error: Optional[BaseException] = None
         self.tools: list = []
         self.errlog = errlog
+        self.lost = False  # the connection ended during a call: the next call connects again
 
     def _transport(self):
         spec = self.spec
@@ -495,6 +498,9 @@ class _Server:
                     await self.client.aclose()
                 except Exception:  # noqa: BLE001
                     pass
+
+
+_LOST = re.compile(r'Connection closed|Session terminated|ClosedResourceError|BrokenResourceError|ConnectError')
 
 
 def _describe(err: BaseException) -> str:
@@ -557,19 +563,9 @@ class MCPHub:
                 self.notes.append(f'MCP {spec.name}: skipped – {note}')
                 return
             spec.url = url
-        server = _Server(spec, self._errlog, self.cwd)
-        self.servers[spec.name] = server
-
-        async def begin():
-            self._tasks[spec.name] = asyncio.ensure_future(server.run())
-            await asyncio.wait_for(server.ready.wait(), spec.connect_timeout + 5)
-        try:
-            asyncio.run_coroutine_threadsafe(begin(), self.loop).result(spec.connect_timeout + 10)
-        except Exception as err:  # noqa: BLE001
-            server.error = server.error or err
+        server = self._connect(spec)
         if server.session is None:
             self.notes.append(f'MCP {spec.name}: skipped – start failed ({_describe(server.error or RuntimeError("no connection"))})')
-            self._stop_one(spec.name)
             return
         kept = 0
         taken = {t.wire for t in self.tools}
@@ -595,8 +591,28 @@ class MCPHub:
         if not kept:
             self.notes.append(f'MCP {spec.name}: connected, but no tool enabled (check tools.include/exclude)')
 
+    def _connect(self, spec: ServerSpec) -> _Server:
+        """Start/connect one server; without a session afterwards ``error`` says why."""
+        server = _Server(spec, self._errlog, self.cwd)
+        self.servers[spec.name] = server
+
+        async def begin():
+            self._tasks[spec.name] = asyncio.ensure_future(server.run())
+            await asyncio.wait_for(server.ready.wait(), spec.connect_timeout + 5)
+        try:
+            asyncio.run_coroutine_threadsafe(begin(), self.loop).result(spec.connect_timeout + 10)
+        except Exception as err:  # noqa: BLE001
+            server.error = server.error or err
+        if server.session is None:
+            self._stop_one(spec.name)
+        return server
+
     def call(self, server: str, tool: str, arguments: dict, timeout: Optional[float] = None) -> str:
         srv = self.servers.get(server)
+        if srv is not None and srv.lost and self.loop is not None:
+            self._stop_one(server)
+            srv = self._connect(srv.spec)
+            srv.lost = srv.session is None  # the call after this one tries again
         if srv is None or srv.session is None or self.loop is None:
             raise RuntimeError(f'MCP server {server!r} is not connected'
                                + (f' ({_describe(srv.error)})' if srv is not None and srv.error else ''))
@@ -614,7 +630,12 @@ class MCPHub:
             future.cancel()
             raise RuntimeError(f'MCP {server}/{tool}: no reply after {limit:.0f}s (timeout in mcp_servers.{server})')
         except Exception as err:  # noqa: BLE001
-            raise RuntimeError(f'MCP {server}/{tool}: {_describe(err)}') from None
+            text = _describe(err)
+            if _LOST.search(text):
+                srv.lost = True
+                raise RuntimeError(f'MCP {server}/{tool}: the server ended the connection during this call ({text}); whether the call '
+                                   f'did its work is unknown. The next call to {server!r} starts the server again.') from None
+            raise RuntimeError(f'MCP {server}/{tool}: {text}') from None
         if mcp_field(result, 'is_error', 'isError', False):  # a tool error is a correctable answer (ToolError)
             raise RuntimeError(f'MCP {server}/{tool} reports an error: {render_result(result)[:2000]}')
         return render_result(result)

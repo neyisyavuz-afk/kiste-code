@@ -1,5 +1,6 @@
  kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox              ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
+        6|     return a * b
 ● edit_file  calc.py  +1 −1
   ⎿ calc.py changed.
     --- a/calc.py
@@ -9,7 +10,7 @@
     -    return a - b
     +    return a + b
 
-    … 1 more line (/trace, report)
+    … 1 more line (Ctrl-O shows all)
 ● run_tests
   ⎿ Tests green (exit 0, N.NNs): python -m pytest -q
     Facts: 2 passed · 2 tests at start · new test functions ±0
@@ -32,9 +33,8 @@
   /report shows the whole report (final check, notepad, run data)
 ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 ›
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  completed                        tests passed · ↑N ↓N  effort xhigh   ⏵ Auto-edit  (Shift-Tab)
- /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit
+ /help commands · Ctrl-C abort · Shift-Tab mode · Ctrl-O details · Ctrl-D quit · Ctrl-J newline

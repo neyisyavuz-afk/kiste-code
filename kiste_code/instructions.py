@@ -14,7 +14,6 @@ Taken over from Hermes-Agent ``agent/prompt_builder.py`` / ``agent/subdirectory_
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -50,7 +49,7 @@ def _fit(text: str, limit: int, where: str, store=None) -> str:
         head = head[:limit * 7 // 10] + '…'
     skipped = len(lines) - head_n - tail_n
     if store is not None:
-        ident = store.put(text, f'Instructions {where}')
+        ident = store.keep(text, f'Instructions {where}')
         call = f"read_output(id='{ident}', offset={1 if cut_line else head_n + 1})"
     else:
         call = f'read_file(path={where!r}, offset={1 if cut_line else head_n + 1})'
@@ -59,6 +58,18 @@ def _fit(text: str, limit: int, where: str, store=None) -> str:
     else:
         middle = f'{skipped} lines skipped'
     return f'{head}\n…[{middle} – read with {call}]…\n{tail}'
+
+
+def in_project(path: Path, repo: Path) -> bool:
+    """A file of the project, not a link that leads out of it or into a hidden store: what kcode reads by itself goes to
+    the model without a question."""
+    from .sandbox import hidden_paths
+    real = path.resolve()
+    return real.is_relative_to(repo.resolve()) and not any(real.is_relative_to(root) for root in hidden_paths())
+
+
+def _filled(path: Path) -> bool:
+    return path.is_file() and path.stat().st_size > 0
 
 
 def _strip_frontmatter(text: str) -> str:
@@ -80,7 +91,9 @@ def project_instructions(repo: Path, limit: int, store=None) -> tuple[str, list[
             parts.append(f'## Personal instructions ({user})\n{_fit(text, limit, str(user), store)}')
             used.append(str(user))
     for kind in ROOT_KINDS:
-        found = next((repo / n for n in kind if (repo / n).is_file() and (repo / n).stat().st_size), None)
+        files = [repo / n for n in kind if _filled(repo / n)]
+        used += [f'{f.name} (not read: a link out of the project)' for f in files if not in_project(f, repo)]
+        found = next((f for f in files if in_project(f, repo)), None)
         if found:
             text = _strip_frontmatter(found.read_text(encoding='utf-8', errors='replace')).strip()
             parts.append(f'## Project instructions ({found.name})\n{_fit(text, limit, found.name, store)}')
@@ -129,7 +142,7 @@ class DirectoryHints:
     def _hint(self, directory: Path) -> Optional[str]:
         for name in SUBDIR_NAMES:
             path = directory / name
-            if path.is_file() and path.stat().st_size:
+            if _filled(path) and in_project(path, self.repo):
                 rel = str(path.relative_to(self.repo))
                 text = _strip_frontmatter(path.read_text(encoding='utf-8', errors='replace')).strip()
                 return f'[Instructions for {directory.relative_to(self.repo)}/ from {rel} – apply to work in this directory]\n' \

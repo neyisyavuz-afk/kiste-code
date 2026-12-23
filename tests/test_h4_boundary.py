@@ -19,7 +19,7 @@ def _agent(cfg, repo):
     def script(messages, tools, i):
         if [m for m in messages if m['role'] == 'user'][-1]['content'].startswith(NOTES_TURN):
             return step(call('notes_write', text='continue with summe'))
-        return step(call('finish', summary='x', result='geaendert'))
+        return step(call('finish', summary='x', result='changed'))
     agent = Agent(cfg, ScriptedModel(script), repo)
     agent.start_messages('Build Konto')
     agent.tasks = ['Build Konto']
@@ -55,3 +55,14 @@ def test_large_outlines_stay_within_the_budget_and_name_the_rest(repo, cfg):
     assert len(structure) < 7000
     assert "… more symbols: outline(path='mod_00.py')" in structure or 'outline(path=…) shows them' in structure
     assert 'more file(s) without outline' in structure
+
+
+def test_files_in_another_encoding_keep_their_size_and_outline(repo, cfg):
+    agent = _agent(cfg, repo)
+    (repo / 'prices.py').write_bytes('# -*- coding: latin-1 -*-\ndef size():\n    return "größe"\n'.encode('latin-1'))
+    (repo / 'logo.png').write_bytes(b'\x89PNG\r\n\x00\x00\n\n')
+    agent._compact(99999)
+    agent.close()
+    text = _boundary(agent)
+    assert 'new: prices.py (3 lines)' in text and '## prices.py (3 lines)\n    2-3     def size()' in text
+    assert 'new: logo.png (no text file)' in text and '0 lines' not in text

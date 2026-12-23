@@ -16,6 +16,7 @@ import json
 import re
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -41,7 +42,11 @@ def _local(url: str) -> bool:
 
 
 class ModelError(RuntimeError):
-    pass
+    """``status``: the HTTP status the server answered with (None: not reached, or no readable reply)."""
+
+    def __init__(self, text: str = '', status: Optional[int] = None):
+        super().__init__(text)
+        self.status = status
 
 
 class ContextLengthError(ModelError):
@@ -49,9 +54,22 @@ class ContextLengthError(ModelError):
 
     @property
     def window(self) -> Optional[int]:
-        """The served window named in the server's message ("maximum context length is N tokens")."""
-        m = re.search(r'maximum context length is (\d+)', str(self))
-        return int(m.group(1)) if m else None
+        """The served window named in the server's message (vLLM "maximum context length is N tokens", llama.cpp
+        "available context size (N tokens)" / "n_ctx": N, SGLang "context length (N tokens)" …)."""
+        return self._named(_SERVED_WINDOW)
+
+    @property
+    def prompt_tokens(self) -> Optional[int]:
+        """The size of the refused prompt, where the message names it: a measurement as good as a reply's usage."""
+        return self._named(_REFUSED_PROMPT)
+
+    def _named(self, pattern: re.Pattern) -> Optional[int]:
+        m = pattern.search(str(self))
+        return int(next(g for g in m.groups() if g)) if m else None
+
+
+class ServedError(ModelError):
+    """The server answered 200 and reported an error in the body or in the event stream."""
 
 
 @dataclass
@@ -88,8 +106,16 @@ class Reply:
         return msg
 
 
-_LENGTH_HINTS = ('maximum context length', 'context length', 'too many tokens',
-                 'prompt is too long', 'input tokens', 'max_model_len')
+_LENGTH_HINTS = ('context length', 'context_length', 'context size', 'context window', 'too many tokens',
+                 'prompt is too long', 'input tokens', 'max_model_len', 'maximum model length')
+_LENGTH_STATUS = (400, 413, 422)
+_SERVED_WINDOW = re.compile(r'maximum context length is (\d+)|context (?:size|length) \((\d+) tokens|'
+                            r'context length of (?:only )?(\d+)|maximum model length of (\d+)|"n_ctx":\s*(\d+)')
+_REFUSED_PROMPT = re.compile(r'(\d+) input tokens|\((\d+) in the (?:messages|prompt)|"n_prompt_tokens":\s*(\d+)|'
+                             r'(?:request|input) \((\d+) tokens\)|(\d+) tokens from the input')
+_TRANSIENT_STATUS = (408, 425, 429)  # besides every 5xx: the same request can succeed a little later
+RETRY_AFTER_MAX_S = 600.0  # a server that asks for a longer pause (a used-up quota) ends the task resumable instead
+_CUT_REASONS = ('length', 'max_tokens', 'model_length')  # names of "cut at the reply limit"
 _THINK = re.compile(r'<think>(.*?)</think>', re.S)
 _TOOL_BLOCK = re.compile(r'<tool_call>(.*?)</tool_call>', re.S)
 _XML_FUNC = re.compile(r'<function=([^>\s]+)>(.*?)</function>', re.S)
@@ -117,14 +143,16 @@ def normalize_arguments(raw) -> tuple[str, Optional[str]]:
     a tolerant parse (raw newlines in strings) is stored re-encoded, anything else is stored as
     ``{}`` and the raw text goes to the error message for the model."""
     if isinstance(raw, dict):  # a server that sends arguments as an object
-        return json.dumps(raw, ensure_ascii=False), None
+        return json.dumps(_clean_names(raw), ensure_ascii=False), None
     if raw is None:
         return '{}', None
     if not isinstance(raw, str):
         return '{}', json.dumps(raw)
     try:
-        if isinstance(json.loads(raw), dict):
-            return raw, None
+        args = json.loads(raw)
+        if isinstance(args, dict):
+            clean = _clean_names(args)
+            return (raw if clean == args else json.dumps(clean, ensure_ascii=False)), None
     except (ValueError, TypeError):
         pass
     try:
@@ -132,8 +160,17 @@ def normalize_arguments(raw) -> tuple[str, Optional[str]]:
     except (ValueError, TypeError):
         return '{}', raw
     if isinstance(parsed, dict):
-        return json.dumps(parsed, ensure_ascii=False), None
+        return json.dumps(_clean_names(parsed), ensure_ascii=False), None
     return '{}', raw
+
+
+def _clean_names(args: dict) -> dict:
+    """Parameter names without the leftovers of a slip in the XML call format (``<parameter=old_string">``)."""
+    out = {}
+    for key, value in args.items():
+        name = key.strip(' "\'=') or key
+        out[key if name in args or name in out else name] = value
+    return out
 
 
 def _new_id() -> str:
@@ -229,10 +266,11 @@ def reply_from_payload(payload: dict, tool_call_format: str = 'auto') -> Reply:
     calls = [_wire_call(c) for c in raw_calls if isinstance(c, dict) and isinstance(c.get('function'), dict)]
     if not calls and tool_call_format != 'openai' and ('<tool_call>' in content or '<function=' in content):
         content, calls = parse_text_tool_calls(content)
+    finish = str(choice.get('finish_reason') or '')
     usage = _dict(payload.get('usage'))
     cached = _dict(usage.get('prompt_tokens_details')).get('cached_tokens')
     return Reply(content=content, reasoning=reasoning, tool_calls=calls,
-                 finish_reason=str(choice.get('finish_reason') or ''),
+                 finish_reason='length' if finish in _CUT_REASONS else finish,
                  prompt_tokens=usage.get('prompt_tokens'),
                  completion_tokens=usage.get('completion_tokens'),
                  cached_tokens=cached if isinstance(cached, int) else None, reasoning_field=reasoning_field)
@@ -304,6 +342,18 @@ def _call_index(tc: dict, fn: dict, calls: dict) -> int:
     return last_key + 1 if new_id or new_name else last_key
 
 
+def _raise_served_error(payload) -> None:
+    """An error the server put into a 200 answer or a stream event (``{"error": …}``, vLLM ``{"object": "error"}``)."""
+    if not isinstance(payload, dict):
+        return
+    err = payload.get('error') or (payload if payload.get('object') == 'error' else None)
+    if err:
+        text = json.dumps(err, ensure_ascii=False)[:500]
+        code = str(_dict(err).get('code'))
+        too_long = any(h in text.lower() for h in _LENGTH_HINTS)
+        raise ServedError(f'Error in the reply: {text}', int(code) if code.isdigit() else 400 if too_long else 500)
+
+
 class StreamCutError(ConnectionError):
     """The event stream ended without its end ([DONE] or a choice with finish_reason): the turn may be incomplete
     (half a tool call). A transport error: the same request is sent again from the last reliable state."""
@@ -341,8 +391,7 @@ def _stream_payload(lines: Iterable[bytes], on_delta: Optional[Callable[[str, st
             continue
         if isinstance(chunk.get('usage'), dict):
             usage = chunk['usage']
-        if chunk.get('error'):
-            raise ModelError(f'Error in stream: {str(chunk["error"])[:500]}')
+        _raise_served_error(chunk)
         for choice in chunk.get('choices') or []:
             if not isinstance(choice, dict):
                 continue
@@ -440,8 +489,24 @@ def request_params(cfg: Config, effort: Optional[str] = None, max_tokens: Option
             'top_k': cfg.top_k, **extra, 'max_tokens': budget, **effort_fields(cfg, effort)}
 
 
+def _retry_after(headers) -> float:
+    """The pause a server asks for (``Retry-After``: seconds or an HTTP date); 0 = none named."""
+    value = str((headers or {}).get('Retry-After') or '').strip()
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    from email.utils import parsedate_to_datetime
+    try:
+        return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+    except (ValueError, TypeError):
+        return 0.0
+
+
 class OpenAIChatModel:
-    """POST {base_url}/chat/completions; retries only transport errors.
+    """POST {base_url}/chat/completions; the same request is sent again after a transport error, a server error (5xx)
+    or a throttled request (429, with the server's Retry-After), after a reply timeout only once. ``on_retry(text)``
+    hears about every wait.
 
     Non-streaming by default (headless ``kcode run``/``chat``). ``stream=True`` (the TUI) asks for
     server-sent events and reports each delta to ``on_delta(kind, text)``; the assembled reply is
@@ -454,6 +519,7 @@ class OpenAIChatModel:
         self.retries = retries
         self.stream = stream
         self.on_delta = on_delta
+        self.on_retry: Optional[Callable[[str], None]] = None
         self._conn: Optional[socket.socket] = None
         self._active = False           # a complete() call is running (also while connecting or backing off)
         self._aborted = threading.Event()
@@ -501,8 +567,8 @@ class OpenAIChatModel:
                  max_tokens: Optional[int] = None, effort: Optional[str] = None,
                  tool_choice: Optional[str] = None) -> Reply:
         """``tool_choice``: the name of one tool the reply must call (named tool_choice, only the notes turn). An
-        endpoint that refuses it (HTTP 400) gets the same request once more with 'auto', and from then on only 'auto'
-        – the way without it."""
+        endpoint that refuses it or fails on it (an HTTP error) gets the same request once more with 'auto', and from
+        then on only 'auto' – the way without it."""
         cfg = self.cfg
         problem = endpoint_problem(cfg)
         if problem:
@@ -516,10 +582,10 @@ class OpenAIChatModel:
             except ContextLengthError:
                 raise
             except ModelError as err:
-                if not str(err).startswith('HTTP 400'):
+                if err.status in (None, 401, 403, 429):  # not reached, not allowed or throttled: not the tool_choice
                     raise
                 body['tool_choice'] = 'auto'
-                reply = self._request(body)  # fails the same way when the 400 had another cause
+                reply = self._request(body)  # fails the same way when the error had another cause
                 self.named_tool_choice = False  # this endpoint cannot: the way without it from now on
                 self.tool_choice_refused = str(err)[:300]
                 return reply
@@ -552,42 +618,79 @@ class OpenAIChatModel:
         cfg = self.cfg
         delay = 2.0
         server_error = ''
+        timeouts = 0
         for attempt in range(self.retries + 1):
             self._check_abort()
             request = urllib.request.Request(url, data=data, headers=headers, method='POST')
+            wait = 0.0
             try:
                 try:
                     with self._opener.open(request, timeout=cfg.request_timeout_s) as resp:
                         if self.stream:
                             payload = _stream_payload(resp, self.on_delta)
                         else:
-                            payload = json.loads(resp.read().decode('utf-8'))
+                            payload = _json_payload(resp.read())
                 finally:
                     self._check_abort()
+                _raise_served_error(payload)
                 return reply_from_payload(payload, getattr(self, '_tool_call_format', 'auto'))
-            except urllib.error.HTTPError as err:
-                text = redact(err.read().decode('utf-8', 'replace'))
-                if err.code == 400 and any(h in text.lower() for h in _LENGTH_HINTS):
-                    raise ContextLengthError(text[:500]) from None
-                if err.code >= 500:  # an engine crash (e.g. out of memory) answers 500
-                    server_error = _server_error(cfg, url, err.code, text)
-                    if attempt < self.retries:
-                        self._back_off(delay)
-                        delay *= 2
-                        continue
-                    raise ModelError(server_error) from None
-                raise ModelError(f'HTTP {err.code} from {url}: {text[:500]}') from None
+            except (urllib.error.HTTPError, ServedError) as err:
+                if isinstance(err, ServedError):
+                    status, text = err.status, redact(str(err))
+                else:
+                    status, text = err.code, redact(err.read().decode('utf-8', 'replace'))
+                    wait = _retry_after(err.headers)
+                problem = _status_error(cfg, url, status, text)  # raised here when sending again cannot help
+                if attempt >= self.retries:
+                    raise ModelError(problem, status) from None
+                if wait > RETRY_AFTER_MAX_S:
+                    raise ModelError(f'{problem} The server asks to wait {wait:.0f} s – continue later '
+                                     '(session stays saved: kcode resume last)', status) from None
+                if status >= 500:  # an engine crash (e.g. out of memory) answers 500
+                    server_error = problem
+                reason = f'HTTP {status}'
             except (urllib.error.URLError, http.client.HTTPException, ConnectionError, TimeoutError, OSError) as err:
-                if attempt < self.retries:  # a restarting local server: 2+4+8+16+32 s
-                    self._back_off(delay)
-                    delay *= 2
-                    continue
-                if server_error:  # the 500 was the server dying; its hint matters more than the refused retries
-                    raise ModelError(f'{server_error} Unreachable afterwards: {err} '
+                if isinstance(err, TimeoutError):  # connected, but no reply in time (urllib wraps a failed connect)
+                    timeouts += 1
+                    if timeouts > 1:  # the same request waits as long again: once more, not every attempt
+                        raise ModelError(f'No reply from {url} within {cfg.request_timeout_s:g} s (request_timeout_s), '
+                                         f'{timeouts} attempts (session stays saved: kcode resume last)') from None
+                if attempt >= self.retries:
+                    if server_error:  # the 500 was the server dying; its hint matters more than the refused retries
+                        raise ModelError(f'{server_error} Unreachable afterwards: {err} '
+                                         '(session stays saved: kcode resume last)') from None
+                    raise ModelError(f'Endpoint {url} unreachable after {self.retries + 1} attempts: {err} '
                                      '(session stays saved: kcode resume last)') from None
-                raise ModelError(f'Endpoint {url} unreachable after {self.retries + 1} attempts: {err} '
-                                 '(session stays saved: kcode resume last)') from None
+                reason = str(getattr(err, 'reason', '') or err or type(err).__name__)
+            wait = max(wait, delay)  # a restarting local server: 2+4+8+16+32 s
+            delay *= 2
+            if self.on_retry:
+                self.on_retry(f'model server: {reason[:200]} – sending again in {wait:.0f} s '
+                              f'({attempt + 1} of {self.retries})')
+            self._back_off(wait)
         raise ModelError('unreachable')
+
+
+def _json_payload(data: bytes):
+    """The body of a non-streamed answer. No JSON (a proxy's error page, a body cut in transport) counts as a transport
+    error."""
+    try:
+        return json.loads(data.decode('utf-8', 'replace'))
+    except ValueError:
+        text = ' '.join(data[:300].decode('utf-8', 'replace').split())
+        raise ConnectionError(f'the reply is no JSON: {text or "(empty)"}') from None
+
+
+def _status_error(cfg: Config, url: str, status: int, text: str) -> str:
+    """The message for an HTTP error that may pass (5xx, throttled); every other status raises at once."""
+    if status in _LENGTH_STATUS and any(h in text.lower() for h in _LENGTH_HINTS):
+        raise ContextLengthError(text[:500], status)
+    if status >= 500:
+        return _server_error(cfg, url, status, text)
+    message = f'HTTP {status} from {url}: {text[:500]}'
+    if status not in _TRANSIENT_STATUS:
+        raise ModelError(message, status)
+    return message
 
 
 def _server_error(cfg: Config, url: str, code: int, text: str) -> str:

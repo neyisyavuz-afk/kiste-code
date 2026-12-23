@@ -2,13 +2,14 @@
 
 Real terminal captures: prompt_toolkit writes its escape sequences into a terminal emulator (pyte); the text is what a human sees (without colors). Produced and checked by `tests/test_tui_snapshots.py` (snapshot tests; regenerate with `KCODE_UPDATE_SNAPSHOTS=1`). Variable values (times, tokens, run names) are replaced.
 
-Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, input prompt and borders; green for `●` finished tools, "Tests green" and diff lines with `+`; red for errors, diff with `−` and the "Allow all" mode; blue for "Ask", violet for "Plan"; everything secondary dimmed gray.
+Colors (theme `dark`, also `light`/`mono`): accent red for the brand, input prompt and borders; green for `●` finished tools, "Tests green" and diff lines with `+`; red for errors, diff with `−` and the "Allow all" mode; blue for "Ask", violet for "Plan"; everything secondary dimmed gray.
 
 ## One task: tools, diff, Markdown answer, compact report
 
 ```text
- kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox              ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
+        6|     return a * b
 ● edit_file  calc.py  +1 −1
   ⎿ calc.py changed.
     --- a/calc.py
@@ -18,7 +19,7 @@ Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, inpu
     -    return a - b
     +    return a + b
 
-    … 1 more line (/trace, report)
+    … 1 more line (Ctrl-O shows all)
 ● run_tests
   ⎿ Tests green (exit 0, N.NNs): python -m pytest -q
     Facts: 2 passed · 2 tests at start · new test functions ±0
@@ -41,18 +42,17 @@ Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, inpu
   /report shows the whole report (final check, notepad, run data)
 ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 ›
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  completed                        tests passed · ↑N ↓N  effort xhigh   ⏵ Auto-edit  (Shift-Tab)
- /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit
+ /help commands · Ctrl-C abort · Shift-Tab mode · Ctrl-O details · Ctrl-D quit · Ctrl-J newline
 ```
 
 ## Approval dialog (git push) with "always in this project"
 
 ```text
- kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox              ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
 ──── new session · profile qwen38-uncensored · qwen3.8-27b-uncensored · run YYYYMMDD-hhmmss-… ────
 
@@ -76,9 +76,9 @@ Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, inpu
 
 
 ╭─ Approval needed ───────────────────────────────────────────╮
-│ $ git push origin main                                      │
-│                                                             │
 │ git push publishes commits                                  │
+│                                                             │
+│ $ git push origin main                                      │
 │                                                             │
 │ ❯ 1. Yes, once                                              │
 │   2. Always (this session)                                  │
@@ -90,14 +90,14 @@ Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, inpu
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 ›
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- ⠿ ● shell running … (Ctrl-C aborts only this step) ↑N ↓N  effort xhigh   ⏵ Auto-edit  (Shift-Tab
- /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit
+ ❯ waiting for your answer                        ↑N ↓N  effort xhigh   ⏵ Auto-edit  (Shift-Tab)
+ /help commands · Ctrl-C abort · Shift-Tab mode · Ctrl-O details · Ctrl-D quit · Ctrl-J newline
 ```
 
 ## After Shift-Tab: Plan mode in the status line
 
 ```text
- kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox                ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
+ kcode  repo  ⎇ main  ◆ qwen38-uncensored  ⚠ without sandbox              ctx ▱▱▱▱▱▱▱▱▱▱ ~N/150k
 
 ──── new session · profile qwen38-uncensored · qwen3.8-27b-uncensored · run YYYYMMDD-hhmmss-… ────
 
@@ -136,5 +136,5 @@ Colors (theme `dark`, also `light`/`mono`): accent KIste red for the brand, inpu
 ›
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                    ↑N ↓N  effort xhigh   ⏸ Plan  (Shift-Tab)
- /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit
+ /help commands · Ctrl-C abort · Shift-Tab mode · Ctrl-O details · Ctrl-D quit · Ctrl-J newline
 ```

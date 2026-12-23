@@ -1,9 +1,12 @@
 """Background processes, web_fetch / web_search, redaction."""
+import gzip
 import json
 import os
+import re
 import sys
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
@@ -15,7 +18,7 @@ from kiste_code.redact import redact
 from kiste_code.sandbox import Shell, Workspace
 from kiste_code.storage import OutputStore
 from kiste_code.tools import RunFacts, ToolContext, ToolError, build_registry
-from kiste_code.web import html_to_markdown, search_available
+from kiste_code.web import _decode, html_to_markdown, search_available
 
 
 @pytest.fixture
@@ -85,7 +88,7 @@ def site():
     s.close()
 
 
-def test_web_fetch_html_to_markdown(ctx, site):
+def test_web_fetch_html_to_markdown(ctx, site, monkeypatch):
     out = run(ctx, 'web_fetch', url=site.url + '/doc')
     assert 'HTTP 200, HTML→Markdown' in out
     assert '# API' in out and '`add`' in out and '**two**' in out and f'[more]({site.url}/more)' in out
@@ -93,8 +96,11 @@ def test_web_fetch_html_to_markdown(ctx, site):
     assert 'After the form' in out  # an unclosed tag inside a skipped form does not swallow the rest
     assert 'Menu' not in out and 'Imprint' not in out and 'hidden' not in out and 'var x' not in out
     assert 'sk-abcdefghijklmnop1234' not in out and 'sk-a…[redacted]' in out
-    again = run(ctx, 'web_fetch', url=site.url + '/doc')
-    assert again.startswith('(from the run cache') and site.hits.count('/doc') == 1
+    run(ctx, 'web_fetch', url=site.url + '/doc')
+    assert site.hits.count('/doc') == 2  # the project's own server changes with every edit: never from the cache
+    monkeypatch.setattr('kiste_code.web.is_local_host', lambda host: False)
+    run(ctx, 'web_fetch', url=site.url + '/doc')
+    assert run(ctx, 'web_fetch', url=site.url + '/doc').startswith('(from the run cache') and site.hits.count('/doc') == 3
 
 
 def test_web_fetch_json_long_and_errors(ctx, site):
@@ -111,6 +117,43 @@ def test_web_fetch_json_long_and_errors(ctx, site):
         run(ctx, 'web_fetch', url='https://example.com/')
     assert 'network is off' in str(err.value)
     assert 'HTTP 200' in run(ctx, 'web_fetch', url=site.url + '/api', refresh=True)  # local stays reachable
+
+
+def test_web_fetch_reads_what_the_page_is_not_what_its_type_says(ctx, monkeypatch):
+    latin = '<meta charset="iso-8859-1"><h1>Größe</h1>'.encode('latin-1')
+    raw = zlib.compress(b'<h1>Deflated</h1>')[2:-4]
+    pages = {'/latin': ('text/html', latin, ''), '/yaml': ('application/yaml', b'a: 1\n', ''), '/raw': ('application/octet-stream', b'x = 1\n', ''),
+             '/deflate': ('text/html', raw, 'deflate'), '/cut': ('text/html', gzip.compress(b'<p>Head</p>' + os.urandom(9000).hex().encode())[:4000], 'gzip'),
+             '/Gr%C3%B6%C3%9Fe?q=a%20b': ('text/plain', b'encoded', ''), '/pdf': ('application/pdf', b'%PDF-1.4\n\0\0', ''),
+             '/app': ('text/html', b'<!doctype html><title>App</title><div id=root></div><script src=x.js></script>', '')}
+    monkeypatch.setattr('kiste_code.web.fetch', lambda url, *a, **k: (200, (page := pages[url.split('test', 1)[1]])[0], _decode(page[1], page[2]), url))
+    monkeypatch.setattr('kiste_code.web.is_local_host', lambda host: False)
+    for path, text in (('/latin', '# Größe'), ('/yaml', 'a: 1'), ('/raw', 'x = 1'), ('/deflate', '# Deflated'), ('/cut', 'Head'),
+                       ('/Größe?q=a b', 'encoded'), ('/app', 'JavaScript builds it')):
+        assert text in run(ctx, 'web_fetch', url=f'http://docs.test{path}')
+    assert 'encoded' in run(ctx, 'web_fetch', url='<http://docs.test/Größe?q=a b>')
+    with pytest.raises(ToolError, match='is not text'):
+        run(ctx, 'web_fetch', url='http://docs.test/pdf')
+
+
+def test_web_fetch_of_a_local_server_as_typed_and_when_it_is_not_running(ctx, site):
+    assert 'add' in run(ctx, 'web_fetch', url=site.url.removeprefix('http://') + '/doc')
+    with HTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler) as free:
+        port = free.server_port
+    with pytest.raises(ToolError) as err:
+        run(ctx, 'web_fetch', url=f'http://localhost:{port}/x')
+    wait_for = re.search(r'proc_start\(command="\.\.\.", wait_for="(port:\d+)"\)', str(err.value)).group(1)
+    answer = run(ctx, 'proc_start', command=f'{sys.executable} -m http.server {port} --bind 127.0.0.1', wait_for=wait_for, timeout_s=20)
+    try:
+        assert f'Port {port} reachable' in answer
+        assert 'calc.py' in run(ctx, 'web_fetch', url=f'http://localhost:{port}/')
+    finally:
+        ctx.procs.stop_all()
+
+
+def test_html_to_markdown_with_optional_end_tags_left_out():
+    text = html_to_markdown('<table><tr><th>A<th>B<tr><td>1<td>2</table><ul><li>a<ul><li>b</ul><li>c</ul>')[1]
+    assert '| A | B |' in text and '| 1 | 2 |' in text and '- c' in text
 
 
 def test_web_search_only_with_provider(ctx, site):

@@ -152,6 +152,22 @@ def test_diagnostics_uses_repo_local_checker(ctx, repo):
     assert '## ruff: findings (exit 1)' in out and 'F999 fake finding' in out
 
 
+def test_diagnostics_with_eslint_of_any_version(ctx, repo):
+    tool = repo / 'node_modules' / '.bin' / 'eslint'
+    tool.parent.mkdir(parents=True)
+    tool.write_text('#!/bin/sh\ncase "$*" in *unix*) echo "The unix formatter is no longer part of core ESLint."; exit 2;; esac\n'
+                    '[ -f broken ] && { echo "Unexpected token in eslint.config.js"; exit 2; }\n'
+                    'echo "  1:5  error  x is not defined  no-undef"; exit 1\n')
+    tool.chmod(0o755)
+    (repo / 'eslint.config.js').write_text('export default [];\n')
+    (repo / 'a.js').write_text('x();\n')
+    out = run(ctx, 'diagnostics', paths=['a.js'])
+    assert '## eslint: findings (exit 1)' in out and 'no-undef' in out
+    (repo / 'broken').touch()
+    out = run(ctx, 'diagnostics', paths=['a.js'])
+    assert '## eslint: failed itself (exit 2)' in out and 'Unexpected token in eslint.config.js' in out
+
+
 def test_git_history_tools(ctx, repo):
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('a - b', 'a + b'))
     git(repo, '-c', 'user.name=Erika', '-c', 'user.email=e@example.invalid', 'commit', '-qam', 'add fixed')
@@ -174,10 +190,10 @@ def test_run_tests_select_counts_as_partial(ctx, repo):
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('a - b', 'a + b'))
     out = run(ctx, 'run_tests', select='tests/test_calc.py::test_add')
     assert 'green' in out and '1 passed' in out and 'selection' in out
-    findings = run_checks(ctx.ws, ctx.facts, {'result': 'geaendert'}, ctx.test_command)
+    findings = run_checks(ctx.ws, ctx.facts, {'result': 'changed'}, ctx.test_command)
     assert any(f.code == 'K5' and 'selection' in f.text for f in findings)
     run(ctx, 'run_tests')
-    findings = run_checks(ctx.ws, ctx.facts, {'result': 'geaendert'}, ctx.test_command)
+    findings = run_checks(ctx.ws, ctx.facts, {'result': 'changed'}, ctx.test_command)
     assert not any(f.code == 'K5' for f in findings)
 
 
@@ -248,4 +264,4 @@ def test_git_log_next_page_keeps_filters(ctx, repo):
         git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'add', '-A')
         git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', f'fix {i}')
     out = run(ctx, 'git_log', grep='fix', limit=1)
-    assert "git_log(grep='fix', offset=2)" in out
+    assert "git_log(grep='fix', limit=1, offset=2)" in out

@@ -56,7 +56,7 @@ def test_each_mutation_is_a_trace_record(repo, cfg):
     plan = [step(call('write_file', path='new.py', content='x = 1\n')),
             step(call('edit_file', path='calc.py', old_string='a - b', new_string='a + b')),
             step(call('edit_file', path='calc.py', old_string='does not exist', new_string='y')),
-            step(call('finish', summary='x', result='geaendert', changed_files=['new.py', 'calc.py']))]
+            step(call('finish', summary='x', result='changed', changed_files=['new.py', 'calc.py']))]
     agent = Agent(cfg, ScriptedModel(plan + [plan[-1]]), repo)
     agent.run('Change')
     tools = [e for e in _trace(agent) if e['kind'] == 'tool']
@@ -112,13 +112,13 @@ def test_k10_is_a_hint_of_the_first_finish_and_never_opens_the_task(repo, cfg):
     new = 'def add(a, c=0, b=0):\n    return a + b + c\n'  # tests stay green, old keyword calls (b=…) bind anew
     plan = [step(call('write_file', path='calc.py', content=(repo / 'calc.py').read_text().replace(
         'def add(a, b):\n    return a - b\n', new))), step(call('run_tests')),
-        step(call('finish', summary='x', result='geaendert', changed_files=['calc.py'])),
-        step(call('finish', summary='old call form deliberately changed', result='geaendert', changed_files=['calc.py']))]
+        step(call('finish', summary='x', result='changed', changed_files=['calc.py'])),
+        step(call('finish', summary='old call form deliberately changed', result='changed', changed_files=['calc.py']))]
     model = ScriptedModel(plan)
     result = Agent(cfg, model, repo).run('Change signature')
     answer = [m['content'] for m in model.requests[3]['messages'] if m['role'] == 'tool'][-1]
     assert '[K10, hint]' in answer and 'add(a, b) → add(a, c=0, b=0)' in answer
-    assert result.status != 'abgebrochen' and not any(f.blocking for f in result.findings_after)
+    assert result.status != 'aborted' and not any(f.blocking for f in result.findings_after)
     hints = result.report.split('## Hints', 1)[1].split('##', 1)[0]
     assert 'K10' in hints and 'K10' not in result.report.split('## Open points', 1)[1].split('##', 1)[0]
 
@@ -147,7 +147,7 @@ def test_k11_ui_change_needs_a_narrow_browser_check_of_its_current_state(repo, c
 
 
 def test_probes_are_in_report_facts_and_session(repo, cfg):
-    agent = Agent(cfg, ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))]), repo)
+    agent = Agent(cfg, ScriptedModel([step(call('finish', summary='x', result='no_change_needed'))]), repo)
     agent.facts.probes.append(Probe(0, 'browser', 'http://127.0.0.1:8000/', '390x844', 'no overflow', {}))
     assert 'Browser 390x844' in agent.facts_text()
     result = agent.run('Look')
@@ -168,7 +168,7 @@ def _chatty(stop_after=30):
         if last_user(messages).startswith('[Context boundary]'):
             return step(call('notes_write', text='## Ziel\nLogs\n'), prompt_tokens=tokens)
         if i >= stop_after:
-            return step(call('finish', summary='ok', result='keine_aenderung_noetig'), prompt_tokens=tokens)
+            return step(call('finish', summary='ok', result='no_change_needed'), prompt_tokens=tokens)
         if i % 3 == 0:
             return step(call('shell', command='echo short'), prompt_tokens=tokens)
         return step(call('shell', command=f'python3 -c "print(\'line{i} \' * 600)"'), reasoning='x ' * 200,
@@ -208,7 +208,7 @@ def test_meter_calibrates_the_estimate_with_the_last_measurement():
 
 def test_a_read_that_comes_back_after_leaving_the_context_is_marked(repo, cfg):
     plan = [step(call('read_file', path='calc.py')), step(call('read_file', path='calc.py')),
-            step(call('finish', summary='x', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='x', result='no_change_needed'))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
     original = agent._run_tools
 
@@ -226,7 +226,7 @@ def test_green_test_output_is_its_end_and_a_stored_reference(repo, cfg):
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('a - b', 'a + b'))
     git(repo, 'add', '-A')
     cfg.test_command = PYTEST + ' -v'
-    plan = [step(call('run_tests')), step(call('finish', summary='x', result='keine_aenderung_noetig'))]
+    plan = [step(call('run_tests')), step(call('finish', summary='x', result='no_change_needed'))]
     model = ScriptedModel(plan)
     Agent(cfg, model, repo).run('Test')
     answer = [m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool'][-1]
@@ -364,7 +364,7 @@ def test_bench_counts_only_tests_at_the_shared_recording_point(repo, cfg):
 
     plan = [step(call('shell', command='echo pytest'), call('run_tests')),
             step(call('shell', command=cfg.test_command)),
-            step(call('finish', summary='x', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='x', result='no_change_needed'))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
     agent.run('Test')
     session = json.loads((agent.run_dir / 'session.json').read_text())

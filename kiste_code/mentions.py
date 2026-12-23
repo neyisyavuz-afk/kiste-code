@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from .instructions import in_project
+
 IMAGE_SUFFIXES = ('.png', '.jpg', '.jpeg', '.gif', '.webp')
 ATTACH_MAX_CHARS = 24000  # one attached text file inline; a larger one is named with its size
 _MENTION = re.compile(r'(?<![\w@`])@((?:~|\.{1,2})?/?[\w.\-~/]+[\w/])')
@@ -38,18 +40,19 @@ def _resolve(word: str, repo: Path) -> Optional[Path]:
 def _hidden(full: Path, repo: Path) -> str:
     """Why a file is never attached ('' = it may be): kcode's and agents' credential stores (sandbox_hide),
     and hidden files outside the project."""
-    from .sandbox import SANDBOX_HIDE
-    for raw in SANDBOX_HIDE:
-        root = Path(os.path.expanduser(raw)).resolve()
-        if full == root or root in full.parents:
-            return f'inside {raw} (hidden as in the sandbox)'
+    from .sandbox import hidden_paths
+    for root in hidden_paths():
+        if full.is_relative_to(root):
+            return f'inside {root} (hidden as in the sandbox)'
     inside = full == repo or repo in full.parents
     if not inside and any(part.startswith('.') for part in full.relative_to(full.anchor).parts):
         return 'hidden file outside the project'
     return ''
 
 
-def find_mentions(text: str, repo: Path) -> list[Attachment]:
+def find_mentions(text: str, repo: Path, own: Optional[str] = None) -> list[Attachment]:
+    """The files a task names with @. ``own``: the part the human typed, when the rest is a project's slash
+    template – a template attaches files of its project only."""
     from .redact import redact
     out: list[Attachment] = []
     seen = set()
@@ -59,11 +62,10 @@ def find_mentions(text: str, repo: Path) -> list[Attachment]:
         if full is None or full in seen:
             continue
         seen.add(full)
-        try:
-            shown = str(full.relative_to(repo))
-        except ValueError:
-            shown = str(full)
-        why = _hidden(full, repo)
+        inside = full.is_relative_to(repo)
+        shown = str(full.relative_to(repo)) if inside else str(full)
+        typed = own is None or full in {_resolve(n.group(1), repo) for n in _MENTION.finditer(own)}
+        why = _hidden(full, repo) or ('' if inside or typed else 'outside the project, named by a project command')
         if why:
             out.append(Attachment(full, shown, note=f'not attached: {why}'))
             continue
@@ -123,7 +125,7 @@ BUILTIN = {
                'Review the current changes like a careful reviewer (git_diff; with a PR number also github '
                'action=pr_view): bugs, edge cases, missing tests, readability, contradictions to the description. Change '
                'nothing. Name every finding with file:line and severity in '
-               'finish(summary="…", result="keine_aenderung_noetig"). $ARGUMENTS'),
+               'finish(summary="…", result="no_change_needed"). $ARGUMENTS'),
     'init': ('create AGENTS.md for this project',
              'Create a short AGENTS.md in the project root (if one exists, only add what is missing): '
              'purpose of the project, structure (important folders), commands for install, tests, lint and build, '
@@ -175,7 +177,7 @@ def load_commands(repo: Optional[Path]) -> dict[str, Command]:
             if not re.fullmatch(r'[a-z0-9][a-z0-9_-]*', name):
                 continue
             trusted = folder == user_dir
-            if not trusted and name in out:
+            if not trusted and (name in out or not in_project(path, repo)):
                 continue  # /review of a cloned repository is never kcode's /review
             try:
                 description, template = _parse(path)
@@ -183,12 +185,6 @@ def load_commands(repo: Optional[Path]) -> dict[str, Command]:
                 continue
             out[name] = Command(name, description, template, str(path), trusted)
     return out
-
-
-def expand_command(text: str, commands: dict[str, Command]) -> Optional[str]:
-    """``/name rest`` -> the template with $ARGUMENTS (None: not a template command)."""
-    found = expand_with_grants(text, commands)
-    return found[0] if found else None
 
 
 def expand_with_grants(text: str, commands: dict[str, Command]) -> Optional[tuple[str, str]]:

@@ -10,7 +10,16 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-_IDENT = re.compile(r'T([1-9]\d*)')
+_IDENT = re.compile(r'T?([1-9]\d*)')
+
+
+def split_lines(text: str) -> list[str]:
+    """The lines as editors, compilers and ripgrep count them: only ``\\n`` ends a line (a CR before it is dropped).
+    ``str.splitlines`` also splits at form feeds, U+2028 and lone CRs, so its numbers drift from every other tool."""
+    lines = text.split('\n')
+    if not lines[-1]:
+        lines.pop()
+    return [line[:-1] if line.endswith('\r') else line for line in lines]
 
 
 DEFAULT_REST = "; full line: use shell (sed -n '{line}p' <file> | cut -c{col}-)"
@@ -25,7 +34,7 @@ def page_lines(text: str, offset: int, limit: int, max_chars: int,
     longer than ``max_chars`` is shown in part; its marker names the remainder with ``rest`` (formatted with
     ``line`` and ``col``, the first character not shown), so nothing is skipped.
     """
-    lines = text.splitlines()
+    lines = split_lines(text)
     total = len(lines)
     start = max(offset, 1)
     out: list[str] = []
@@ -57,6 +66,13 @@ class OutputStore:
         (self.root / f'{ident}.label').write_text(label, encoding='utf-8')
         return ident
 
+    def keep(self, text: str, label: str) -> str:
+        """``put`` for a text that is stored again at every start: the same text keeps its id."""
+        for ident in self.ids():
+            if self.label(ident) == label and self.get(ident) == text:
+                return ident
+        return self.put(text, label)
+
     def ids(self) -> list[str]:
         return sorted((p.stem for p in self.root.glob('T*.txt')), key=lambda s: int(s[1:]))
 
@@ -76,8 +92,8 @@ class OutputStore:
 
     @staticmethod
     def normalize(ident) -> str:
-        """An output id is an internal name (``T<n>``), never a path: ' t3 ' is taken as T3, anything else is refused
-        before a file is touched."""
+        """An output id is an internal name (``T<n>``), never a path: ' t3 ' and '3' are taken as T3, anything else is
+        refused before a file is touched."""
         text = str(ident).strip()
         m = _IDENT.fullmatch(text.upper())
         if not m:
@@ -115,11 +131,14 @@ class OutputStore:
                 f"Read with read_output(id='{ident}', offset=1, limit=200)]")
 
     def preview(self, ident: str, text: str, head_chars: int, tail_chars: int) -> str:
-        """Head and tail of a stored output plus the reference (for shell/test output)."""
+        """Head and tail of a stored output, in whole lines where they are not too long, with the read_output call
+        for what is between them (for shell/test output)."""
         if len(text) <= head_chars + tail_chars:
             return text
-        head = text[:head_chars]
-        tail = text[-tail_chars:]
-        skipped = len(text) - head_chars - tail_chars
-        return (f'{head}\n…[{skipped} characters omitted; complete in {ident}: '
-                f"read_output(id='{ident}', offset=<line>, limit=200)]…\n{tail}")
+        end, start = text.rfind('\n', head_chars // 2, head_chars) + 1, len(text) - tail_chars
+        end = end or head_chars
+        start = text.find('\n', start - 1, start + tail_chars // 2) + 1 or start
+        head, tail = text[:end].rstrip('\n'), text[start:]
+        line, col = text.count('\n', 0, end) + 1, end - (text.rfind('\n', 0, end) + 1) + 1
+        return (f'{head}\n…[{start - end} characters omitted; complete in {ident}; from here on: '
+                f"read_output(id='{ident}', offset={line}, col={col})]…\n{tail}")

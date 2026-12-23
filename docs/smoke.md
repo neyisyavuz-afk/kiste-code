@@ -10,7 +10,7 @@ server needs no key, it stays empty. `<repo>` is your clone of kiste-code; the c
 
 ```bash
 cd <repo> && KCODE_REPO=$PWD
-~/.venvs/kcode/bin/pip install -e '.[dev,browser]'     # once (Playwright uses the existing Chrome)
+~/.venvs/kcode/bin/pip install -e '.[dev,browser,tui]'     # once (Playwright uses the existing Chrome)
 
 # 1) Endpoint reachable? (status, model ID, server context)
 ~/.venvs/kcode/bin/kcode model check <profile>
@@ -54,12 +54,12 @@ Chat smoke test (interactive): `~/.venvs/kcode/bin/kcode chat --repo /tmp/kcode-
    real value.
 2. `cd /tmp/kcode-smoke && kcode`: header line with profile and `ctx …/<window>`. Enter the smoke task above. Expected:
    reasoning streams (collapsed), tool blocks appear step by step, `edit_file … +1 −1` with diff,
-   `run_tests green`, report "completed".
+   `run_tests` with "Tests green", report "completed".
 3. Follow-up task "Run `sleep 120` and then report done", after ~10 s Ctrl-C: only the command ends, the task
    keeps running. Ctrl-C during a long model reply aborts the task; a follow-up task runs normally.
-4. `/model <other-profile>`: separator line "model switch → new session", new run directory. Start commands
+4. `/model <other-profile>`: separator line "model switch → new session · profile …", new run directory. Start commands
    of a profile are run by kcode only after confirmation in the dialog.
-5. `/exit` ends the session (the state stays saved); `kcode resume last` continues with the same profile.
+5. `/exit` ends the session (the state stays saved); `kcode --resume last` continues with the same profile.
 
 Do not write keys into reports or logs.
 

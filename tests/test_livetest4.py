@@ -92,7 +92,7 @@ def test_sudo_and_push_are_unchanged_by_the_key_normalization(repo, monkeypatch)
 # ---- 2. notes turn facts: per task, per session, since the last notes_write; count + first paths --------
 def test_notes_facts_in_a_follow_up_task_name_the_sessions_changes(repo, cfg, monkeypatch):
     first = CLEAN + [step(call('notes_write', state={'aufgaben': 'add done'})),
-                     step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))]
+                     step(call('finish', summary='add fixed', result='changed', changed_files=['calc.py']))]
 
     def script(messages, tools, i):
         if i < len(first):
@@ -100,9 +100,9 @@ def test_notes_facts_in_a_follow_up_task_name_the_sessions_changes(repo, cfg, mo
         user = [m for m in messages if m['role'] == 'user'][-1]['content']
         if user.startswith(NOTES_TURN):
             return step(call('notes_write', state={'aufgaben': 'explain mul'}))
-        return step(call('finish', summary='mul multiplies', result='keine_aenderung_noetig'))
+        return step(call('finish', summary='mul multiplies', result='no_change_needed'))
     agent = Agent(cfg, ScriptedModel(script), repo)
-    assert agent.ask('Fix add').status == 'abgeschlossen'
+    assert agent.ask('Fix add').status == 'completed'
     system = json.dumps(agent.messages[0], ensure_ascii=False)
     fired = []
 
@@ -123,7 +123,7 @@ def test_notes_facts_in_a_follow_up_task_name_the_sessions_changes(repo, cfg, mo
 
 def test_notes_facts_after_a_commit_between_tasks_and_after_resume(repo, cfg, monkeypatch):
     first = CLEAN + [step(call('notes_write', state={'aufgaben': 'add done'})),
-                     step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))]
+                     step(call('finish', summary='add fixed', result='changed', changed_files=['calc.py']))]
 
     def script(messages, tools, i):
         if i < len(first):
@@ -131,7 +131,7 @@ def test_notes_facts_after_a_commit_between_tasks_and_after_resume(repo, cfg, mo
         user = [m for m in messages if m['role'] == 'user'][-1]['content']
         if user.startswith(NOTES_TURN):
             return step(call('notes_write', state={'aufgaben': 'continue'}))
-        return step(call('finish', summary='nothing', result='keine_aenderung_noetig'))
+        return step(call('finish', summary='nothing', result='no_change_needed'))
     agent = Agent(cfg, ScriptedModel(script), repo)
     agent.ask('Fix add')
     git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'from the human')
@@ -160,16 +160,16 @@ def test_notes_facts_cap_long_lists_with_an_exact_count(repo, cfg):
 
 # ---- 3. K1 names the actual files and the expected values, one correction suffices --------------------
 def test_k1_lists_actual_files_and_expected_values(repo, cfg):
-    plan = CLEAN + [step(call('finish', summary='ok', result='keine_aenderung_noetig', changed_files=['tests/x.py'])),
-                    step(call('finish', summary='ok', result='geaendert', changed_files=['calc.py']))]
+    plan = CLEAN + [step(call('finish', summary='ok', result='no_change_needed', changed_files=['tests/x.py'])),
+                    step(call('finish', summary='ok', result='changed', changed_files=['calc.py']))]
     model = ScriptedModel(plan)
     result = Agent(cfg, model, repo).run('Fix add')
     k1 = [f.text for f in result.findings_before if f.code == 'K1']
     assert len(k1) == 1, k1  # one finding with everything, not one per problem
-    assert 'Actually changed in this task according to git' in k1[0] and '1 file: calc.py' in k1[0]
-    assert "Expected: result='geaendert', changed_files=[\"calc.py\"]" in k1[0], k1[0]
+    assert 'Actually changed in this task' in k1[0] and '1 file: calc.py' in k1[0]
+    assert "Expected: result='changed', changed_files=[\"calc.py\"]" in k1[0], k1[0]
     assert 'tests/x.py' in k1[0]
-    assert result.correction_turns == 1 and result.status == 'abgeschlossen', result.report
+    assert result.correction_turns == 1 and result.status == 'completed', result.report
 
 
 def test_finish_schema_says_what_changed_files_and_result_mean():
@@ -204,11 +204,13 @@ def test_progress_appears_in_trace_and_terminal(repo, tmp_path):
                  shell_progress_s=0.3)
     log = io.StringIO()
     plan = [step(call('shell', command='echo go; sleep 1')),
-            step(call('finish', summary='just looked', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='just looked', result='no_change_needed'))]
     result = Agent(cfg, ScriptedModel(plan), repo, log=log).run('Look')
     progress = [e for e in _events(result.run_dir) if e['kind'] == 'shell_progress']
-    assert progress and any(p['last'] == 'go' for p in progress) and progress[0]['log'].endswith('.log')
-    assert 'running for' in log.getvalue() and 'Ctrl-C ends only this command' in log.getvalue()
+    # On a busy machine the test count at the start reports progress too: look at this command's own lines.
+    progress = [p for p in progress if p['last'] == 'go']
+    assert progress and progress[0]['log'].endswith('.log')
+    assert 'running for' in log.getvalue() and 'Ctrl-C aborts the task' in log.getvalue()
     assert 'go' in open(progress[0]['log'], encoding='utf-8').read()  # streamed to the run log
 
 
@@ -242,6 +244,7 @@ def test_config_shell_timeout_is_used_when_set(repo):
 def test_ctrl_c_ends_only_the_command(repo, tmp_path):
     marker = tmp_path / 'child.pid'
     shell = Shell(Workspace(repo), 'none')
+    shell.interrupt_ends_task = False  # as in the TUI
     shell.progress_every = 0.3
 
     def press_ctrl_c(command, seconds, last, log):

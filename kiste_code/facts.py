@@ -17,9 +17,9 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
-TEST_FILE = re.compile(r'(^|/)(test_[^/]*|[^/]*_test|[^/]*\.(test|spec)\.[jt]sx?)$|(^|/)tests?/')
+TEST_FILE = re.compile(r'(^|/)(test_[^/]*|[^/]*_test|[^/]*\.(test|spec)\.[cm]?[jt]sx?)$|(^|/)(tests?|__tests__)/|_test\.go$')
 FAILED_SHOWN = 30  # failed ids named in one answer; the count is always exact
 
 # ---- test runs ----------------------------------------------------------------------------------
@@ -33,7 +33,7 @@ _RUNNER = re.compile(r'(?:^|[;&|(])\s*(?:[A-Za-z_]\w*=\S*\s+)*'
                      r'|(?:npm|pnpm|yarn)\s+(?:run\s+)?test\b|go\s+test\b|cargo\s+test\b'
                      r'|npx\s+(?:-\S+\s+)*(?:vitest|jest)\b|(?:pnpm|yarn)\s+(?:exec\s+|dlx\s+)?(?:vitest|jest)\b'
                      r'|node\s+(?:-\S+\s+)*--test\b|make\s+(?:-\S+\s+)*test\b|tox(?=\s|$|[;&|)]))')
-_PYTEST_LINE = re.compile(r'\b\d+ (passed|failed|errors?|skipped|xfailed|xpassed)\b|\bno tests ran\b')
+_PYTEST_LINE = re.compile(r'\b\d+ (passed|failed|errors?|skipped|deselected|xfailed|xpassed)\b|\bno tests ran\b')
 _PYTEST_TIME = re.compile(r'\bin [\d.]+s\b')
 _COUNT = re.compile(r'(\d+)\s+(passed|failed|skipped|errors?|xfailed|xpassed|deselected|passing|failing|pending|'
                     r'ignored|total|todo)\b', re.I)
@@ -47,6 +47,8 @@ _TAP = re.compile(r'^# (pass|fail|skipped|todo) (\d+)\s*$', re.M)
 _UNITTEST_RAN = re.compile(r'^Ran (\d+) tests? in [\d.]+s\s*\n+\s*(OK|FAILED)(?: \(([^)]*)\))?', re.M)
 _GO_PKG = re.compile(r'^(ok|FAIL|---)\s+\S+', re.M)
 _GO_TEST = re.compile(r'^\s*--- (PASS|FAIL|SKIP): (\S+)', re.M)
+_PYTEST_DOTS = re.compile(r'^(?:\S+\.py )?([.FEsxX]+) +\[ *(\d+)%\]$', re.M)  # its progress lines
+_DOTS = {'.': 'passed', 'F': 'failed', 'E': 'errors', 's': 'skipped', 'x': 'xfailed', 'X': 'xpassed'}
 
 
 def is_test_command(command: str, configured: str = '') -> bool:
@@ -167,6 +169,11 @@ def parse_counts(output: str) -> dict:
     if packages:
         counts['pakete_ok'] = packages.count('ok')
         counts['pakete_fail'] = packages.count('FAIL')
+        return counts
+    dots = _PYTEST_DOTS.findall(tail)  # ``-q`` twice (once in the test command, once more): no summary line at all
+    if dots and dots[-1][1] == '100':
+        for mark in ''.join(marks for marks, _percent in dots):
+            _add(counts, _DOTS[mark], 1)
     return counts
 
 
@@ -183,6 +190,17 @@ def read_run(output: str) -> tuple[dict, str]:
     return {}, next((l for l in reversed(lines[-40:]) if _SUMMARY_03.search(l)), '').strip()[:200]
 
 
+# pytest's own words for a call it cannot run (exit 4); a conftest.py that cannot be imported also ends with 4, but that
+# is the project's fault and stays red.
+_WRONG_CALL = re.compile(r'^ERROR: (?:usage: |file or directory not found: |not found: |Wrong expression )', re.M)
+
+
+def wrong_call(output: str, counts: dict) -> bool:
+    """pytest refused the call (unknown option, a file or test that does not exist): no test ran, so it is no test run
+    and says nothing about the code."""
+    return not any(counts.values()) and bool(_WRONG_CALL.search(output[-20000:]))
+
+
 def counts_red(counts: dict) -> bool:
     """The summary line shows failed tests or errors (whatever the shell's exit code says)."""
     return any(counts.get(k, 0) > 0 for k in ('failed', 'errors', 'pakete_fail'))
@@ -190,14 +208,15 @@ def counts_red(counts: dict) -> bool:
 
 def run_status(exit_code: int, counts: dict, interrupted: bool = False, timed_out: bool = False) -> str:
     """The one state of a test run: gruen only with a readable summary that shows tests ran and none failed; a red
-    summary is rot whatever the exit code says; exit 0 without a readable summary (or with nothing run) is unbekannt."""
+    summary is rot whatever the exit code says; exit 0 without a readable summary (or with nothing run) is unbekannt,
+    and so is pytest's exit 5 (it found no tests: nothing failed)."""
     if interrupted:
         return 'abgebrochen'
     if timed_out:
         return 'zeitlimit'
-    if counts_red(counts) or exit_code != 0:
-        return 'rot'
     ran = sum(counts.get(k, 0) for k in ('passed', 'xfailed', 'xpassed', 'pakete_ok'))
+    if counts_red(counts) or exit_code != 0 and not (exit_code == 5 and counts and not ran):
+        return 'rot'
     return 'gruen' if ran > 0 else 'unbekannt'
 
 
@@ -375,24 +394,40 @@ def _test_defs(tree) -> list:
             for body in scopes]
 
 
-def count_tests(text: str) -> Optional[int]:
+# Test functions of other languages by their usual form (a count for the answer, nothing hangs on it).
+_TESTS_OF = {('.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts'):
+             re.compile(r'^\s*(?:it|test)(?:\.\w+)*\s*\(', re.M),
+             ('.go',): re.compile(r'^func Test\w*\(', re.M)}
+
+
+def count_tests(text: str, rel: str = 'test.py') -> Optional[int]:
+    for suffixes, rx in _TESTS_OF.items():
+        if rel.endswith(suffixes):
+            return len(rx.findall(text))
     try:
         return sum(len({n.name for n in defs}) for defs in _test_defs(ast.parse(text)))
     except (SyntaxError, ValueError):
         return None
 
 
-def added_tests(ws, paths: list[str]) -> dict[str, int]:
-    """Test functions per changed Python test file against the task's base commit (+k / −k)."""
-    from .tools import git
+def test_counts(ws, paths) -> dict[str, Optional[int]]:
+    """Test functions per test file (Python, JS/TS, Go) as it is now (0 = no such file, None = not readable)."""
+    kinds = ('.py', *(s for known in _TESTS_OF for s in known))
+    return {rel: count_tests((ws.repo / rel).read_text(encoding='utf-8', errors='replace'), rel)
+            if (ws.repo / rel).is_file() else 0 for rel in paths if rel.endswith(kinds) and TEST_FILE.search(rel)}
+
+
+def added_tests(ws, paths: list[str], before: dict[str, Optional[int]]) -> dict[str, int]:
+    """Test functions per changed test file against the start of the task (+k / −k): ``before`` for the files that had
+    uncommitted changes then, else the task's base commit."""
+    from .tools import at_rev, git
     out: dict[str, int] = {}
-    for rel in paths:
-        full = ws.repo / rel
-        if not (rel.endswith('.py') and TEST_FILE.search(rel)):
-            continue
-        now = count_tests(full.read_text(encoding='utf-8', errors='replace')) if full.is_file() else 0
-        old_text = git(ws, 'show', f'{ws.base_commit}:{rel}').stdout if ws.base_commit else ''
-        old = count_tests(old_text) if old_text else 0
+    for rel, now in test_counts(ws, paths).items():
+        if rel in before:
+            old = before[rel]
+        else:
+            old_text = git(ws, 'show', at_rev(ws, ws.base_commit, rel)).stdout if ws.base_commit else ''
+            old = count_tests(old_text, rel) if old_text else 0
         if now is not None and old is not None and now != old:
             out[rel] = now - old
     return out
@@ -437,14 +472,17 @@ def duplicate_defs(text: str) -> list[tuple[str, list[int]]]:
     return out
 
 
-def _ruff(text: str, name: str, cwd: Path) -> Optional[set]:
-    ruff = shutil.which('ruff')
+def _ruff(text: str, name: str, cwd: Path, confine: Optional[Callable[[list], list]] = None) -> Optional[set]:
+    from .sandbox import child_env, user_path
+    ruff = shutil.which('ruff') or shutil.which('ruff', path=user_path())
     if not ruff:
         return None
+    argv = [ruff, 'check', '--select', 'F821,F811', '--output-format', 'concise', '--no-cache', '--isolated',
+            '--stdin-filename', name, '-']
+    if confine is not None:  # the ruff of an activated project environment is a program of the project
+        argv = confine(argv)
     try:  # a static checker over stdin: reads no file, runs no project code
-        proc = subprocess.run([ruff, 'check', '--select', 'F821,F811', '--output-format', 'concise', '--no-cache',
-                               '--isolated', '--stdin-filename', name, '-'], input=text, capture_output=True,
-                              text=True, cwd=cwd, timeout=60)
+        proc = subprocess.run(argv, input=text, capture_output=True, text=True, cwd=cwd, timeout=60, env=child_env())
     except (OSError, subprocess.SubprocessError):
         return None
     if proc.returncode not in (0, 1):
@@ -453,7 +491,8 @@ def _ruff(text: str, name: str, cwd: Path) -> Optional[set]:
             for line in proc.stdout.splitlines() if re.match(r'^.+?:\d+:\d+: F8', line)}
 
 
-def edit_facts(rel: str, before: str, after: Optional[str], cwd: Path) -> str:
+def edit_facts(rel: str, before: str, after: Optional[str], cwd: Path,
+               confine: Optional[Callable[[list], list]] = None) -> str:
     """What an edit of a Python file introduced, as facts for the edit's answer ('' = nothing new)."""
     if after is None or not rel.endswith(('.py', '.pyi')):
         return ''
@@ -461,9 +500,9 @@ def edit_facts(rel: str, before: str, after: Optional[str], cwd: Path) -> str:
     lines = [f'Fact (AST): {name} is now defined {len(where)}× in the same scope (lines '
              f'{", ".join(map(str, where))}) – only the last definition counts, the earlier ones never run.'
              for name, where in duplicate_defs(after) if name not in old]
-    now = _ruff(after, rel, cwd)
+    now = _ruff(after, rel, cwd, confine)
     if now:
-        was = {item.rsplit('@', 1)[0] for item in ((_ruff(before, rel, cwd) or set()) if before else set())}
+        was = {item.rsplit('@', 1)[0] for item in ((_ruff(before, rel, cwd, confine) or set()) if before else set())}
         for item in sorted(now, key=lambda i: int(i.rsplit('@', 1)[1])):
             message, line = item.rsplit('@', 1)
             if message not in was:  # compared without line numbers: only what the edit introduced

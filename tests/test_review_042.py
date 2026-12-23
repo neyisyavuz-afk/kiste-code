@@ -14,7 +14,7 @@ def _trace(agent):
 # ---- Package 1: measurement ---------------------------------------------------------------------------------
 def test_tool_event_carries_error_and_bench_counts_it(repo, cfg):
     plan = [step(call('read_file', path='missing.py'), call('read_file', path='calc.py')),
-            step(call('finish', summary='x', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='x', result='no_change_needed'))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
     agent.run('Look')
     tools = [e for e in _trace(agent) if e['kind'] == 'tool']
@@ -31,7 +31,7 @@ def test_cached_tokens_from_usage_details_reach_the_trace(repo, cfg):
                                           'prompt_tokens_details': {'cached_tokens': 64}}})
     assert reply.cached_tokens == 64
     assert reply_from_payload({'choices': [{'message': {'content': 'x'}}], 'usage': {}}).cached_tokens is None
-    done = step(call('finish', summary='x', result='keine_aenderung_noetig'))
+    done = step(call('finish', summary='x', result='no_change_needed'))
     done.cached_tokens = 64
     agent = Agent(cfg, ScriptedModel([done]), repo)
     agent.run('Look')
@@ -48,14 +48,15 @@ def test_deleted_rule_texts_are_gone():
         assert 'shorter' not in text and '{tokens} tokens' in text and 'split' in text
 
 
-def test_non_utf8_edit_names_the_fact_and_the_alternatives(repo, cfg):
+def test_non_utf8_edit_works_and_names_the_kept_encoding(repo, cfg):
     (repo / 'latin.txt').write_bytes('Café\n'.encode('latin-1'))
     plan = [step(call('edit_file', path='latin.txt', old_string='Ca', new_string='Hello')),
-            step(call('finish', summary='x', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='x', result='no_change_needed'))]
     model = ScriptedModel(plan)
     Agent(cfg, model, repo).run('Change')
     answer = next(m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')
-    assert 'only UTF-8' in answer and 'write_file' in answer and 'shell' in answer and 'ask' not in answer
+    assert 'cp1252 kept' in answer and 'Error' not in answer
+    assert (repo / 'latin.txt').read_bytes() == 'Hellofé\n'.encode('latin-1')
 
 
 def test_commit_push_rule_is_said_once_in_the_shell_description(cfg):
@@ -87,7 +88,7 @@ FIX = dict(path='calc.py', old_string='    return a - b', new_string='    return
 
 
 def _done(files=('calc.py',), **extra):
-    return step(call('finish', summary='s', result='geaendert', changed_files=list(files), **extra))
+    return step(call('finish', summary='s', result='changed', changed_files=list(files), **extra))
 
 
 def test_m1_effort_for_the_qwen_template():
@@ -110,7 +111,7 @@ def test_m1_effort_for_the_qwen_template():
 
 def test_m1_status_line_and_report_name_the_sent_level(repo, cfg):
     cfg.reasoning_effort = 'high'
-    agent = Agent(cfg, ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))]), repo)
+    agent = Agent(cfg, ScriptedModel([step(call('finish', summary='x', result='no_change_needed'))]), repo)
     result = agent.run('Look')
     assert 'effort high' in result.report and 'sent as' not in result.report  # sent unchanged
     assert agent.effort == 'high'  # the human's level stays; kcode never changes it
@@ -144,7 +145,7 @@ def test_m2_absolute_paths_in_changed_files_are_no_k1(repo, cfg):
     plan = [step(call('edit_file', path=abs_calc, old_string='a - b', new_string='a + b')), step(call('run_tests')),
             _done([abs_calc]), _done([abs_calc])]
     result = Agent(cfg, ScriptedModel(plan), repo).run('x')
-    assert result.findings_before == [] and result.status == 'abgeschlossen', result.report
+    assert result.findings_before == [] and result.status == 'completed', result.report
 
 
 def test_m3_docs_after_green_tests_are_a_report_fact_code_is_a_finding_with_names(repo, cfg):
@@ -156,7 +157,7 @@ def test_m3_docs_after_green_tests_are_a_report_fact_code_is_a_finding_with_name
             step(call('edit_file', path='README.md', old_string='# x', new_string='# x\n\nadd adds.')),
             _done(['calc.py', 'README.md']), _done(['calc.py', 'README.md'])]
     result = Agent(cfg, ScriptedModel(plan), repo).run('x')
-    assert result.findings_before == [] and result.status == 'abgeschlossen', result.report
+    assert result.findings_before == [] and result.status == 'completed', result.report
     assert 'After the last test run only documentation changed: 1 file: README.md' in result.report
     plan = [step(call('edit_file', path='calc.py', old_string='a * b', new_string='b * a')), step(call('run_tests')),
             step(call('edit_file', path='calc.py', old_string='b * a', new_string='a * b * 1')), _done(), _done()]
@@ -226,7 +227,7 @@ def test_l2_red_before_the_first_change_is_a_fact_not_open(repo, cfg):
     result = Agent(cfg, model, repo).run('Fix add')
     answers = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool' and m['content'].startswith('Tests')]
     assert 'of these red before this task\'s first change already (1 of 1): tests/test_sub.py::test_sub' in answers[1]
-    assert result.findings_before == [] and result.status == 'abgeschlossen', result.report
+    assert result.findings_before == [] and result.status == 'completed', result.report
     assert 'only by tests that were red before the task\'s first change: tests/test_sub.py::test_sub' \
         in result.report
     # a new red test next to the old one stays a finding and names the old one
@@ -259,7 +260,7 @@ def test_l5_session_json_keeps_image_paths_not_base64(repo, tmp_path):
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), vision=True)
     png = repo / 'image.png'
     png.write_bytes(b'\x89PNG\r\n\x1a\n' + b'x' * 3000)
-    model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
+    model = ScriptedModel([step(call('finish', summary='x', result='no_change_needed'))])
     agent = Agent(cfg, model, repo)
     agent.run('Look at @image.png')
     stored = (agent.run_dir / 'session.json').read_text()
@@ -355,7 +356,7 @@ def test_shell_facts_traceback_condensed_and_streams_apart(repo, cfg):
     (repo / 'calc.py').write_text('def add(a, b):\n    return a + b\n')
     plan = [step(call('shell', command='python3 boom.py')),
             step(call('shell', command='echo out; echo error >&2; exit 3', separate_stderr=True)),
-            step(call('finish', summary='x', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='x', result='no_change_needed'))]
     model = ScriptedModel(plan)
     Agent(cfg, model, repo).run('Look')
     first, second = [m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool']
@@ -378,7 +379,7 @@ def test_traceback_fact_skips_frames_outside_the_repo(tmp_path):
 def test_failure_facts_name_the_innermost_repo_frame(repo, cfg):
     (repo / 'tests' / 'test_deep.py').write_text('import calc\n\n\ndef test_deep():\n    calc.mul(None, [])\n')
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('return a * b', 'return len(a) * b'))
-    model = ScriptedModel([step(call('run_tests')), step(call('finish', summary='x', result='keine_aenderung_noetig'))])
+    model = ScriptedModel([step(call('run_tests')), step(call('finish', summary='x', result='no_change_needed'))])
     Agent(cfg, model, repo).run('Look')
     answer = next(m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool')
     assert '- tests/test_deep.py::test_deep @ calc.py:6 – TypeError' in answer, answer.split('Output:')[0]
@@ -389,7 +390,7 @@ def test_read_reuse_points_up_until_the_content_changes_or_leaves_the_context(re
     plan = [step(call('read_file', path='calc.py')), step(call('read_file', path='calc.py')),
             step(call('edit_file', **FIX)), step(call('read_file', path='calc.py')),
             step(call('read_file', path='calc.py', offset=2)),
-            step(call('finish', summary='x', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='x', result='no_change_needed'))]
     model = ScriptedModel(plan)
     agent = Agent(cfg, model, repo)
     agent.ask('Read')

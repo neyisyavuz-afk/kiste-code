@@ -46,7 +46,7 @@ def test_notes_facts_name_the_current_task_and_the_sessions_changes(repo, cfg, m
     fix = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
     first = [step(call('notes_write', state={'aufgaben': 'fix add'})), step(call('edit_file', **fix)),
              step(call('run_tests'), call('git_diff')),
-             step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))]
+             step(call('finish', summary='add fixed', result='changed', changed_files=['calc.py']))]
 
     def script(messages, tools, i):
         if i < len(first):
@@ -54,7 +54,7 @@ def test_notes_facts_name_the_current_task_and_the_sessions_changes(repo, cfg, m
         user = [m for m in messages if m['role'] == 'user'][-1]['content']
         if user.startswith(NOTES_TURN):
             return step(call('notes_write', state={'aufgaben': 'explain mul'}))
-        return step(call('finish', summary='explained', result='keine_aenderung_noetig'))
+        return step(call('finish', summary='explained', result='no_change_needed'))
     agent = Agent(cfg, ScriptedModel(script), repo)
     agent.ask('Fix add')
     git(repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qam', 'from the human')
@@ -81,9 +81,9 @@ def test_notes_facts_name_the_current_task_and_the_sessions_changes(repo, cfg, m
 def test_k1_message_end_to_end_with_inconsistent_result_and_changed_files(repo, tmp_path, monkeypatch, corrected):
     monkeypatch.setenv('XDG_CONFIG_HOME', str(tmp_path / 'xdg'))  # no personal kcode configuration
     fix = dict(path='calc.py', old_string='    return a - b', new_string='    return a + b')
-    wrong = xml_call('finish', summary='nothing to do', result='keine_aenderung_noetig', changed_files=['tests/x.py'])
+    wrong = xml_call('finish', summary='nothing to do', result='no_change_needed', changed_files=['tests/x.py'])
     plan = [xml_call('edit_file', **fix), xml_call('run_tests') + xml_call('git_diff'), wrong,
-            xml_call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py'])
+            xml_call('finish', summary='add fixed', result='changed', changed_files=['calc.py'])
             if corrected else wrong]
     server = FakeQwen(lambda body, i: '<think>continue</think>' + plan[min(i, len(plan) - 1)])
     state = tmp_path / 'state'
@@ -97,8 +97,8 @@ def test_k1_message_end_to_end_with_inconsistent_result_and_changed_files(repo, 
     turn = [m['content'] for m in server.requests[-1]['messages']
             if m['role'] == 'tool' and m['content'].startswith('Not done yet')]
     assert len(turn) == 1 and '[K1]' in turn[0]
-    assert 'Actually changed in this task according to git (since its start): 1 file: calc.py' in turn[0]
-    assert "Expected: result='geaendert', changed_files=[\"calc.py\"]" in turn[0]
+    assert 'Actually changed in this task (since its start): 1 file: calc.py' in turn[0]
+    assert "Expected: result='changed', changed_files=[\"calc.py\"]" in turn[0]
     assert 'named in changed_files but not changed in this task: tests/x.py' in turn[0]
     run_dir = sorted(state.glob('*'))[-1]
     events = _events(run_dir)
@@ -106,7 +106,7 @@ def test_k1_message_end_to_end_with_inconsistent_result_and_changed_files(repo, 
     end = [e for e in events if e['kind'] == 'end'][0]
     report = (run_dir / 'report.md').read_text()
     if corrected:
-        assert code == 0 and end['findings_after'] == [] and end['status'] == 'abgeschlossen', report
+        assert code == 0 and end['findings_after'] == [] and end['status'] == 'completed', report
     else:  # never a second correction turn; what is left is an open point (exit 1)
         assert code == 1 and end['findings_after'][0].startswith('[K1]'), report
         assert len([e for e in events if e['kind'] == 'correction_turn']) == 1

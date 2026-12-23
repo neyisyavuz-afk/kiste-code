@@ -3,6 +3,8 @@ import os
 import shlex
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -33,9 +35,26 @@ def test_mul():
 # system Python without pytest.
 PYTEST = f'{shlex.quote(sys.executable)} -m pytest'
 
-# The endpoint every test uses unless it sets its own (the fake servers answer any model id).
-TEST_BASE_URL = 'http://127.0.0.1:18030/v1'
 TEST_MODEL = 'qwen3.8-27b'
+
+
+class _ModelList(BaseHTTPRequestHandler):
+    """What a running server answers to the check before a session; the tests bring the model itself."""
+    def do_GET(self):
+        body = json.dumps({'data': [{'id': TEST_MODEL}]}).encode()
+        self.send_response(200)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+_server = ThreadingHTTPServer(('127.0.0.1', 0), _ModelList)
+threading.Thread(target=_server.serve_forever, daemon=True).start()
+# The endpoint every test uses unless it sets its own (the fake servers answer any model id).
+TEST_BASE_URL = f'http://127.0.0.1:{_server.server_port}/v1'
 TEST_GLOBAL_CONFIG = f'[kcode]\nbase_url = "{TEST_BASE_URL}"\nmodel = "{TEST_MODEL}"\n'
 
 

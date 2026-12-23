@@ -26,23 +26,22 @@ COMMANDS: dict[str, str] = {
     '/fork': 'branch the session (continue a copy; the old one stays)',
     '/clear': 'clear the view (the session stays)',
     '/compact': "compact the context now (the model's notes turn)",
-    '/mode': 'permission mode: ask | auto | plan | all (Shift-Tab cycles)',
+    '/mode': 'permission mode: ask | auto | plan | all (Shift-Tab cycles the first three)',
     '/permissions': 'show mode and rules (allow/ask/deny)',
     '/effort': 'reasoning effort of the model: off | low | medium | high | xhigh (from the next task)',
     '/theme': 'colour scheme: dark | light | mono',
     '/approve': 'allow the open approval once',
     '/deny': 'refuse the open approval',
     '/trace': 'last trace events',
-    '/reasoning': 'show/hide reasoning (Ctrl-O)',
+    '/reasoning': 'show everything: full reasoning, commands and results (Ctrl-O)',
     '/exit': 'quit (also Ctrl-D)',
     '/quit': 'quit',
 }
-PICKER_COMMANDS = frozenset({'/model', '/resume'})
 
 HELP = """Input
   Enter            send              Ctrl-J / Alt-Enter  new line
   ↑ / ↓            history           Tab                 complete a command
-  Shift-Tab        cycle permission mode: Ask → Auto-edit → Plan → Allow all
+  Shift-Tab        cycle permission mode: Ask → Auto-edit → Plan; Allow all: /mode all
   @file            task from a file; @path in the text attaches that file (images with vision)
   /commit /pr /review /init  task templates; your own: .kcode/commands/<name>.md, ~/.config/kcode/commands/
 While a task runs
@@ -50,7 +49,9 @@ While a task runs
                    twice quickly: quit after asking
   input + Enter    is sent after the running task
 Display
-  PgUp / PgDn      scroll history     Ctrl-O   show/hide reasoning     Esc  close the view
+  PgUp / PgDn      scroll             Ctrl-O   everything (full reasoning, commands, results) or the short view;
+                                      in a question: all of its text
+  Esc              close this view
 Quit: /exit or Ctrl-D (processes and the session's browser are ended)
 
 Commands

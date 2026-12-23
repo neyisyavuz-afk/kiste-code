@@ -239,7 +239,7 @@ class FakeQwen:
         message = {'role': 'assistant', 'content': text or None, 'tool_calls': calls}
         if reasoning is not None:
             message[self.reasoning_key] = reasoning
-        completion = self.tokens((reasoning or '') + raw.text[:len(raw.text)])
+        completion = self.tokens(raw.text)
         return 200, {'id': f'chatcmpl-{index}', 'object': 'chat.completion', 'model': body.get('model'),
                      'choices': [{'index': 0, 'message': message, 'finish_reason': finish}],
                      'usage': {'prompt_tokens': prompt, 'completion_tokens': min(completion, max_tokens or completion),

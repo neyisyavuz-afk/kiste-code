@@ -11,19 +11,29 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+import shlex
 import stat
 import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
+
+from .gitguard import own_git
 
 
 # Never part of a folder's shadow copy without Git (environments, caches, dependencies).
 SHADOW_EXCLUDE = ('.venv', 'venv', 'node_modules', '__pycache__', '.mypy_cache', '.pytest_cache', '.ruff_cache',
                   '.tox', '.nox', '.eggs', 'build', 'dist', 'target', '.next', '.nuxt', '.turbo', '.parcel-cache',
                   '.gradle', 'htmlcov', '.git')
+# A folder without Git has no .gitignore habit: environments and caches are never project files.
+NO_GIT_EXCLUDE = ''.join(f'{d}/\n' for d in SHADOW_EXCLUDE)
+
+# Files kcode may not read (a database directory of another user) stay out of a snapshot; the rest of it counts.
+ADD_ALL = ('add', '-A', '--ignore-errors', '--', '.')
+OUTSIDE_TREE = '.kcode-outside'  # where a stored state keeps files outside the folder, by their full path
 
 
 class Checkpoints:
@@ -37,15 +47,10 @@ class Checkpoints:
         env = dict(os.environ, GIT_DIR=str(self.git_dir), GIT_WORK_TREE=str(self.repo),
                    GIT_INDEX_FILE=str(self.git_dir / 'kcode-index'), GIT_AUTHOR_NAME='kcode', GIT_AUTHOR_EMAIL='kcode@localhost',
                    GIT_COMMITTER_NAME='kcode', GIT_COMMITTER_EMAIL='kcode@localhost')
-        argv = ['git', '-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null', *args]
-        if data is not None:  # binary in/out (blobs)
-            proc = subprocess.run(argv, cwd=self.repo, env=env, input=data, capture_output=True)
-            if check and proc.returncode:
-                raise RuntimeError(f'checkpoint git {args[0]}: {proc.stderr.decode("utf-8", "replace").strip()[:300]}')
-            return proc
-        proc = subprocess.run(argv, cwd=self.repo, env=env, capture_output=True, text=True, errors='replace')
+        proc = own_git(args, self.repo, env, data=data, text=data is None)  # with data: binary in/out (blobs)
         if check and proc.returncode:
-            raise RuntimeError(f'checkpoint git {args[0]}: {proc.stderr.strip()[:300]}')
+            error = proc.stderr if data is None else proc.stderr.decode('utf-8', 'replace')
+            raise RuntimeError(f'checkpoint git {args[0]}: {error.strip()[:300]}')
         return proc
 
     # ---- journal of the run's own writes ---------------------------------------------------
@@ -78,6 +83,8 @@ class Checkpoints:
         """One file back to ``content`` (None = absent) with ``mode`` (None = keep the file's own), atomically:
         a temporary file next to it replaces the file, so a failure leaves either the old or the new content."""
         full = self.repo / path
+        if not os.path.isabs(path) and not full.parent.resolve().is_relative_to(self.repo.resolve()):
+            raise RuntimeError(f'{path}: its folder is now a link out of the project')
         if content is None:
             if full.is_file() or full.is_symlink():
                 full.unlink()
@@ -96,6 +103,8 @@ class Checkpoints:
                 stream.flush()
                 if mode is not None:
                     os.fchmod(stream.fileno(), mode)
+            if full.is_dir() and not full.is_symlink():  # an empty one in its place; any other is an error and stays
+                full.rmdir()
             os.replace(tmp, full)
         except BaseException:
             try:
@@ -179,7 +188,7 @@ class Checkpoints:
 
     def overlaps(self, journal: list) -> list[str]:
         """The stretches where a later change overlaps the run's (dry run of ``revert``, nothing written)."""
-        return self.revert(journal, None, dry=True)[1]
+        return self.revert(self.can_store(journal)[0], None, dry=True)[1]
 
     def revert(self, journal: list, decide: Optional[Callable[[str, str], bool]] = None,
                dry: bool = False) -> tuple[list[str], list[str]]:
@@ -267,14 +276,27 @@ class Checkpoints:
     def _ensure(self) -> None:
         if not (self.git_dir / 'HEAD').exists():
             self.git_dir.mkdir(parents=True, exist_ok=True)
-            subprocess.run(['git', 'init', '-q', '--bare', str(self.git_dir)], capture_output=True, check=True)
+            own_git(['init', '-q', '--bare', str(self.git_dir)], '/').check_returncode()
             # The project's own ignore rules apply; also never snapshot its .git.
             (self.git_dir / 'info').mkdir(exist_ok=True)
             exclude = self.repo / '.git' / 'info' / 'exclude'
             text = exclude.read_text() if exclude.is_file() else ''
             if not (self.repo / '.git').exists():
-                # A folder without Git has no .gitignore habit: environments and caches are never project files.
-                text += ''.join(f'{d}/\n' for d in SHADOW_EXCLUDE)
+                text += NO_GIT_EXCLUDE
+            (self.git_dir / 'info' / 'exclude').write_text(text)
+            # Files are stored byte for byte: no line-end conversion or filter of a configuration or a .gitattributes. Not
+            # in a store of an older version: what it holds went through them and must come back through them.
+            (self.git_dir / 'info' / 'attributes').write_text('* -text !filter !ident !working-tree-encoding\n')
+
+    def _ignored_from_above(self) -> None:
+        """A session in a subfolder of a repository, or a linked worktree: ignore rules that lie outside the folder hold
+        too. The shadow store does not see them, so it is told what they ignore."""
+        if (self.repo / '.git').is_dir():
+            return
+        found = own_git(['ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory'], self.repo, text=True)
+        if found.returncode == 0:
+            text = '' if (self.repo / '.git').exists() else NO_GIT_EXCLUDE
+            text += ''.join('/' + re.sub(r'([\\*?\[ ])', r'\\\1', path) + '\n' for path in found.stdout.split('\0') if path)
             (self.git_dir / 'info' / 'exclude').write_text(text)
 
     # ---- the working Git of a folder without its own --------------------------------------------
@@ -291,48 +313,112 @@ class Checkpoints:
         """A resumed session: its stored base commit is the folder's HEAD and index again (False when the
         shadow store no longer has it)."""
         env = dict(os.environ, **self.work_env())
-        argv = ['git', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
         for args in (['cat-file', '-e', f'{commit}^{{commit}}'], ['update-ref', 'HEAD', commit], ['read-tree', commit]):
-            if subprocess.run([*argv, *args], cwd=self.repo, env=env, capture_output=True).returncode:
+            if own_git(args, self.repo, env).returncode:
                 return False
         return True
 
     def work_base(self, label: str) -> str:
         """The folder as it is now becomes the base (HEAD) of the next task: index = HEAD = this state."""
         env = dict(os.environ, **self.work_env())
-        argv = ['git', '-c', 'core.quotepath=off', '-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
 
         def run(*args: str) -> str:
-            proc = subprocess.run([*argv, *args], cwd=self.repo, env=env, capture_output=True, text=True, errors='replace')
+            proc = own_git(args, self.repo, env, text=True)
             if proc.returncode:
                 raise RuntimeError(f'shadow copy git {args[0]}: {proc.stderr.strip()[:300]}')
             return proc.stdout.strip()
-        run('add', '-A', '.')
+        own_git([*ADD_ALL, *self._nested(run('ls-files', '-s', '-z'))], self.repo, env)
         tree = run('write-tree')
-        head = subprocess.run([*argv, 'rev-parse', '-q', '--verify', 'HEAD'], cwd=self.repo, env=env,
-                              capture_output=True, text=True).stdout.strip()
+        head = own_git(['rev-parse', '-q', '--verify', 'HEAD'], self.repo, env, text=True).stdout.strip()
         if head and run('rev-parse', f'{head}^{{tree}}') == tree:
             return head
         commit = run('commit-tree', tree, *(['-p', head] if head else []), '-m', label)
         run('update-ref', 'HEAD', commit)
         return commit
 
-    def snapshot(self, label: str) -> str:
+    @staticmethod
+    def _nested(index: str) -> list[str]:
+        """Pathspecs that leave out the repositories nested in the folder (``index``: ls-files -s -z): git would run
+        their status, with the programs their configuration names; undo never covers them."""
+        nested = [entry.partition('\t')[2] for entry in index.split('\0') if entry.startswith('160000 ')]
+        return [f':(exclude,top,literal){path}' for path in nested]
+
+    def _now(self, path: str) -> Optional[tuple[str, bytes]]:
+        """(git's mode, content) of a file as it is now, None without one. OSError: its state cannot be stored so that it
+        could be brought back."""
+        full = self.repo / path
+        if full.parent.resolve() != full.parent:
+            raise OSError('its folder is a link now')
+        try:
+            mode = full.lstat().st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        if stat.S_ISLNK(mode):
+            return '120000', os.fsencode(os.readlink(full))
+        if stat.S_ISDIR(mode) and not (full / '.git').exists():  # what is in it are files of their own
+            return None
+        if not stat.S_ISREG(mode) or '.git' in Path(path).parts:
+            raise OSError('no file that can be stored')
+        return '100755' if mode & 0o100 else '100644', full.read_bytes()
+
+    def can_store(self, journal: list) -> tuple[list, dict[str, str]]:
+        """(the entries undo may take back, {path: reason} of the files whose present state cannot be stored: undo leaves
+        them alone)."""
+        skipped = {}
+        for path in {entry[0] for entry in journal}:
+            try:
+                self._now(path)
+            except OSError as err:
+                skipped[path] = err.strerror or str(err)
+        return [entry for entry in journal if entry[0] not in skipped], dict(sorted(skipped.items()))
+
+    @staticmethod
+    def _name(path: str) -> str:
+        return OUTSIDE_TREE + path if os.path.isabs(path) else path
+
+    def _tree(self, also: Iterable[str] = ()) -> str:
+        """The folder as it is now as a tree of the shadow store. ``also``: files it holds byte for byte, wherever they lie
+        (ignored, in a nested repository, outside the folder; this one tree only), but none that ``can_store`` skips."""
         self._ensure()
-        self._git('add', '-A', '.')
-        tree = self._git('write-tree').stdout.strip()
+        self._ignored_from_above()
+        self._git(*ADD_ALL, *self._nested(self._git('ls-files', '-s', '-z').stdout), check=False)
+        usual = self._git('write-tree').stdout.strip()
+        if not (also := set(also)):
+            return usual
+        rows = (row.partition('\t') for row in self._git('ls-tree', '-r', '-z', usual).stdout.split('\0') if row)
+        held = {path: (info.split()[0], info.split()[2]) for info, _, path in rows}
+        more, exact = [], (self.git_dir / 'info' / 'attributes').exists()
+        for path in also:
+            try:
+                now = self._now(path)
+            except OSError:
+                continue
+            if now:
+                mode, content = now
+                name, sha = self._name(path), hashlib.sha1(b'blob %d\0' % len(content) + content).hexdigest()
+                if not exact and mode != '120000' and name == path:  # through the filters of the project like all it holds
+                    sha = self._git('hash-object', '-w', '--stdin', f'--path={name}', data=content).stdout.decode().strip()
+                elif held.get(name) != (mode, sha):
+                    sha = self.put_blob(content)
+                if held.get(name) != (mode, sha):
+                    more.append(f'{mode} {sha} 0\t{name}\0')
+        if not more:
+            return usual
+        try:
+            self._git('update-index', '-z', '--index-info', data=os.fsencode(''.join(more)))
+            return self._git('write-tree').stdout.strip()
+        finally:
+            self._git('read-tree', usual)
+
+    def snapshot(self, label: str, also: Iterable[str] = ()) -> str:
         parent = ['-p', self.stack[-1][0]] if self.stack else []
-        commit = self._git('commit-tree', tree, *parent, '-m', label).stdout.strip()
+        commit = self._git('commit-tree', self._tree(also), *parent, '-m', label).stdout.strip()
         self.stack.append((commit, label))
         return commit
 
-    def changes_since(self, commit: str) -> list[tuple[str, str]]:
-        self._git('add', '-A', '.')
-        out = self._git('diff', '--cached', '--name-status', '--no-renames', '-z', commit).stdout.split('\0')
-        pairs = []
-        for i in range(0, len(out) - 1, 2):
-            pairs.append((out[i], out[i + 1]))
-        return pairs
+    def changes_since(self, commit: str, also: Iterable[str] = ()) -> list[tuple[str, str]]:
+        out = self._git('diff', '--name-status', '--no-renames', '-z', commit, self._tree(also)).stdout.split('\0')
+        return list(zip(out[::2], out[1::2]))
 
     def restore(self, commit: str) -> list[str]:
         """Working tree back to ``commit`` for every file that differs; returns what was done."""
@@ -353,11 +439,27 @@ class Checkpoints:
         self._git('read-tree', commit)
         return done
 
-    def undo(self) -> tuple[str, list[str]]:
-        if not self.stack:
-            return '', []
-        commit, label = self.stack.pop()
-        return label, self.restore(commit)
+    def way_back(self, commit: str, paths: Iterable[str]) -> str:
+        """The command that brings ``paths`` back to the snapshot ``commit``, to be run by the human ('' = no difference)."""
+        names = {self._name(path): path for path in paths}
+        changes = [(status, names[name]) for status, name in self.changes_since(commit, names.values()) if name in names]
+        stored = [path for status, path in changes if status != 'A']
+        folders = {str(folder) for path in stored for folder in Path(path).parents}  # git clears a file in their place away
+        created = [str(self.repo / path) for status, path in changes if status == 'A' and path not in folders]
+        steps = []
+        for folder, source, files in ((self.repo, commit, [p for p in stored if not os.path.isabs(p)]),
+                                      ('/', f'{commit}:{OUTSIDE_TREE}', [p[1:] for p in stored if os.path.isabs(p)])):
+            if files:
+                steps.append(['git', '-C', str(folder), f'--git-dir={self.git_dir}', '--work-tree=.', '--literal-pathspecs',
+                              'restore', f'--source={source}', '--', *files])
+        if created:
+            steps.append(['rm', '--', *created])
+        return ' && '.join(shlex.join(step) for step in steps)
+
+
+def _staged(paths: list) -> str:
+    return (f'\nStaged in Git since the task started, left so (the next commit would contain it): {", ".join(paths)}\n'
+            f'  unstage: git restore --staged -- {shlex.join(paths)}') if paths else ''
 
 
 @dataclass
@@ -367,7 +469,11 @@ class UndoOutcome:
     kept: list = field(default_factory=list)          # overlapping stretches left in the later version
     failed: list = field(default_factory=list)        # files that could not be written (the undo entry stays)
     unjournaled: list = field(default_factory=list)   # changed since the task's start, not by its journaled writes
+    outside: list = field(default_factory=list)       # changed since then in the same repository, outside the folder
     gaps: list = field(default_factory=list)          # writes of the task the journal could not store
+    staged: list = field(default_factory=list)        # files with changes staged in the project's Git since then, left so
+    safety: str = ''                                  # the stored state before the undo
+    back: str = ''                                    # the command that brings it back
 
     @property
     def ok(self) -> bool:
@@ -381,27 +487,110 @@ class UndoOutcome:
         if self.unjournaled:
             out.append('changed since the task started but not captured by the journal (background process, watcher or '
                        'human) – kept: ' + ', '.join(self.unjournaled))
+        if self.outside:
+            out.append(f'{OUTSIDE} – kept: ' + ', '.join(self.outside))
+        return out
+
+    def text(self) -> str:
+        """For the human: what was done, what is still staged and the way back."""
+        out = 'Taken back: ' + (', '.join(self.lines()) or 'no file changes') + _staged(self.staged)
+        if self.back:
+            out += f'\nThe state before this undo is stored. To get it back:\n  {self.back}'
         return out
 
 
-def undo_entry(cp: Checkpoints, entry: list, decide: Optional[Callable[[str, str], bool]] = None) -> UndoOutcome:
+def wrote_nothing(entry: list) -> bool:
+    """An undo entry of a task that changed no files (an older entry without a journal does not say)."""
+    gaps = entry[3].get('gaps') if len(entry) > 3 and isinstance(entry[3], dict) else None
+    return len(entry) > 2 and entry[2] is not None and not entry[2] and not gaps
+
+
+def entry_to_undo(cp: Checkpoints, stack: list, undone: list) -> Optional[list]:
+    """The entry an undo takes back: of the last task that changed something (a question after it is skipped).
+    ``undone``: [snapshot before the last undo, its entry]; were its files brought back since (``UndoOutcome.back``),
+    that task is meant again and not the one before it."""
+    if undone and not cp.way_back(undone[0], [e[0] for e in undone[1][2]]):
+        stack.append(undone[1])
+        undone.clear()
+    while len(stack) > 1 and wrote_nothing(stack[-1]):
+        stack.pop()
+    return stack[-1] if stack else None
+
+
+OUTSIDE = 'changed since the task started, outside this folder'
+
+
+def changed_outside(index, entry: list) -> list[str]:
+    """What changed since the task's start in the rest of the repository; what the journal takes back is not in it."""
+    if index is None or len(entry) < 4:
+        return []
+    return [path for path in index.outside(entry[3]) if path not in {e[0] for e in entry[2] or []}]
+
+
+def nothing_to_undo(text: str, index, entry: Optional[list]) -> str:
+    """``text`` (no file of the folder was changed) with what the task did to Git and outside the folder instead."""
+    if index is None or not entry or len(entry) < 4:
+        return text
+    rest = changed_outside(index, entry)
+    return (text + (f'\n{OUTSIDE[0].upper()}{OUTSIDE[1:]} – kept: {", ".join(rest)}' if rest else '')
+            + _staged(index.take_back([], entry[3])))
+
+
+def undo_plan(cp: Checkpoints, entry: list, index=None) -> str:
+    """What an undo of this task will do to which file, shown to the human before it (``index``: tools.StagedChanges)."""
+    commit, journal = entry[0], entry[2] if len(entry) > 2 else None
+    changes = cp.changes_since(commit) if commit else []
+    if journal is None:  # session of an older version: whole files back to the snapshot
+        lines = [f'  {"remove" if status == "A" else "restore"}: {rel}' for status, rel in changes]
+        return '\n'.join(lines + ['Later changes to these files (by you or other runs) go back too.'])
+    mine, skipped = cp.can_store(journal)
+    names = {'partly reverted': 'take back partly', 'reverted': 'take back in', 'restored': 'restore', 'removed': 'remove'}
+    lines = []
+    for line in cp.revert(mine, None, dry=True)[0]:
+        done = next(name for name in names if line.startswith(name + ' '))
+        lines.append(f'  {names[done]}: {line[len(done) + 1:]}')
+    lines += [f'  stays (cannot be stored first: {reason}): {path}' for path, reason in skipped.items()]
+    journaled = {e[0] for e in journal}
+    if others := [rel for _, rel in changes if rel not in journaled]:
+        lines.append('  stays (not written by the task): ' + ', '.join(others))
+    if rest := changed_outside(index, entry):
+        lines.append(f'  stays ({OUTSIDE}): ' + ', '.join(rest))
+    if during := (entry[3] if len(entry) > 3 else {}).get('commands'):
+        lines.append(f'Changed while a command of the task ran: {", ".join(during)}. What you saved there in that time '
+                     'counts as the task\'s and goes back too.')
+    return '\n'.join(lines + ['Later changes to these files stay. The state before the undo is kept.'])
+
+
+def undo_entry(cp: Checkpoints, entry: list, label: str, decide: Optional[Callable[[str, str], bool]] = None,
+               index=None) -> UndoOutcome:
     """Take back one task: its journal hunk by hunk (an entry of 0.2 without journal: whole files back to the
-    snapshot). Names honestly what it could not take back."""
+    snapshot), and what it staged (``index``: tools.StagedChanges). Names honestly what it could not take back.
+    The present state is stored first (``label``); a file for which that is not possible is not touched."""
     commit = entry[0]
     journal = entry[2] if len(entry) > 2 else None
     info = entry[3] if len(entry) > 3 and isinstance(entry[3], dict) else {}
-    outcome = UndoOutcome(gaps=list(info.get('gaps') or []))
     if journal is None:
         if not commit:
             raise RuntimeError('no shadow snapshot stored for this task')
+        paths = [rel for _, rel in cp.changes_since(commit)]
+        outcome = UndoOutcome(safety=cp.snapshot(label, paths))
         outcome.done = cp.restore(commit)
+        outcome.back = cp.way_back(outcome.safety, paths)
         return outcome
+    mine, skipped = cp.can_store(journal)
+    outcome = UndoOutcome(gaps=list(info.get('gaps') or []), safety=cp.snapshot(label, [e[0] for e in mine]))
     if commit:
         journaled = {e[0] for e in journal}
         try:
             outcome.unjournaled = [rel for _, rel in cp.changes_since(commit) if rel not in journaled]
         except RuntimeError:
             pass
-    outcome.done, outcome.kept = cp.revert(journal, decide)
-    outcome.failed = list(cp.failed)
+    outcome.done, outcome.kept = cp.revert(mine, decide)
+    outcome.failed = [*cp.failed, *(f'{path} (cannot be stored first: {reason})' for path, reason in skipped.items())]
+    if index is not None:
+        outcome.staged, outcome.outside = index.take_back(mine, info), changed_outside(index, entry)
+    try:
+        outcome.back = cp.way_back(outcome.safety, [e[0] for e in mine])
+    except RuntimeError:
+        pass
     return outcome

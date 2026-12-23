@@ -32,9 +32,9 @@ def test_duplicate_tests_and_counts(tmp_path):
 def _run(cfg, repo, edits, summary):
     script = [step(call('edit_file', **FIX))] + [step(c) for c in edits] + [
         step(call('run_tests'), call('git_diff')),
-        step(call('finish', summary=summary, result='geaendert',
+        step(call('finish', summary=summary, result='changed',
                   changed_files=['calc.py', *[c.arguments and __import__('json').loads(c.arguments)['path'] for c in edits]]))]
-    model = ScriptedModel(script + [step(call('finish', summary='fixed', result='geaendert'))])
+    model = ScriptedModel(script + [step(call('finish', summary='fixed', result='changed'))])
     agent = Agent(cfg, model, repo)
     result = agent.run('Fix add and add tests')
     return result, model
@@ -44,7 +44,7 @@ def test_k8_duplicate_test_name_in_a_changed_test_file(repo, cfg):
     new_test = call('write_file', path='tests/test_more.py', content=DUP)
     result, model = _run(cfg, repo, [new_test], 'add fixed, 2 new tests')
     assert any(f.code == 'K8' and 'test_add more than once' in f.text for f in result.findings_before), result.findings_before
-    assert result.status == 'abgeschlossen_mit_offenen_punkten'  # still there after the one correction turn: open
+    assert result.status == 'completed_with_open_points'  # still there after the one correction turn: open
 
 
 def test_rewrite_hint_names_the_targeted_tools():

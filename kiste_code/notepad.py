@@ -12,7 +12,6 @@ JSON notepad (sections + entries); it is read once and turned into this text (``
 from __future__ import annotations
 
 import json
-import re
 from pathlib import Path
 from typing import Any
 
@@ -20,9 +19,6 @@ LARGE_CHARS = 12000  # a visible note only (never a limit): the notepad is part 
 EMPTY_CALL_HINT = 'Nothing passed – the notepad stays as it is.'
 _OLD_TITLES = {'ziel': 'Goal', 'plan': 'Plan', 'aufgaben': 'Tasks', 'annahmen': 'Assumptions',
                'offene_punkte': 'Open points', 'geaenderte_dateien': 'Changed files'}
-# The German headings older kcode versions wrote: an old-style call still finds and replaces them.
-_GERMAN_TITLES = {'ziel': 'Ziel', 'aufgaben': 'Aufgaben', 'annahmen': 'Annahmen', 'offene_punkte': 'Offene Punkte',
-                  'geaenderte_dateien': 'Geänderte Dateien'}
 
 
 def _text(value: Any) -> str:
@@ -47,38 +43,6 @@ def migrate_old(data: dict) -> str:
         parts.append('## Notes\n' + '\n'.join(
             f'- {e.get("notiz", "")}' + (f' [{e["ref"]}]' if e.get('ref') else '') for e in active))
     return '\n\n'.join(parts)
-
-
-class OldSections(dict):
-    """An old-style call ``notes_write(state={…}, add=[…])`` of kcode ≤ 0.3: its sections go into the text (each
-    replaced or added), ``add`` into "## Notes"; the rest of the text stays."""
-
-    def __init__(self, sections: dict, add: list):
-        super().__init__(sections)
-        self.add = list(add)
-
-
-def _merge(text: str, sections: dict, add: list) -> str:
-    for key, value in sections.items():
-        title = _OLD_TITLES.get(str(key).lower(), str(key))
-        body = _text(value).strip()
-        names = '|'.join(re.escape(n) for n in dict.fromkeys(
-            [title, _GERMAN_TITLES.get(str(key).lower(), title), str(key)]))
-        pattern = re.compile(rf'^## (?:{names})[ \t]*\n.*?(?=^## |\Z)', re.M | re.S | re.I)
-        section = f'## {title}\n{body}\n\n'
-        if pattern.search(text):
-            text = pattern.sub(lambda _m: section, text, count=1)
-        else:
-            text = text.rstrip() + ('\n\n' if text.strip() else '') + section
-    if add:
-        lines = '\n'.join(a if a.startswith('- ') else f'- {a}' for a in add)
-        notes = re.compile(r'^## (?:Notes|Notizen)[ \t]*\n.*?(?=^## |\Z)', re.M | re.S)
-        found = notes.search(text)
-        if found:
-            text = text[:found.end()].rstrip() + '\n' + lines + '\n\n' + text[found.end():]
-        else:
-            text = text.rstrip() + ('\n\n' if text.strip() else '') + '## Notes\n' + lines
-    return text.strip()
 
 
 class Notepad:
@@ -107,8 +71,6 @@ class Notepad:
 
     def write(self, text: Any) -> str:
         """Replace the working state; returns the confirmation (the caller adds the system facts)."""
-        if isinstance(text, OldSections):
-            text = _merge(self.text, text, text.add)
         text = _text(text).strip()
         if not text:
             return EMPTY_CALL_HINT

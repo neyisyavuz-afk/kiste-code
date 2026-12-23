@@ -4,6 +4,8 @@ KCODE_UPDATE_SNAPSHOTS=1 (the same screens are in docs/tui-screens.md)."""
 import asyncio
 import os
 import re
+import shlex
+import sys
 from pathlib import Path
 
 import pytest
@@ -20,10 +22,11 @@ from kiste_code.cli import _parser  # noqa: E402
 from kiste_code.tui.app import KchTUI, prepare  # noqa: E402
 
 from conftest import call, step  # noqa: E402
-from test_tui import CONFIG, FIX, PYTEST, ok_health, scripted  # noqa: E402
+from test_tui import CONFIG, FIX, ok_health, scripted  # noqa: E402
 
 COLS, ROWS = 100, 40
 SNAPSHOTS = Path(__file__).parent / 'snapshots'
+UPDATE = bool(os.environ.get('KCODE_UPDATE_SNAPSHOTS'))  # read here: conftest clears KCODE_* for every test
 
 
 class Terminal:
@@ -54,13 +57,12 @@ def normalize(text: str, repo: Path) -> str:
     text = re.sub(r'↑\S+ ↓\S+', '↑N ↓N', text)
     text = re.sub(r'\d+\.\d+s\b', 'N.NNs', text)
     text = re.sub('[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]', '⠿', text)
-    import sys
-    return text.replace(str(repo), '<repo>').replace(sys.executable, 'python')
+    return text.replace(str(repo), '<repo>')
 
 
 def snapshot(name: str, text: str) -> None:
     path = SNAPSHOTS / f'{name}.txt'
-    if os.environ.get('KCODE_UPDATE_SNAPSHOTS') or not path.exists():
+    if UPDATE or not path.exists():
         SNAPSHOTS.mkdir(exist_ok=True)
         path.write_text(text, encoding='utf-8')
     assert text == path.read_text(encoding='utf-8'), f'Snapshot {name} differs (KCODE_UPDATE_SNAPSHOTS=1 refreshes)'
@@ -85,10 +87,7 @@ def run(args, script, scenario):
                 tui.exiting = True
                 tui.app.exit()
                 await asyncio.wait_for(task, 10)
-                if tui.worker is not None:
-                    tui.worker.join(10)
-                if tui.agent is not None:
-                    tui.agent.close()
+                assert tui.shutdown(10), 'the running step did not end'
     return asyncio.run(main())
 
 
@@ -96,8 +95,14 @@ def run(args, script, scenario):
 def args(repo, tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_STATE_HOME', str(tmp_path / 'xdg'))
     monkeypatch.setenv('KCODE_TUI_KEY', 'x')
+    # the interpreter of the suite under a short name: the length of its path must not change the picture
+    python = tmp_path / 'bin' / 'python'
+    python.parent.mkdir()
+    python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+    python.chmod(0o755)
+    monkeypatch.setenv('PATH', f'{python.parent}{os.pathsep}{os.environ["PATH"]}')
     path = tmp_path / 'kcode.toml'
-    path.write_text(CONFIG.format(url='http://127.0.0.1:18020/v1', extra='', test_command=f'"{PYTEST} -q"'))
+    path.write_text(CONFIG.format(url='http://127.0.0.1:18020/v1', extra='', test_command='"python -m pytest -q"'))
     return _parser().parse_args(['tui', '--repo', str(repo), '--config', str(path), '--state-dir', str(tmp_path / 'state')])
 
 
@@ -112,7 +117,7 @@ async def _until(cond, timeout=20):
 def test_snapshot_task_with_tools_markdown_and_report(args, repo):
     script = [step(call('read_file', path='calc.py'), reasoning='read first'), step(call('edit_file', **FIX)),
               step(call('run_tests')),
-              step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']),
+              step(call('finish', summary='add fixed', result='changed', changed_files=['calc.py']),
                    content='## Result\n- `calc.add` now adds\n- **Tests** green')]
 
     async def scenario(tui, inp):
@@ -120,7 +125,6 @@ def test_snapshot_task_with_tools_markdown_and_report(args, repo):
         inp.send_text('Fix the bug in calc.add\r')
         await _until(lambda: tui.last_result is not None)
         await _until(lambda: not tui.busy)
-        tui.scroll_back = 0
     tui, text = run(args, script, scenario)
     text = normalize(text, repo)
     assert '● edit_file  calc.py  +1 −1' in text and 'Auto-edit' in text
@@ -130,7 +134,7 @@ def test_snapshot_task_with_tools_markdown_and_report(args, repo):
 
 def test_snapshot_plan_mode_and_approval_dialog(args, repo):
     script = [step(call('shell', command='git push origin main')),
-              step(call('finish', summary='not pushed', result='keine_aenderung_noetig'))]
+              step(call('finish', summary='not pushed', result='no_change_needed'))]
 
     async def scenario(tui, inp):
         await _until(lambda: tui.agent is not None and not tui.busy)

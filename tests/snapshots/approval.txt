@@ -22,9 +22,9 @@
 
 
 ╭─ Approval needed ───────────────────────────────────────────╮
-│ $ git push origin main                                      │
-│                                                             │
 │ git push publishes commits                                  │
+│                                                             │
+│ $ git push origin main                                      │
 │                                                             │
 │ ❯ 1. Yes, once                                              │
 │   2. Always (this session)                                  │
@@ -36,5 +36,5 @@
 ────────────────────────────────────────────────────────────────────────────────────────────────────
 ›
 ────────────────────────────────────────────────────────────────────────────────────────────────────
- ⠿ ● shell running … (Ctrl-C aborts only this step) ↑N ↓N  effort xhigh   ⏵ Auto-edit  (Shift-Tab
- /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit
+ ❯ waiting for your answer                        ↑N ↓N  effort xhigh   ⏵ Auto-edit  (Shift-Tab)
+ /help commands · Ctrl-C abort · Shift-Tab mode · Ctrl-O details · Ctrl-D quit · Ctrl-J newline

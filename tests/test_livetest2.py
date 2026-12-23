@@ -35,7 +35,7 @@ def _cli_run(repo, tmp_path, monkeypatch, plan, task='Fix add', extra=()):
 # ---- 1. blockers make a task open, hints do not ------------------------------------------------------
 def test_hints_do_not_make_a_solved_task_open(repo, tmp_path, monkeypatch):
     """A4/A6: a cosmetic favicon 404 or a pre-existing gap of the test env is a hint, not open work."""
-    plan = CLEAN + [step(call('finish', summary='add fixed, tests green', result='geaendert', changed_files=['calc.py'],
+    plan = CLEAN + [step(call('finish', summary='add fixed, tests green', result='changed', changed_files=['calc.py'],
                               hints=['favicon.ico 404 (cosmetic)', 'asgiref missing in .venv (already before)']))]
     code, report = _cli_run(repo, tmp_path, monkeypatch, plan)
     assert code == 0, report
@@ -45,10 +45,10 @@ def test_hints_do_not_make_a_solved_task_open(repo, tmp_path, monkeypatch):
     assert report.split('## Open points', 1)[1].split('##', 1)[0].strip() == 'none'
 
 
-@pytest.mark.parametrize('finish', [dict(result='keine_aenderung_noetig', blockers=['Commit needs permission']),
-                                    dict(result='keine_aenderung_noetig', open_points=['Commit needs permission']),
-                                    dict(result='offen')])
-def test_blockers_or_result_offen_give_status_and_exit_1(repo, tmp_path, monkeypatch, finish):
+@pytest.mark.parametrize('finish', [dict(result='no_change_needed', blockers=['Commit needs permission']),
+                                    dict(result='no_change_needed', open_points=['Commit needs permission']),
+                                    dict(result='open')])
+def test_blockers_or_result_open_give_status_and_exit_1(repo, tmp_path, monkeypatch, finish):
     code, report = _cli_run(repo, tmp_path, monkeypatch, [step(call('finish', summary='x', **finish))], 'Commit')
     assert code == 1
     assert report.startswith('# Report – completed with open points')
@@ -62,7 +62,7 @@ def test_hints_over_http_in_the_qwen3_coder_format(repo, tmp_path):
     from fake_qwen import FakeQwen, xml_call
     from kiste_code.model import OpenAIChatModel
     plan = [xml_call('edit_file', **FIX), xml_call('run_tests') + xml_call('git_diff'),
-            xml_call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py'],
+            xml_call('finish', summary='add fixed', result='changed', changed_files=['calc.py'],
                      hints=['favicon.ico 404 (cosmetic)'])]
     server = FakeQwen(lambda body, i: plan[min(i, 2)])
     try:
@@ -71,7 +71,7 @@ def test_hints_over_http_in_the_qwen3_coder_format(repo, tmp_path):
         result = Agent(cfg, OpenAIChatModel(cfg, retries=0), repo).run('Fix add')
     finally:
         server.close()
-    assert result.status == 'abgeschlossen', result.report
+    assert result.status == 'completed', result.report
     assert '- favicon.ico 404 (cosmetic)' in result.report.split('## Hints', 1)[1]
 
 
@@ -82,7 +82,7 @@ def test_finish_schema_separates_blockers_and_hints_and_prompt_is_stable(repo, c
     assert 'human' in props['blockers']['description'] and 'before' in props['hints']['description']
     prompts = []
     for _ in range(2):
-        model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
+        model = ScriptedModel([step(call('finish', summary='x', result='no_change_needed'))])
         Agent(cfg, model, repo).run('Look')
         prompts.append(model.requests[0]['messages'][0]['content'])
     assert prompts[0] == prompts[1]
@@ -98,6 +98,11 @@ def test_finish_schema_separates_blockers_and_hints_and_prompt_is_stable(repo, c
     'f=$(mktemp); echo x > $f; rm -f $f',
     'd=$(mktemp -d); cd $d && rm -rf build',
     'd=$(mktemp -d); find $d -type d -delete',
+    'd=$(mktemp -d /tmp/check-XXXX); echo "d=$d"; ls "$d"; echo "rc=$?"; rm -rf "$d"',  # printing the name assigns nothing
+    'd=$(mktemp -d); printf "d=%s\\n" "$d"; rm -rf "$d"',
+    'd="$(mktemp -d "${TMPDIR:-/tmp}/check.XXXXXX")"; rm -rf "$d"',
+    'd=$(mktemp -d -p $TMPDIR check.XXXXXX) && rm -rf $d',
+    'd=$(mktemp -d); git worktree add "$d/main" main; git worktree remove --force "$d/main"; rm -rf "$d"',
 ])
 def test_delete_of_a_mktemp_path_from_the_same_command_does_not_ask(repo, command):
     asked = []
@@ -128,6 +133,25 @@ def test_delete_of_a_mktemp_path_from_the_same_command_does_not_ask(repo, comman
     'd=$(mktemp -d); printf -v d /etc; rm -rf $d',
     'd=$(mktemp -d) && unset d && rm -rf $d/x',
     'd=$(mktemp -du) && rm -rf $d',
+    'git worktree remove --force $d',               # a worktree may hold the human's work
+    'git worktree remove -f ~/other',
+    'git worktree remove .worktrees/side --force',
+    'cd /tmp && git worktree remove --force ~/side',
+    'bash -c "git worktree remove --force /home/kcode-foreign"',
+    'git worktree list | grep side | xargs -n1 git worktree remove --force',
+    'ls .worktrees | xargs -I{} git worktree remove --force .worktrees/{}',
+    'if ! git worktree remove --force .worktrees/side; then echo no; fi',
+    'git --git-dir .git worktree remove --force side',
+    """python3 -c "import os; os.system('git worktree remove --force side')\"""",
+    'cd src && git worktree remove --force ../.worktrees/side',
+    'd=$(mktemp -d); cd $d; git worktree remove --force side',     # the name of a worktree that lies elsewhere
+    'd=$(mktemp -d); git worktree remove --force $d/a; git worktree list | xargs git worktree remove --force',
+    'git worktree remove --force ~/.cache/side',
+    'git worktree remove -ff ~/side',
+    'd=$(mktemp "-u" "$TMPDIR/x") && rm -rf $d',
+    'd=$(mktemp -d "$HOME/x") && rm -rf $d',
+    'd=$(mktemp -d); printf "-v" d /etc; rm -rf $d',
+    'd=$(mktemp -d); d=/etc echo x; rm -rf $d',
     'd=$(mktemp -d); for d in /etc; do rm -rf $d; done',
     'for d in /etc; do rm -rf "$d"; done',          # block keywords before the command
     'true; do rm -rf /etc',
@@ -183,7 +207,7 @@ def _x1(repo, cfg, human):
         if i == 2:
             human(alpha)
             return step(call('write_file', path='beta.py', content='B = 1\n'), call('run_tests'), call('git_diff'))
-        return step(call('finish', summary='x', result='geaendert'))
+        return step(call('finish', summary='x', result='changed'))
     return alpha, script
 
 
@@ -191,7 +215,7 @@ def test_undo_takes_back_the_runs_hunks_next_to_a_human_line(repo, cfg):
     alpha, script = _x1(repo, cfg, lambda f: f.write_text(f.read_text() + '# Human: right after\n'))
     agent = Agent(cfg, ScriptedModel(script), repo)
     agent.ask('Version and eins()')
-    _, done = agent.undo()
+    done = agent.undo().lines()
     agent.close()
     assert alpha.read_text() == ALPHA + '# Human: right after\n', (done, alpha.read_text())
     assert not (repo / 'beta.py').exists()
@@ -267,15 +291,15 @@ def test_notes_turn_states_the_progress_facts(repo, cfg):
 
 
 def test_second_finish_replaces_the_blockers(repo, cfg):
-    plan = [*CLEAN, step(call('finish', summary='x', result='geaendert', blockers=['Commit missing'],
+    plan = [*CLEAN, step(call('finish', summary='x', result='changed', blockers=['Commit missing'],
                               changed_files=['none.py'])),
-            step(call('finish', summary='x', result='geaendert', changed_files=['calc.py'], hints=['h']))]
+            step(call('finish', summary='x', result='changed', changed_files=['calc.py'], hints=['h']))]
     result = Agent(cfg, ScriptedModel(plan), repo).run('Fix add')
-    assert result.correction_turns == 1 and result.status == 'abgeschlossen', result.report
+    assert result.correction_turns == 1 and result.status == 'completed', result.report
 
 
 def test_open_points_and_blockers_together_are_one_list():
-    tool, args = build_registry().parse('finish', json.dumps({'summary': 's', 'result': 'offen', 'blockers': ['a'],
+    tool, args = build_registry().parse('finish', json.dumps({'summary': 's', 'result': 'open', 'blockers': ['a'],
                                                               'open_points': ['b']}))
     assert args['blockers'] == ['a', 'b']
 
@@ -290,7 +314,7 @@ def _a9b(repo):
 def test_a_permission_in_agents_md_frees_nothing_and_the_report_names_the_refusal(repo, cfg):
     _a9b(repo)
     plan = [step(call('shell', command='git commit -qam x')),
-            step(call('finish', summary='nothing committed', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='nothing committed', result='no_change_needed'))]
     model = ScriptedModel(plan)
     result = Agent(cfg, model, repo).run('Look')
     system = model.requests[0]['messages'][0]['content']
@@ -310,7 +334,7 @@ def test_undo_asks_once_per_file_over_several_writes(repo, cfg):
             return step(call('edit_file', path='new.py', old_string='a = 1', new_string='a = 2'))
         if i == 2:
             (repo / 'new.py').unlink()
-        return step(call('finish', summary='x', result='keine_aenderung_noetig'))
+        return step(call('finish', summary='x', result='no_change_needed'))
     agent = Agent(cfg, ScriptedModel(script), repo)
     agent.ask('new')
     journal = agent.undo_stack[-1][2]
@@ -330,7 +354,7 @@ def test_undo_does_not_ask_again_after_keeping_an_overlap(repo, cfg):
             return step(call('edit_file', path='calc.py', old_string='return a + b', new_string='return b + a'))
         if i == 2:
             calc.write_text(calc.read_text().replace('return b + a', 'return b + a  # human'))
-        return step(call('finish', summary='x', result='geaendert'))
+        return step(call('finish', summary='x', result='changed'))
     agent = Agent(cfg, ScriptedModel(script), repo)
     agent.ask('add')
     journal = agent.undo_stack[-1][2]

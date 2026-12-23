@@ -48,18 +48,22 @@ def test_write_file_keeps_crlf_of_existing_file(ctx, repo):
     assert (repo / 'w.txt').read_bytes() == b'one\r\ntwo\r\nthree\r\n'
 
 
-def test_non_utf8_file_is_not_rewritten(ctx, repo):
-    data = 'x = "äöü"\nprint(x)\n'.encode('latin-1')
-    (repo / 'latin.py').write_bytes(data)
-    for name, args in (('edit_file', dict(old_string='print(x)', new_string='print(x, 1)')),
-                       ('multi_edit', dict(edits=[{'old_string': 'print(x)', 'new_string': 'print(1)'}])),
-                       ('apply_patch', dict(patch='--- a/latin.py\n+++ b/latin.py\n@@ -2 +2 @@\n-print(x)\n+print(2)\n'))):
+def test_a_non_utf8_file_keeps_its_encoding(ctx, repo):
+    text = 'x = "äöü"\nprint(x)\n'
+    for name, args in (('edit_file', dict(old_string='print(x)', new_string='print(x, "é")')),
+                       ('multi_edit', dict(edits=[{'old_string': 'print(x)', 'new_string': 'print(x, "é")'}])),
+                       ('write_file', dict(content=text.replace('print(x)', 'print(x, "é")'))),
+                       ('apply_patch', dict(patch='--- a/latin.py\n+++ b/latin.py\n@@ -2 +2 @@\n-print(x)\n+print(x, "é")\n'))):
+        (repo / 'latin.py').write_bytes(text.encode('latin-1'))
+        assert 'cp1252' in run(ctx, 'read_file', path='latin.py')
         args = {'path': 'latin.py', **args} if name != 'apply_patch' else args
-        with pytest.raises(ToolError) as err:
-            run(ctx, name, **args)
-        assert 'UTF-8' in str(err.value)
-    assert (repo / 'latin.py').read_bytes() == data
-    assert 'not UTF-8' in run(ctx, 'read_file', path='latin.py')
+        run(ctx, name, **args)
+        assert (repo / 'latin.py').read_bytes() == 'x = "äöü"\nprint(x, "é")\n'.encode('latin-1'), name
+        before = (repo / 'latin.py').read_bytes()
+        if name == 'edit_file':  # a character the encoding does not have: refused, not converted silently
+            with pytest.raises(ToolError, match='cp1252 encoded, which has no') as err:
+                run(ctx, name, path='latin.py', old_string='"é"', new_string='"→"')
+            assert 'iconv -f CP1252 -t UTF-8' in str(err.value) and (repo / 'latin.py').read_bytes() == before
 
 
 # ---- apply_patch -------------------------------------------------------------------------------
@@ -154,7 +158,7 @@ def test_bwrap_does_not_get_in_the_way_of_toolchains(repo, real_home):
     if not bwrap_ok(repo):
         pytest.skip('bwrap not usable')
     for d in ('.cache', '.npm', '.cargo/registry', '.local/bin'):
-        (real_home / d).mkdir(parents=True)
+        (real_home / d).mkdir(parents=True, exist_ok=True)
     shell = Shell(Workspace(repo), 'bwrap')
     marker = f'/tmp/kcode-test-{os.getpid()}'
     try:
@@ -273,7 +277,7 @@ def test_kch_undo_restores_the_state_before_a_run(repo, tmp_path, monkeypatch):
     import kiste_code.cli as cli
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text() + '# User change before the run\n')
     script = [step(call('write_file', path='new.py', content='x = 1\n')),
-              step(call('finish', summary='x', result='geaendert'))]
+              step(call('finish', summary='x', result='changed'))]
     from kiste_code.model import ScriptedModel
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel(script))
     state = str(tmp_path / 'state')
@@ -291,7 +295,7 @@ def test_task_message_carries_orientation(repo, cfg):
     from kiste_code.agent import Agent
     from kiste_code.model import ScriptedModel
     from conftest import call, step
-    model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
+    model = ScriptedModel([step(call('finish', summary='x', result='no_change_needed'))])
     Agent(cfg, model, repo).run('Look around')
     task = model.requests[0]['messages'][1]['content']
     assert task.startswith('Task:\nLook around')
@@ -326,7 +330,7 @@ def _sudo_script(read_first=None):
     from kiste_code.model import ScriptedModel
     steps = ([step(call('read_file', path=read_first))] if read_first else []) + [
         step(call('shell', command='sudo systemctl reload nginx')),
-        step(call('finish', summary='x', result='keine_aenderung_noetig'))]
+        step(call('finish', summary='x', result='no_change_needed'))]
     return ScriptedModel(steps)
 
 

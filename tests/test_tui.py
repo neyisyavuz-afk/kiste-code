@@ -81,11 +81,17 @@ def setup(tmp_path, monkeypatch):
     return make
 
 
+def plain(fragments) -> str:
+    return ''.join(text for _style, text, *_ in fragments)
+
+
+def conversation(tui) -> str:
+    return plain(render(tui.transcript.blocks, tui.show_details, 100))
+
+
 def screen(tui) -> str:
-    parts = []
-    for getter in (tui._header_fragments, tui._transcript_fragments, tui._modal_fragments, tui._status_fragments):
-        parts.append(''.join(text for _style, text, *_ in getter()))
-    return '\n'.join(parts)
+    return '\n'.join([plain(tui._header_fragments()), conversation(tui), plain(tui._modal_fragments()),
+                      plain(tui._status_fragments())])
 
 
 class Pilot:
@@ -131,10 +137,7 @@ def drive(args, scenario, model_factory=None, health_fn=ok_health):
                     await asyncio.wait_for(task, 10)
                 except asyncio.CancelledError:
                     pass
-                if tui.worker is not None:
-                    tui.worker.join(10)
-                if tui.agent is not None:
-                    tui.agent.close()
+                assert tui.shutdown(10), 'the running step did not end'
             return tui
     return asyncio.run(main())
 
@@ -152,10 +155,10 @@ def test_start_header_task_tool_blocks_and_diff(repo, setup):
               step(call('run_tests')), step(call('finish', summary='add fixed'))]
 
     async def scenario(p):
-        await p.until(lambda: p.tui.agent is not None, what='session')
+        await p.until(lambda: p.tui.agent is not None and p.tui.branch, what='session')  # the branch is read right after
         head = screen(p.tui).splitlines()[0]
         assert ' repo ' in head and '⎇ main' in head and '◆ qwen38-uncensored' in head
-        assert 'ctx ▱' in head and '/150k' in head and '⚠ without sandbox' in head
+        assert 'ctx ' in head and '/150k' in head and '⚠ without sandbox' in head
         assert 'Auto-edit' in screen(p.tui).splitlines()[-1]  # the mode is always in the status line
         await p.type('Fix the bug in calc.add')
         await p.until(lambda: p.tui.last_result is not None, what='report')
@@ -164,7 +167,7 @@ def test_start_header_task_tool_blocks_and_diff(repo, setup):
         assert '› Fix the bug' in text and '● read_file  calc.py' in text
         assert '● edit_file  calc.py  +1 −1' in text and '● run_tests' in text and 'green' in text
         assert '── Report: completed' in text and 'Tests  green' in text and '↑' in text
-        styles = {style for style, _t, *_ in p.tui._transcript_fragments()}
+        styles = {style for style, _t, *_ in render(p.tui.transcript.blocks, p.tui.show_details, 100)}
         assert 'class:diff-add' in styles and 'class:diff-del' in styles
         assert '∴ Reasoning (' in text  # collapsed by default
         await p.keys(CTRL_O)
@@ -216,7 +219,7 @@ def test_approval_is_a_dialog_and_the_tui_stays_live(repo, setup):
         await p.keys('n', pause=0.0)  # typed in the moment it appeared: not an answer
         assert p.tui.modal is not None
         await p.keys(CTRL_O)  # the TUI keeps working while the worker waits for the answer
-        assert p.tui.show_reasoning
+        assert p.tui.viewer and not p.tui.show_details
         await asyncio.sleep(0.5)
         await p.keys('n')
         await p.until(lambda: p.tui.modal is not None and p.tui.modal.kind == 'approval', what='second approval')
@@ -245,14 +248,14 @@ def test_ctrl_c_ends_only_the_running_command(repo, setup):
         await p.idle()
         shell = next(b for b in p.tui.transcript.blocks if b.kind == 'tool' and b.name == 'shell')
         assert 'only this command, the task continues' in shell.result
-        assert p.tui.last_result.status != 'abgebrochen'  # the task finished after the interrupted command
+        assert p.tui.last_result.status != 'aborted'  # the task finished after the interrupted command
     drive(args, scenario, scripted(script))
 
 
 def test_streaming_reasoning_and_ctrl_c_on_a_model_step(repo, setup):
-    long = '<think>' + 'I am thinking. ' * 300 + '</think>\n' + xml_call('finish', summary='x', result='keine_aenderung_noetig')
+    long = '<think>' + 'I am thinking. ' * 300 + '</think>\n' + xml_call('finish', summary='x', result='no_change_needed')
     server = FakeQwen(lambda b, i: Raw(long) if i == 0 else Raw('<think>short</think>\n' + xml_call(
-        'finish', summary='second task done', result='keine_aenderung_noetig')), delay=0.01)
+        'finish', summary='second task done', result='no_change_needed')), delay=0.01)
     try:
         args = setup(repo, url=server.url)
 
@@ -266,9 +269,9 @@ def test_streaming_reasoning_and_ctrl_c_on_a_model_step(repo, setup):
             await p.keys(CTRL_C)
             await p.until(lambda: p.tui.last_result is not None, timeout=8, what='abort')
             await p.idle()
-            assert p.tui.last_result.status == 'abgebrochen' and 'Ctrl-C' in p.tui.last_result.report
+            assert p.tui.last_result.status == 'aborted' and 'Ctrl-C' in p.tui.last_result.report
             await p.type('Continue')  # interrupt-and-redirect: the follow-up continues the session
-            await p.until(lambda: p.tui.last_result.status != 'abgebrochen', what='follow-up')
+            await p.until(lambda: p.tui.last_result.status != 'aborted', what='follow-up')
             await p.idle()
             assert p.tui.ctx_measured  # usage came with the stream
         drive(args, scenario)
@@ -288,7 +291,7 @@ def test_model_switch_starts_a_new_session_and_unreachable_is_no_crash(repo, set
         await p.until(lambda: 'local-moe-mini' in p.tui.health, what='health in the picker')
         assert 'unreachable' in screen(p.tui) and '(refused)' in screen(p.tui)
         text = screen(p.tui)
-        assert 'qwen38-uncensored (active)' in text and 'qwen38-stock' in text and 'local-moe-mini' in text
+        assert '(Long) (active)' in text and 'qwen38-stock' in text and 'local-moe-mini' in text
         assert 'standard' in text
         await asyncio.sleep(0.5)
         await p.keys('3')  # moe: unreachable
@@ -318,7 +321,7 @@ def test_short_window_warning_and_real_budget(repo, setup):
         await p.until(lambda: p.tui.agent is not None)
         await p.idle()
         assert p.tui.agent.cfg.context_window == 60000 and '/60k' in screen(p.tui).splitlines()[0]
-        assert 'Server runs at 60k instead of 150k – start the server with the full context?' in screen(p.tui)
+        assert 'the server serves 60000 tokens of context, the configuration says 150000' in screen(p.tui)
     drive(args, scenario, scripted([]), health_fn=short)
 
 
@@ -370,7 +373,7 @@ def test_pty_smoke_kch_without_arguments(repo, tmp_path):
     import select
     import struct
     import termios
-    server = FakeQwen(lambda b, i: Raw(xml_call('finish', summary='ok', result='keine_aenderung_noetig')))
+    server = FakeQwen(lambda b, i: Raw(xml_call('finish', summary='ok', result='no_change_needed')))
     try:
         config = tmp_path / 'kcode.toml'
         config.write_text(f'[kcode]\nsandbox = "none"\nbase_url = "{server.url}"\nmodel = "qwen3.8-27b"\n')
@@ -400,6 +403,7 @@ def test_pty_smoke_kch_without_arguments(repo, tmp_path):
         os.write(master, b'/exit\r')
         assert proc.wait(20) == 0
         read_until(b'session stored', 3)
+        assert b'continue: kcode --resume ' in seen  # back into the same interface, not into the plain dialogue
         assert b'Traceback' not in seen
         os.close(master)
     finally:
@@ -410,6 +414,26 @@ def test_without_a_terminal_kch_keeps_the_classic_cli(capsys):
     from kiste_code.cli import main
     assert main([]) == 2  # pytest has no terminal: help as before, no TUI
     assert 'usage: kcode' in capsys.readouterr().err
+
+
+def test_undo_shows_the_files_and_asks(repo, setup):
+    script = [step(call('edit_file', path='calc.py', old_string='return a - b', new_string='return a + b')),
+              step(call('finish', summary='fixed', result='changed'))]
+
+    async def scenario(p):
+        await p.until(lambda: p.tui.agent is not None)
+        await p.type('/undo')
+        assert 'Nothing to take back' in screen(p.tui) and p.tui.modal is None
+        await p.type('Fix add')
+        await p.until(lambda: p.tui.last_result is not None and not p.tui.busy)
+        for key, text in (('n', 'return a + b'), ('y', 'return a - b')):
+            await p.type('/undo')
+            assert 'restore: calc.py' in plain(p.tui._modal_fragments())
+            await asyncio.sleep(0.5)
+            await p.keys(key)
+            assert text in (repo / 'calc.py').read_text() and p.tui.modal is None
+        assert 'To get it back' in screen(p.tui)
+    drive(setup(repo), scenario, scripted(script))
 
 
 def test_wrong_checkpoint_blocks_the_task_and_input_while_busy_waits(repo, setup):
@@ -434,8 +458,9 @@ def test_wrong_checkpoint_blocks_the_task_and_input_while_busy_waits(repo, setup
         assert p.tui.agent.tasks == ['First task', 'Second task']
         state['wrong'] = True  # the service was switched to another checkpoint meanwhile
         await p.type('Third task')
-        await p.until(lambda: 'task not sent' in screen(p.tui) and not p.tui.busy)
-        assert len(p.tui.agent.tasks) == 2 and '⚠ loaded: Qwen3.8-27B-W4A16-AutoRound' in screen(p.tui).splitlines()[0]
+        await p.until(lambda: 'Not sent – the text is in the history' in screen(p.tui) and not p.tui.busy)
+        assert len(p.tui.agent.tasks) == 2 and 'checkpoint Qwen3.8-27B-W4A16-AutoRound' in screen(p.tui)
+        assert '⚠ loaded: Qwen3.8' in screen(p.tui).splitlines()[0]
     drive(args, scenario, scripted(script), health_fn=health)
 
 
@@ -526,7 +551,7 @@ def test_effort_command_and_status_line(repo, setup):
     holder = {}
 
     def factory(cfg, on_delta):
-        holder['model'] = ScriptedModel([step(call('finish', summary='nothing', result='keine_aenderung_noetig'))])
+        holder['model'] = ScriptedModel([step(call('finish', summary='nothing', result='no_change_needed'))])
         return holder['model']
 
     async def scenario(p):

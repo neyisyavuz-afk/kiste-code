@@ -159,11 +159,103 @@ def test_agent_run_uses_and_closes_browser(repo, tmp_path, site):
         if i == 0:
             assert 'browser_open' in [t['function']['name'] for t in tools]
             return step(call('browser_open', url=site + '/index.html'))
-        return step(call('finish', summary='UI checked', result='keine_aenderung_noetig'))
+        return step(call('finish', summary='UI checked', result='no_change_needed'))
     model = ScriptedModel(script)
     agent = Agent(cfg, model, repo)
     result = agent.run('Check the page')
-    assert result.status == 'abgeschlossen'
+    assert result.status == 'completed'
     tool_msgs = [m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool']
     assert 'heading "Order"' in tool_msgs[0]
     assert not agent.ctx.browser.running
+
+
+# ---- as small models use it: other notations, reasons that name the valid call -----------------------------------
+SHOP = '''<!doctype html><html><head><meta charset="utf-8"><title>Shop</title></head><body>
+<label for="n">Name</label><input id="n"><p id="o"></p>
+<button id="go" onclick="document.getElementById('o').textContent = 'Hello ' + document.getElementById('n').value">Send</button>
+<a href="two.html" target="_blank">New window</a> <a href="data.zip" download>Zip</a>
+<button disabled>Locked</button><select aria-label="Size"><option value="s">Small</option><option value="l">Large</option></select>
+<input type="checkbox" aria-label="Agree">
+<div style="position:relative;width:200px;height:40px"><button>Covered</button><div style="position:absolute;inset:0"></div></div>
+</body></html>'''
+
+
+@pytest.fixture
+def shop(ctx, site, tmp_path):
+    (tmp_path / 'www' / 'shop.html').write_text(SHOP, encoding='utf-8')
+    (tmp_path / 'www' / 'two.html').write_text('<title>Two</title><h1>Second page</h1>', encoding='utf-8')
+    (tmp_path / 'www' / 'data.zip').write_bytes(b'PK')
+    ctx.browser.cfg.browser_timeout_s = 2
+    ctx.cfg.browser_timeout_s = 2
+    return run(ctx, 'browser_open', url=site + '/shop.html')
+
+
+def _refusal(ctx, name, **args):
+    with pytest.raises(ToolError) as err:
+        run(ctx, name, **args)
+    return str(err.value)
+
+
+def test_an_element_in_every_notation_of_its_ref(ctx, shop):
+    ref = _ref(shop, 'button', 'Send')
+    line = next(line.strip() for line in shop.split('\n') if f'[ref={ref}]' in line)
+    run(ctx, 'browser_type', ref=_ref(shop, 'textbox', 'Name'), text='Jörg', snapshot=False)
+    for way in ({'ref': f'[ref={ref}]'}, {'ref': f'ref={ref}'}, {'ref': line}, {'ref': '#go'}, {'selector': '#go'}):
+        assert 'Hello Jörg' in run(ctx, 'browser_click', **way)
+    for unclear in ('button', '.none', 'a[href]', 'Send'):  # nothing, or several elements
+        assert 'browser_snapshot' in _refusal(ctx, 'browser_click', ref=unclear)
+
+
+def test_a_new_tab_is_followed_and_back_closes_it(ctx, shop):
+    out = run(ctx, 'browser_click', ref=_ref(shop, 'link', 'New window'))
+    assert 'a new tab was opened' in out and 'heading "Second page"' in out
+    assert 'button "Send"' in run(ctx, 'browser_open', url='back')
+    assert 'data.zip' in run(ctx, 'browser_click', ref='a[download]', snapshot=False)
+
+
+def test_a_failed_action_names_the_reason_and_the_allowed_call(ctx, shop):
+    assert 'not enabled' in _refusal(ctx, 'browser_click', ref=_ref(shop, 'button', 'Locked'))
+    assert 'intercepts pointer events' in _refusal(ctx, 'browser_click', ref=_ref(shop, 'button', 'Covered'))
+    size = _ref(shop, 'combobox', 'Size')
+    allowed = _refusal(ctx, 'browser_select', ref=size, values=['XL'])
+    assert "'Large (value l)'" in allowed
+    for value in ('l', 'Large'):
+        assert 'Selected' in run(ctx, 'browser_select', ref=size, values=value, snapshot=False)
+    agree = _ref(shop, 'checkbox', 'Agree')
+    assert 'browser_click' in _refusal(ctx, 'browser_type', ref=agree, text='true')
+    assert '[checked]' in run(ctx, 'browser_click', ref=agree)
+
+
+def test_keys_and_statements_as_models_write_them(ctx, shop):
+    for key in ('enter', 'Return', 'esc', 'Ctrl+A', 'ctrl + a', 'arrow down', 'x'):
+        assert 'Pressed key' in run(ctx, 'browser_press', key=key, snapshot=False)
+    assert 'Allowed: Enter' in _refusal(ctx, 'browser_press', key='Submit')
+    for expression in ('document.title', 'return document.title', 'const t = document.title; return t', '() => document.title',
+                       'await Promise.resolve(document.title)'):
+        assert '"Shop"' in run(ctx, 'browser_eval', expression=expression)
+    text = _refusal(ctx, 'browser_eval', expression='Promise.resolve().then(() => { window.runs = (window.runs || 0) + 1; '
+                                                    'return JSON.parse("<html>"); })')
+    assert 'not valid JSON' in text and '1' in run(ctx, 'browser_eval', expression='window.runs').split('\n')[1]  # not run again
+
+
+def test_addresses_in_other_notations_and_a_server_that_is_not_there(ctx, site, shop, repo):
+    assert 'Second page' in run(ctx, 'browser_open', url='/two.html')  # of the site that is open
+    (repo / 'web').mkdir()
+    (repo / 'web' / 'page.html').write_text('<h1>Local</h1>')
+    assert 'heading "Local"' in run(ctx, 'browser_open', url='web/page.html')
+    with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as free:
+        port = free.server_port
+    text = _refusal(ctx, 'browser_open', url=f'http://localhost:{port}/')
+    assert 'proc_start(command="...", wait_for="port:%d")' % port in text
+    assert 'Second page' in run(ctx, 'browser_open', url=site + '/two.html')  # the failed page does not disturb the next one
+
+
+def test_a_tool_before_the_first_page_says_how_to_open_one(ctx, site):
+    for name, args in (('browser_click', {'ref': 'e5'}), ('browser_snapshot', {})):
+        assert 'browser_open(url=' in _refusal(ctx, name, **args)
+
+
+def test_a_missing_favicon_is_no_error_of_the_page(ctx, shop):
+    ctx.browser._add('error', 'Failed to load resource: 404', 'http://localhost:1/favicon.ico')
+    ctx.browser._add('http', '404 GET http://localhost:1/favicon.ico')
+    assert 'favicon' not in run(ctx, 'browser_console')

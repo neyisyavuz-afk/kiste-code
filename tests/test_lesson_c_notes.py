@@ -12,7 +12,7 @@ def test_notes_can_be_written_mid_task_and_empty_write_keeps_them(repo, cfg):
     script = [
         step(call('notes_write', text=note), call('read_file', path='calc.py')),
         step(call('notes_write', text='   ')),
-        step(call('finish', summary='read', result='keine_aenderung_noetig')),
+        step(call('finish', summary='read', result='no_change_needed')),
     ]
     model = ScriptedModel(script)
     agent = Agent(cfg, model, repo)

@@ -7,13 +7,15 @@ environment variables ``KCODE_*`` and CLI flags.
 """
 from __future__ import annotations
 
+import difflib
 import os
+import re
 import tomllib
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-from .sandbox import SANDBOX_HIDE, SANDBOX_WRITABLE, parse_grants
+from .sandbox import SANDBOX_HIDE, SANDBOX_WRITABLE, SECRET_ENV, parse_grants
 
 # The reasoning efforts of kcode (the profile's reasoning_effort_map may add the provider's own names) and the ways to send one.
 EFFORTS = ('off', 'low', 'medium', 'high', 'xhigh')
@@ -80,6 +82,14 @@ def effort_note(cfg, level: str) -> str:
     return f' (sent as {value})' if value != level else ''
 
 
+def effort_hint(cfg) -> str:
+    """For /effort: what to do when the endpoint does not get the level ('' when it does)."""
+    if effort_via(cfg) != 'none':
+        return ''
+    return ('\nNot sent to this server: if it understands an effort, set reasoning_effort_via in the profile (or under [kcode]) to '
+            + ', '.join(EFFORT_VIA[1:-2]) + f' or {EFFORT_VIA[-2]}.')
+
+
 # Budget rule (taken over from the KIste agent runtime): above the trigger
 # one full tool step (a tenth of the window) and the reply incl. reasoning / the notes turn
 # (a seventh of the window) still have room. 150000 -> trigger 113572.
@@ -92,14 +102,26 @@ BUDGET_CHARS_PER_TOKEN = 2
 ESTIMATE_CHARS_PER_TOKEN = 3
 
 
+EXAMPLE_URL = 'https://github.com/neyisyavuz-afk/kiste-code/blob/main/kcode.example.toml'
+
+
 def endpoint_problem(cfg) -> str:
-    """'' when base_url and model are set, else the message that says how to set them (no silent default server)."""
+    """'' when base_url and model can work, else the message that says how to set them (no silent default server)."""
     missing = [key for key in ('base_url', 'model') if not str(getattr(cfg, key, '') or '').strip()]
-    if not missing:
-        return ''
-    return (f'No model endpoint: {" and ".join(missing)} not set. Choose a profile (kcode model list, '
-            '--profile NAME) or set base_url and model in ~/.config/kcode/config.toml under [kcode] '
-            '(also KCODE_BASE_URL/KCODE_MODEL or --base-url/--model); template: kcode.example.toml')
+    if missing:
+        profiles = ', '.join(getattr(cfg, 'models', None) or {})
+        return (f'No model endpoint: {" and ".join(missing)} not set. '
+                + (f'Choose a profile: --profile NAME, or default_model = "NAME" for every start (configured: {profiles}).'
+                   if profiles else
+                   f'kcode needs a running OpenAI-compatible server: put its address and model id into {global_config_path()} '
+                   f'(template: {EXAMPLE_URL}), or try it once with --base-url http://127.0.0.1:8000/v1 --model NAME'))
+    url = cfg.base_url.strip().rstrip('/')
+    if not re.match(r'https?://[^/]', url):
+        return (f'base_url {cfg.base_url!r} is no web address: it starts with http:// or https://, e.g. '
+                f'"http://{url.split("://")[-1].strip("/") or "127.0.0.1:8000/v1"}"')
+    if url.endswith('/chat/completions'):
+        return f'base_url {cfg.base_url!r} goes too far, kcode adds the path: set "{url.removesuffix("/chat/completions")}"'
+    return ''
 
 
 @dataclass
@@ -161,6 +183,8 @@ class Config:
     sandbox_network: bool = True
     # Credential stores hidden inside the bwrap sandbox (see sandbox.SANDBOX_HIDE); [] hides nothing.
     sandbox_hide: list = field(default_factory=lambda: list(SANDBOX_HIDE))
+    # Environment variables commands do not get (names, * and ? allowed), besides kcode's own (sandbox.SECRET_ENV).
+    sandbox_hide_env: list = field(default_factory=list)
     # Writable inside the sandbox besides repository and /tmp (toolchain caches/installs).
     sandbox_writable: list = field(default_factory=lambda: list(SANDBOX_WRITABLE))
     # Session permissions of the human (sandbox.GRANTS): e.g. ["sudo", "force-push", "outside:/etc/nginx"].
@@ -329,7 +353,7 @@ REPO_FORBIDDEN = ('api_key', 'headers', 'models', 'default_model', 'profile', 's
                   'search_url', 'mcp_hermes', 'mcp_restrict',
                   # the reasoning effort and the request body are the human's choice (profile, --effort, /effort)
                   'reasoning_effort', 'reasoning_effort_via', 'reasoning_effort_map', 'extra_body')
-# From the repo file these may only restrict: deny_commands are added to the user's, network/web/
+# From the repo file these may only restrict: deny_commands and sandbox_hide_env are added to the user's, network/web/
 # browser can be switched off but not on against the user's setting.
 REPO_RESTRICT_ONLY = {'sandbox_network': False, 'web': False, 'browser': 'off', 'github': 'off'}
 # A repo file may choose a stricter permission mode only (never auto/all) and add ask/deny rules only.
@@ -370,7 +394,10 @@ def global_config_path() -> Path:
 
 
 def _apply_file(cfg: Config, file_path: Path, names: set, forbidden: tuple = ()) -> None:
-    raw = tomllib.loads(Path(file_path).expanduser().read_text(encoding='utf-8'))
+    try:
+        raw = tomllib.loads(Path(file_path).expanduser().read_text(encoding='utf-8'))
+    except ValueError as err:  # broken TOML or not UTF-8
+        raise ValueError(f'{file_path}: {err}') from None
     section = config_section(raw)
     data = dict(raw.get(section, raw))
     if section in raw and 'models' in raw:  # [models.<name>] next to [kcode]
@@ -382,8 +409,10 @@ def _apply_file(cfg: Config, file_path: Path, names: set, forbidden: tuple = ())
             retired_levers(value, str(file_path))
             continue
         if key not in names or key in ('profile', 'effort_explicit'):
-            raise ValueError(f'{file_path}: unknown configuration key {key!r}; allowed: '
-                             f'{", ".join(sorted(names - {"profile", "effort_explicit"}))} (choose a profile: default_model)')
+            known = sorted(names - {'profile', 'effort_explicit'})
+            near = ['default_model'] if key == 'profile' else difflib.get_close_matches(key, known, 1)
+            raise ValueError(f'{file_path}: unknown configuration key {key!r}'
+                             + (f' – did you mean {near[0]!r}?' if near else f'; allowed: {", ".join(known)}'))
         if key in forbidden:
             raise ValueError(f'{file_path}: {key!r} is not allowed in the project file (only in ~/.config/kcode/config.toml, '
                              f'--config, KCODE_{key.upper()} or the CLI); forbidden in a repository: {", ".join(forbidden)}')
@@ -401,8 +430,8 @@ def _apply_file(cfg: Config, file_path: Path, names: set, forbidden: tuple = ())
             from .mcp import check_servers
             check_servers(value, str(file_path))
             value = {**cfg.mcp_servers, **value}
-        elif forbidden and key == 'deny_commands':
-            value = list(dict.fromkeys(cfg.deny_commands + value))
+        elif forbidden and key in ('deny_commands', 'sandbox_hide_env'):
+            value = list(dict.fromkeys(getattr(cfg, key) + value))
         elif key == 'permissions':
             value = _merge_rules(cfg.permissions, value, str(file_path), repo_file=bool(forbidden))
         elif forbidden and key == 'mode' and value not in REPO_MODES:
@@ -530,6 +559,10 @@ def load_config(path: str | None = None, overrides: dict[str, Any] | None = None
     if cfg.sandbox not in ('auto', 'bwrap', 'none'):
         raise ValueError(f'sandbox: got {cfg.sandbox!r}; allowed: auto, bwrap, none')
     cfg.grants = parse_grants(cfg.grants)
+    if wrong := [name for name in cfg.sandbox_hide_env if not re.fullmatch(r'[A-Za-z_*?][\w*?]*', name)]:
+        raise ValueError(f'sandbox_hide_env: got {wrong[0]!r}; allowed: names of variables without "$", also with * '
+                         '("GITHUB_TOKEN", "AWS_*")')
+    SECRET_ENV.update(cfg.sandbox_hide_env)
     from .models import expand_secret
     cfg.api_key = expand_secret(cfg.api_key, 'api_key')
     cfg.headers = {str(k): expand_secret(str(v), f'headers.{k}') for k, v in cfg.headers.items()}

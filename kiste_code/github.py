@@ -19,6 +19,8 @@ import shutil
 import subprocess
 from typing import Any, Optional
 
+from .gitguard import own_git
+
 READ_ACTIONS = ('status', 'pr_view', 'pr_checks', 'ci_log', 'pr_list', 'issue_view', 'issue_list')
 WRITE_ACTIONS = ('pr_create', 'comment')
 ACTIONS = READ_ACTIONS + WRITE_ACTIONS
@@ -30,9 +32,9 @@ class GitHubError(ValueError):
 
 
 def remote_url(repo) -> str:
-    proc = subprocess.run(['git', 'remote', 'get-url', 'origin'], cwd=repo, capture_output=True, text=True)
+    proc = own_git(['remote', 'get-url', 'origin'], repo, text=True)
     if proc.returncode:
-        proc = subprocess.run(['git', 'remote', '-v'], cwd=repo, capture_output=True, text=True)
+        proc = own_git(['remote', '-v'], repo, text=True)
     return proc.stdout.strip() if proc.returncode == 0 else ''
 
 
@@ -40,6 +42,8 @@ def github_available(cfg, repo, shadow: bool = False) -> tuple[bool, str]:
     mode = getattr(cfg, 'github', 'auto')
     if mode == 'off':
         return False, 'github = off'
+    if not getattr(cfg, 'sandbox_network', True):
+        return False, 'network off (sandbox_network = false)'
     if shutil.which('gh') is None:
         return False, 'gh (GitHub CLI) not installed'
     if shadow:
@@ -66,8 +70,8 @@ def _gh(ctx, *args: str, data: Optional[str] = None) -> str:
 
 def _env() -> dict:
     import os
-    # never a pager or a prompt: the call has no terminal
-    return {**os.environ, 'GH_PAGER': 'cat', 'GH_PROMPT_DISABLED': '1', 'NO_COLOR': '1', 'GH_NO_UPDATE_NOTIFIER': '1'}
+    # never a pager or a prompt: the call has no terminal; gh calls git itself (a pull request may push)
+    return {**os.environ, 'GIT_NO_LAZY_FETCH': '1', 'GH_PAGER': 'cat', 'GH_PROMPT_DISABLED': '1', 'NO_COLOR': '1', 'GH_NO_UPDATE_NOTIFIER': '1'}
 
 
 def _json(ctx, *args: str) -> Any:

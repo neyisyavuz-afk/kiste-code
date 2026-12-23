@@ -422,3 +422,32 @@ def test_toolchain_env_only_when_asked(monkeypatch, tmp_path):
     assert env['NODE_PATH'] == str(tmp_path / 'node_modules')
     assert env['NODE_OPTIONS'] == f'--import {rb.RUNNER / "node_strip_types.mjs"}'
     assert (rb.RUNNER / 'node_strip_types.mjs').is_file() and (rb.RUNNER / 'pytest_system_chrome.py').is_file()
+
+
+@pytest.mark.parametrize('package', ['kiste_code', 'kch'])
+def test_an_arm_with_its_own_environment_is_pinned_by_its_installed_package(tmp_path, package):
+    bench = _module()
+    (tmp_path / 'lib' / package).mkdir(parents=True)
+    code = tmp_path / 'lib' / package / '__init__.py'
+    code.write_text('A = 1\n')
+    (tmp_path / 'bin').mkdir()
+    for name, body in (('kcode', 'echo kcode 0.5.0'),
+                       ('python', f'for code; do :; done; cd "{tmp_path}/lib" && exec "{sys.executable}" -S -c "$code"')):
+        (tmp_path / 'bin' / name).write_text(f'#!/bin/sh\n{body}\n')
+        (tmp_path / 'bin' / name).chmod(0o755)
+    arm = {'harness': 'kch', 'binary': str(tmp_path / 'bin' / 'kcode'), 'version': '0.5.0'}
+    first = bench.identify_arm(arm)['binary_hash']
+    code.write_text('A = 2\n')  # another release behind the same launcher
+    assert bench.identify_arm(arm)['binary_hash'] != first
+
+
+def test_a_hidden_test_that_hangs_ends_the_run(tmp_path, monkeypatch):
+    bench = _module()
+    hidden = tmp_path / 'hidden' / 'T'
+    hidden.mkdir(parents=True)
+    (hidden / 'test_acceptance.py').write_text('import time\n\n\ndef test_x():\n    time.sleep(60)\n')
+    monkeypatch.setattr(bench, 'BENCH', tmp_path)
+    monkeypatch.setattr(bench, 'KCH_PY', sys.executable)
+    monkeypatch.setattr(bench, 'HIDDEN_TIMEOUT_S', 0.5)
+    with pytest.raises(subprocess.TimeoutExpired):
+        bench.hidden_tests('T', tmp_path, tmp_path / 'log')

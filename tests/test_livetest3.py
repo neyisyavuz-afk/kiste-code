@@ -21,25 +21,25 @@ def _section(report: str, title: str) -> str:
 # ---- 2. the test line of the report: the last FULL run; selections listed separately ----------------
 def test_report_test_line_is_the_last_full_run_and_selections_are_listed_apart(repo, cfg):
     plan = [CLEAN[0], step(call('run_tests'), call('git_diff')),
-            step(call('run_tests', select='tests/test_does_not_exist.py')),
-            step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))]
+            step(call('run_tests', select='does_not_exist')),
+            step(call('finish', summary='add fixed', result='changed', changed_files=['calc.py']))]
     result = Agent(cfg, ScriptedModel(plan), repo).run('Fix add')
-    assert result.status == 'abgeschlossen', result.report
+    assert result.status == 'completed', result.report
     tests = _section(result.report, 'Tests').strip()
     first = tests.splitlines()[0]
-    assert first.startswith('green (exit 0)') and 'test_does_not_exist' not in first, tests
-    assert 'partial selection' in tests and 'red' in tests and 'test_does_not_exist' in tests, tests
+    assert first.startswith('green (exit 0)') and 'does_not_exist' not in first, tests
+    assert 'partial selection: result unverified' in tests and 'does_not_exist' in tests, tests
 
 
 def test_report_with_only_selections_says_no_full_run(repo, cfg):
     plan = [CLEAN[0], step(call('run_tests', select='tests/test_calc.py'), call('git_diff')),
-            step(call('finish', summary='x', result='geaendert', changed_files=['calc.py'])),
-            step(call('finish', summary='x', result='geaendert', changed_files=['calc.py']))]
+            step(call('finish', summary='x', result='changed', changed_files=['calc.py'])),
+            step(call('finish', summary='x', result='changed', changed_files=['calc.py']))]
     result = Agent(cfg, ScriptedModel(plan), repo).run('Fix add')
     tests = _section(result.report, 'Tests')
     assert 'no full test run' in tests and 'partial selection' in tests, tests
     # 0.4.4: a green selection for the current state is a targeted proof; the missing full run is a hint (asked once)
-    assert result.status == 'abgeschlossen' and '[K5, hint] Only a selection' in result.report
+    assert result.status == 'completed' and '[K5, hint] Only a selection' in result.report
 
 
 # ---- 3. the notes turn's progress facts are a trace event of their own ------------------------------

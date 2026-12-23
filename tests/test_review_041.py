@@ -10,7 +10,6 @@ from kiste_code import prompt
 from kiste_code.agent import Agent
 from kiste_code.config import Config, effort_sent, load_config
 from kiste_code.model import ScriptedModel, effort_fields
-from kiste_code.tools import build_registry
 
 from conftest import PYTEST, call, step, TEST_MODEL
 
@@ -19,14 +18,14 @@ NOOP = dict(path='calc.py', old_string='    return a * b', new_string='    retur
 
 
 def _finish(**extra):
-    return step(call('finish', **{'summary': 'x', 'result': 'keine_aenderung_noetig', **extra}))
+    return step(call('finish', **{'summary': 'x', 'result': 'no_change_needed', **extra}))
 
 
 # ---- H1: a red summary line is red, whatever the pipe's exit code says -----------------------------------
 @pytest.mark.parametrize('suffix', [' | tail -5', '; echo $?', ' || true'])
 def test_shell_test_run_through_a_pipe_with_red_summary_is_red(repo, cfg, suffix):
     plan = [step(call('edit_file', **NOOP)), step(call('shell', command=cfg.test_command + suffix)),
-            step(call('finish', summary='done', result='geaendert', changed_files=['calc.py']))]
+            step(call('finish', summary='done', result='changed', changed_files=['calc.py']))]
     model = ScriptedModel(plan)
     agent = Agent(cfg, model, repo)
     result = agent.run('Look')
@@ -134,27 +133,17 @@ def test_status_line_and_report_say_when_the_level_is_not_sent(repo, tmp_path):
     assert '(not sent)' not in tui._effort_fragments()[0][1]
 
 
-# ---- L1: notes_write of 0.3 ----------------------------------------------------------------------------------
-def test_old_notes_write_with_add_and_retire_works():
-    registry = build_registry(Config(model=TEST_MODEL))
-    _tool, args = registry.parse('notes_write', json.dumps({'state': '## Ziel\nfix add', 'add': ['- [ ] Tests'],
-                                                             'retire': ['old']}))
-    assert args == {'text': '## Ziel\nfix add\n- [ ] Tests'}
-    _tool, args = registry.parse('notes_write', json.dumps({'add': ['a', 'b']}))
-    assert args == {'text': 'a\nb'}
-
-
 # ---- L2: the correction has its own budget ------------------------------------------------------------------
 def test_correction_gets_its_own_steps_on_top_of_the_budget(repo, tmp_path):
     cfg = Config(model=TEST_MODEL, sandbox='none', state_dir=str(tmp_path / 'state'), test_command=PYTEST + ' -q',
                  max_steps=3, correction_steps=3)
     plan = [step(call('git_status')), step(call('edit_file', **FIX)),
-            step(call('finish', summary='done', result='geaendert', changed_files=['calc.py'])),  # step 3: findings
+            step(call('finish', summary='done', result='changed', changed_files=['calc.py'])),  # step 3: findings
             step(call('run_tests')),
-            step(call('finish', summary='done', result='geaendert', changed_files=['calc.py']))]
+            step(call('finish', summary='done', result='changed', changed_files=['calc.py']))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
     result = agent.run('Fix add')
-    assert result.status == 'abgeschlossen' and result.correction_turns == 1, result.report
+    assert result.status == 'completed' and result.correction_turns == 1, result.report
 
 
 # ---- L3: cd before the runner is a part of the tests -----------------------------------------------------
@@ -219,23 +208,23 @@ def test_plain_answer_with_findings_gets_one_factual_answer(repo, cfg):
 
 def test_plain_answer_with_findings_may_still_finish(repo, cfg):
     plan = [step(call('edit_file', **FIX)), step(content='Done.'), step(call('run_tests')),
-            step(call('finish', summary='add fixed', result='geaendert', changed_files=['calc.py']))]
+            step(call('finish', summary='add fixed', result='changed', changed_files=['calc.py']))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
     result = agent.run('Fix add')
-    assert result.status == 'abgeschlossen', result.report
+    assert result.status == 'completed', result.report
 
 
 def test_plain_answer_without_changes_is_asked_once_for_finish(repo, cfg):
     """0.4.4 (Blocker 5): kcode run never takes a plain answer without any change as success unasked; one correction,
-    then a finish with keine_aenderung_noetig ends an answer-only task cleanly."""
+    then a finish with no_change_needed ends an answer-only task cleanly."""
     model = ScriptedModel([step(content='The repository contains calc.py.'),
-                           step(call('finish', summary='calc.py and tests', result='keine_aenderung_noetig'))])
+                           step(call('finish', summary='calc.py and tests', result='no_change_needed'))])
     result = Agent(cfg, model, repo).run('What is here?')
-    assert len(model.requests) == 2 and result.status == 'abgeschlossen', result.report
+    assert len(model.requests) == 2 and result.status == 'completed', result.report
     assert prompt.PLAIN_END_OPEN.split('{')[0] in json.dumps(model.requests[-1]['messages'], ensure_ascii=False)
     model = ScriptedModel([step(content='Done.'), step(content='Really done.')])
     result = Agent(cfg, model, repo).run('Fix add')
-    assert result.status == 'abgeschlossen_mit_offenen_punkten' and '[K0]' in result.report
+    assert result.status == 'completed_with_open_points' and '[K0]' in result.report
 
 
 # ==== second review of 0.4 ====================================================================================
@@ -297,18 +286,18 @@ def test_run_tests_cargo_filter_and_last_failed_are_selections():
 
 # 4. calls behind finish in the same reply
 def test_finish_finish_does_not_skip_the_correction(repo, cfg):
-    done = dict(summary='done', result='geaendert', changed_files=['calc.py'])
+    done = dict(summary='done', result='changed', changed_files=['calc.py'])
     plan = [step(call('edit_file', **FIX)), step(call('finish', **done), call('finish', **done)),
             step(call('run_tests')), step(call('finish', **done))]
     model = ScriptedModel(plan)
     result = Agent(cfg, model, repo).run('Fix add')
     tools = [m['content'] for m in model.requests[2]['messages'] if m['role'] == 'tool']
     assert tools[-2].startswith('Not done yet') and tools[-1] == 'not run: after finish'
-    assert result.correction_turns == 1 and result.status == 'abgeschlossen', result.report
+    assert result.correction_turns == 1 and result.status == 'completed', result.report
 
 
 def test_calls_after_an_accepted_finish_are_not_run(repo, cfg):
-    model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'),
+    model = ScriptedModel([step(call('finish', summary='x', result='no_change_needed'),
                                 call('write_file', path='new.txt', content='x'))])
     agent = Agent(cfg, model, repo)
     agent.run('Look')
@@ -343,17 +332,6 @@ def test_boundary_stat_and_new_files_are_bounded(repo, cfg):
     assert 'more changed file(s): git_diff shows them' in text
     assert 'more new file(s): git_status shows them' in text
     assert len(text) < BOUNDARY_FACTS_CHARS + 600, len(text)
-    agent.close()
-
-
-# 7. notepad of 0.3: an old state={…} keeps the rest of the notes
-def test_old_state_call_replaces_only_its_section(repo, cfg):
-    agent = Agent(cfg, ScriptedModel([]), repo)
-    agent.notepad.write('## Ziel\nfix add\n\n## Notizen\n- calc.py:2')
-    tool, args = agent.registry.parse('notes_write', json.dumps({'state': {'ziel': 'continue', 'plan': '1. test'},
-                                                                 'add': ['new'], 'retire': ['N1']}))
-    tool.handler(agent.ctx, args)
-    assert agent.notepad.text == '## Goal\ncontinue\n\n## Notizen\n- calc.py:2\n- new\n\n## Plan\n1. test'
     agent.close()
 
 

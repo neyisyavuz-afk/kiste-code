@@ -15,7 +15,7 @@ from kiste_code.cli import main
 from kiste_code.config import Config, load_config
 from kiste_code.model import OpenAIChatModel, ScriptedModel
 
-from conftest import call, step
+from conftest import TEST_BASE_URL, call, step
 from fake_qwen import FakeQwen, Raw, xml_call
 
 QWEN_ROOT_UNC = '/srv/models/Qwen3.8-27B-Uncensored-Swift-W4A16'
@@ -88,7 +88,7 @@ def test_profiles_parse_apply_and_budgets_follow_the_window(tmp_path, env_key):
     old = load_config(str(path), {'model': 'custom-id'})
     assert old.profile == 'qwen38-uncensored' and old.model == 'custom-id'
     std = load_config(str(path), {'profile': 'standard'})
-    assert std.profile == '' and std.base_url == 'http://127.0.0.1:18030/v1'
+    assert std.profile == '' and std.base_url == TEST_BASE_URL
     with pytest.raises(ValueError, match='unknown'):
         load_config(str(path), {'profile': 'doesnotexist'})
 
@@ -189,7 +189,7 @@ def test_short_server_window_is_a_warning_and_sets_the_budgets(tmp_path, env_key
         plist = mp.profiles(cfg.models, cfg)
         health = mp.check_health(mp.find(plist, 'qwen38-uncensored'), plist)
         assert health.usable and health.level == 'warning'
-        assert any('Server runs with 60k instead of 150k – start the server with the full context?' in n for n in health.notes)
+        assert any('context 60k instead of 150k' in n for n in health.notes)
         run_cfg, note = mp.served_window(cfg, health)
         assert run_cfg.context_window == 60000 and run_cfg.trigger_tokens == 60000 - 6000 - 60000 // 7 and note
     finally:
@@ -206,7 +206,7 @@ def test_unreachable_profile_gives_status_and_start_hint_not_a_crash(tmp_path, c
     assert 'hint' in capsys.readouterr().out
     # start needs a confirmation; without a terminal nothing runs
     assert main(['model', 'start', 'local-moe-mini', '--config', str(path), '--state-dir', str(tmp_path / 's')]) == 1
-    assert not (tmp_path / 'dienste').exists()
+    assert not (tmp_path / 'services').exists()
 
 
 def test_kch_model_use_remembers_per_repo(tmp_path, repo, env_key, capsys):
@@ -233,16 +233,16 @@ def test_kch_model_use_remembers_per_repo(tmp_path, repo, env_key, capsys):
 
 def test_resume_keeps_the_session_profile(tmp_path, repo, env_key, monkeypatch, capsys):
     from kiste_code import cli
-    path = write_config(tmp_path, PROFILES.format(url='http://127.0.0.1:9/v1'))
+    path = write_config(tmp_path, PROFILES.format(url=TEST_BASE_URL))
     state = str(tmp_path / 'state')
-    monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel([step(call('finish', summary='ok', result='keine_aenderung_noetig'))] * 3))
+    monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: ScriptedModel([step(call('finish', summary='ok', result='no_change_needed'))] * 3))
     assert main(['run', 'x', '--repo', str(repo), '--config', str(path), '--profile', 'qwen38-stock',
                  '--state-dir', state, '--quiet']) == 0
     run = next(Path(state).glob('*/session.json'))
     assert json.loads(run.read_text())['profile'] == 'qwen38-stock'
     seen = {}
     monkeypatch.setattr(cli, 'OpenAIChatModel', lambda c: seen.setdefault('cfg', c) and ScriptedModel(
-        [step(call('finish', summary='ok', result='keine_aenderung_noetig'))] * 3))
+        [step(call('finish', summary='ok', result='no_change_needed'))] * 3))
     assert main(['resume', 'last', 'continue', '--config', str(path), '--state-dir', state, '--quiet']) == 0
     assert seen['cfg'].profile == 'qwen38-stock'
     assert main(['resume', 'last', 'continue', '--config', str(path), '--state-dir', state, '--quiet',
@@ -257,14 +257,14 @@ def test_resume_keeps_the_session_profile(tmp_path, repo, env_key, monkeypatch, 
     run.write_text(json.dumps(data))
     seen.clear()
     assert main(['resume', 'last', 'continue', '--config', str(path), '--state-dir', state, '--quiet']) == 0
-    assert seen['cfg'].profile == '' and seen['cfg'].base_url == 'http://127.0.0.1:18030/v1'
+    assert seen['cfg'].profile == '' and seen['cfg'].base_url == TEST_BASE_URL
 
 
 # ---- streaming ------------------------------------------------------------------------------
 SCRIPT = [Raw('<think>I read calc.py first.</think>\n' + xml_call('read_file', path='calc.py')),
           Raw('<think>add subtracts.</think>\n' + xml_call('edit_file', path='calc.py', old_string='    return a - b',
                                                               new_string='    return a + b')),
-          Raw('<think>done</think>\n' + xml_call('finish', summary='add fixed', result='geaendert'))]
+          Raw('<think>done</think>\n' + xml_call('finish', summary='add fixed', result='changed'))]
 
 
 @pytest.mark.parametrize('key', ['reasoning_content', 'reasoning'])
@@ -334,7 +334,7 @@ def test_example_config_ships_the_example_profiles(monkeypatch):
 
 
 def test_headless_run_refuses_a_profile_whose_checkpoint_is_not_loaded(tmp_path, repo, env_key, capsys):
-    server = FakeQwen(lambda b, i: Raw(xml_call('finish', summary='x', result='keine_aenderung_noetig')), models=[
+    server = FakeQwen(lambda b, i: Raw(xml_call('finish', summary='x', result='no_change_needed')), models=[
         {'id': 'qwen3.8-27b', 'root': QWEN_ROOT_UNC, 'max_model_len': 150000},
         {'id': 'qwen3.8-27b-uncensored', 'root': QWEN_ROOT_UNC, 'max_model_len': 150000}])
     try:

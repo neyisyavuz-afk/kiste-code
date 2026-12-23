@@ -2,8 +2,7 @@
 
 Taken over from Hermes-Agent (MIT, © 2025 Nous Research): ``hermes_cli/cli_panel.py`` (``_Panel``),
 ``hermes_cli/cli_render.py`` (``_panel_box_width``, ``_wrap_panel_text``, panel line helpers),
-``hermes_cli/cli_tui_wrap.py`` (``_prefix_wrapped_rows``), the viewport rule of
-``hermes_cli/cli_model_switch_mixin.py`` (``_compute_model_picker_viewport``) and the layout rules of
+``hermes_cli/cli_tui_wrap.py`` (``_prefix_wrapped_rows``) and the layout rules of
 ``hermes_cli/cli_tui_mixin.py`` (approval panel: title, command and choices always render, the
 description is cut first; scroll list panel with ``❯`` cursor and 1–9 quick-select labels).
 Reduced to what kcode needs: no skins, no i18n catalog, the terminal size comes from the app.
@@ -30,10 +29,11 @@ def wrap_panel_text(text: str, width: int, subsequent_indent: str = '', *, keep_
     """Each source line wraps on its own: a newline inside a row would break the right border."""
     kw = (dict(replace_whitespace=False, drop_whitespace=False) if keep_ws
           else dict(break_long_words=True, break_on_hyphens=False))
-    parts = text.expandtabs(4).splitlines() or ['']
-    wrapped = [row for part in parts
-               for row in (textwrap.wrap(part, width=max(8, width), subsequent_indent=subsequent_indent, **kw) or [''])]
-    return wrapped or ['']
+    out: list[str] = []
+    for part in text.expandtabs(4).splitlines() or ['']:
+        rows = textwrap.wrap(part, width=max(8, width), subsequent_indent=subsequent_indent, **kw) or ['']
+        out += rows[:1] + [row[1:] if keep_ws and row.startswith(' ') else row for row in rows[1:]]  # the blank of the break
+    return out
 
 
 def prefix_wrapped_rows(label: str, width: int, first_prefix: str, indent: str) -> list[str]:
@@ -42,17 +42,17 @@ def prefix_wrapped_rows(label: str, width: int, first_prefix: str, indent: str) 
     return [(first_prefix if i == 0 else indent) + row for i, row in enumerate(rows)]
 
 
-def picker_viewport(selected: int, scroll_offset: int, n: int, term_rows: int, reserved: int = 8,
-                    chrome: int = 6, min_visible: int = 3) -> tuple[int, int]:
-    """(scroll_offset, visible) so ``selected`` stays on screen."""
-    max_visible = max(min_visible, term_rows - reserved - chrome)
-    if n <= max_visible:
-        return 0, n
-    if selected < scroll_offset:
-        scroll_offset = selected
-    elif selected >= scroll_offset + max_visible:
-        scroll_offset = selected - max_visible + 1
-    return max(0, min(scroll_offset, n - max_visible)), max_visible
+def picker_viewport(selected: int, scroll_offset: int, heights: list[int], room: int) -> tuple[int, int]:
+    """(scroll_offset, visible): the choices that fit into ``room`` rows, with ``selected`` among them."""
+    offset = min(scroll_offset, selected)
+    while offset < selected and sum(heights[offset:selected + 1]) > room:
+        offset += 1
+    while offset > 0 and sum(heights[offset - 1:]) <= room:  # no empty rows below the last choice
+        offset -= 1
+    visible = 1
+    while offset + visible < len(heights) and sum(heights[offset:offset + visible + 1]) <= room:
+        visible += 1
+    return offset, visible
 
 
 class Panel:
@@ -80,38 +80,52 @@ class Panel:
 
 
 def choice_panel(title: str, body: list[str], labels: list[str], selected: int, hint: str, state: dict,
-                 term_cols: int, term_rows: int, style: str = 'panel') -> list:
-    """Title, body (cut first when space is short), a scrolling choice list and a hint row."""
+                 term_cols: int, max_rows: int, style: str = 'panel') -> list:
+    """Title, body, a scrolling choice list and the hint, in at most ``max_rows`` rows (more only when not even one
+    choice fits). The body is cut first when space is short: the number of missing lines and its last line stay
+    visible, ``state['full']`` says where all of it is, and the first ``state['head']`` entries are not cut."""
     box = panel_box_width(title, body[:12] + labels + [hint], term_cols)
     inner = max(8, box - 2)
-    body_rows = [w for line in body for w in wrap_panel_text(line, inner, keep_ws=True)]
-    budget = max(4, term_rows - 7)  # header, status, rule, input, footer stay visible
-    keep = max(2, budget // 3)
-    if len(body_rows) > keep and state.get('keep_tail'):  # a log tail: the head line and the last lines stay
-        body_rows = body_rows[:1] + ['… (shortened, full text in the transcript)'] + body_rows[-max(1, keep - 2):]
-    elif len(body_rows) > keep:  # the end of the body is cut first (keep the command on top)
-        body_rows = body_rows[:max(1, budget // 3 - 1)] + ['… (shortened)']
-    wrapped = [prefix_wrapped_rows(label, inner - 5, '', '') for label in labels]
-    offset, visible = picker_viewport(selected, state.get('_scroll', 0), len(labels), term_rows)
-    while visible > 1 and len(body_rows) + 4 + sum(len(w) for w in wrapped[offset:offset + visible]) > budget:
-        visible -= 1
-        if selected >= offset + visible:
-            offset = selected - visible + 1
+    count = state.get('head', 0)
+    head, body_rows = ([w for line in part for w in wrap_panel_text(line, inner, keep_ws=True)] for part in (body[:count], body[count:]))
+    leads = [f'  {num_prefix(i)}. ' for i in range(len(labels))]
+    choices = [prefix_wrapped_rows(label, inner - len(lead), lead, ' ' * len(lead)) for lead, label in zip(leads, labels)]
+    heights = [len(rows) for rows in choices]
+    hint_rows = wrap_panel_text(hint, inner)
+    if sum(heights) > max_rows - 5:  # the choices may scroll: the hint says how many are left
+        hint_rows = wrap_panel_text(f'{hint} · ↓ {len(labels)} more', inner)
+    room = max_rows - 4 - len(hint_rows)  # the borders and the two blank rows
+    keep = max(3, max(room - sum(heights), room // 3) - len(head))
+
+    def cut(rows: list[str], keep: int, first: int) -> list[str]:
+        """At most ``keep`` rows: ``first`` ones, how many are missing, the last ones."""
+        if len(rows) <= keep:
+            return rows
+        note = lambda n: wrap_panel_text(f'… {n} more lines{", " + state["full"] if state.get("full") else ""}', inner)
+        shown = max(2, keep - len(note(len(rows))))
+        first = min(first, shown - 1)
+        return rows[:first] + note(len(rows) - shown) + rows[first - shown:]
+    if len(body_rows) > keep:  # blank lines go first
+        body_rows = [row for row in body_rows if row.strip()]
+    # The start of a command and its last line stay; of a log the line on top and its last lines.
+    body_rows = cut(body_rows, keep, 1 if state.get('keep_tail') else keep)
+    body_rows = cut(head, max(3, room - 1 - len(body_rows)), len(head)) + body_rows  # cut only when the window is too small
+    offset, visible = picker_viewport(selected, state.get('_scroll', 0), heights, max(1, room - len(body_rows)))
     state['_scroll'] = offset
-    choice_rows = []
-    for i in range(offset, min(offset + visible, len(labels))):
-        lead = f'❯ {num_prefix(i)}. ' if i == selected else f'  {num_prefix(i)}. '
-        for row in prefix_wrapped_rows(labels[i], inner - len(lead), lead, ' ' * len(lead)):
-            choice_rows.append((i, row))
-    if offset + visible < len(labels):
-        hint = f'{hint} · ↓ {len(labels) - offset - visible} more'
+    below = len(labels) - offset - visible
+    hint_rows = wrap_panel_text(f'{hint} · ↓ {below} more' if below else hint, inner)
     panel = Panel(f'class:{style}-border', box, title, f'class:{style}-title')
+    roomy = 4 + len(body_rows) + sum(heights[offset:offset + visible]) + len(hint_rows) <= max_rows  # else without blank rows
     for row in body_rows:
         panel.row(f'class:{style}-body', row)
-    if body_rows:
+    if body_rows and roomy:
         panel.blank()
-    for i, row in choice_rows:
-        panel.row(f'class:{style}-selected' if i == selected else f'class:{style}-choice', row)
-    panel.blank()
-    panel.row(f'class:{style}-hint', hint)
+    for i in range(offset, offset + visible):
+        for n, row in enumerate(choices[i]):
+            mark = '❯' + row[1:] if i == selected and n == 0 else row
+            panel.row(f'class:{style}-selected' if i == selected else f'class:{style}-choice', mark)
+    if roomy:
+        panel.blank()
+    for row in hint_rows:
+        panel.row(f'class:{style}-hint', row)
     return panel.close()

@@ -5,7 +5,8 @@ streamable HTTP and SSE, plus servers that ToolHive (`thv`) runs in containers. 
 the same as with Hermes:
 
 ```bash
-pip install -e '.[mcp]'      # mcp>=2.3 (as Hermes), PyYAML only for mcp_hermes
+pip install -e '.[mcp]'      # in a clone; mcp>=2.3 (as Hermes), PyYAML only for mcp_hermes
+pipx install --force 'kiste-code[tui,browser,mcp] @ git+https://github.com/neyisyavuz-afk/kiste-code'   # installed with pipx
 ```
 
 ## Basic rules
@@ -24,8 +25,13 @@ pip install -e '.[mcp]'      # mcp>=2.3 (as Hermes), PyYAML only for mcp_hermes
   `TERM`, `SHELL`, `TMPDIR`, `XDG_*`) plus their own `env`; `KCODE_API_KEY` and the like never. `${VAR}` in all values
   (`command`, `args`, `env`, `headers`, `url`, `cwd` …) is filled in from the human's own environment (never write a token into the file). In the trace and in `kcode config`, `env`/`headers` appear only as `***`; `kcode mcp list` shows
   the entries as written, without the filled-in values.
-- **Isolation:** MCP servers do not run in kcode's bwrap sandbox. For isolation use ToolHive (containers, network and file
-  rights per profile).
+  Commands see your environment, so also such a variable. If you do not want that, use a variable of its own for the
+  server and list its name in your configuration: `sandbox_hide_env = ["GITHUB_MCP_TOKEN"]` (names, also with `*`; a
+  project may only add to the list). The server still gets the value.
+- **Isolation:** MCP servers do not run in kcode's bwrap sandbox and keep their own network, also with
+  `sandbox_network = false`. For isolation use ToolHive (containers, network and file rights per profile).
+- **Programs from the project:** a stdio server starts in the repository. `npx`, `python -m` and the like prefer what lies
+  there, so for a server that does not belong to the project give an absolute `command` or set `cwd` to another folder.
 
 ## Configuration
 
@@ -61,7 +67,7 @@ GitHub: `kcode mcp add-github` adds the official [`github-mcp-server`](https://g
 – `--via binary` (in the PATH), `docker` (`ghcr.io/github/github-mcp-server`), `thv` (ToolHive workload `github`) or
 `http` (remote server `https://api.githubcopilot.com/mcp/`); default: the first one available. Always read-only
 (`--read-only`, `GITHUB_READ_ONLY=1` or the header `X-MCP-Readonly`), except with `--write`, and with a small `include`
-list (issues, PRs, code search, workflow runs/logs). For daily work kcode's built-in `github` tool via `gh` (README, section *GitHub*) is usually enough; it does not put the schema of a foreign server into every request.
+list (issues, PRs, code search, workflow runs/logs). For daily work kcode's built-in `github` tool is usually enough (it uses `gh`, once you are logged in with `gh auth login`); it does not put the schema of a foreign server into every request.
 
 ```bash
 kcode mcp list                                  # configured servers + running ToolHive servers

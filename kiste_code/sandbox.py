@@ -19,11 +19,13 @@ running a downloaded script.
   ``/tmp`` is ordinary work only for what this session created itself (or what does not exist).
 * Network off: one local network namespace per session (``LocalNet``) for commands, background
   processes and the browser, so localhost works between them and nothing outside is reachable.
-* Sandbox (bubblewrap, when available): system read-only, repository, ``/tmp`` and the usual
-  toolchain directories writable, so builds and installs behave as without a sandbox. ``.git`` is a
+* Sandbox (bubblewrap, when available): system read-only, repository, temporary folders and the usual
+  toolchain caches writable, so builds and installs behave as without a sandbox. The Git data is a
   mount point (cannot be swapped), its hooks are read-only, and after each command a guard reverts
-  ``.git/config`` entries that would execute commands outside the sandbox (``core.fsmonitor``,
-  ``core.pager``, aliases with ``!``, filters …) and a planted ``commondir``.
+  config entries that would execute programs outside the sandbox (``gitguard``). kcode's own programs are
+  looked up outside everything a command can write to (``trust_path``), and its git calls that read files
+  run in the sandbox themselves (``Workspace.confine``).
+* Without bubblewrap only the command check is left; it then also asks for writes outside the repository.
 * ``sudo`` (approved or granted) runs outside the sandbox with the user's terminal, so sudo asks for
   the password there itself; kcode never sees, stores or logs it.
 
@@ -31,12 +33,12 @@ Patterns are adapted from Hermes-Agent ``tools/approval_detection.py`` (``DANGER
 """
 from __future__ import annotations
 
+import fnmatch
 import glob
 import json
 import os
 import re
 import select
-import shlex
 import shutil
 import signal
 import subprocess
@@ -44,15 +46,20 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Optional
 
-from .permissions import ESCALATION
+from .gitguard import git_dirs, git_guard, module_dirs, own_git  # noqa: F401  (git_guard: used through this module)
+from .permissions import chained, escalates, executed_text, hard_block, is_readonly, shortened
+from .shellread import Command, Script, Word, every, program, read, skip_options, started
 
-# ``git`` with its global options (``-C dir``, ``-c key=val``, ``--no-pager``) before the subcommand.
-_GIT = r'\bgit(?:\s+-[Cc]\s+\S+|\s+--[\w-]+(?:=\S+)?)*\s+'
+_WORD = r'(?:"(?:\\.|[^"\\])*"|\'[^\']*\'|\\.|[^\s"\'\\;|&()<>`])+'  # one shell word, quotes included
+# ``git`` with its global options (``-C "my dir"``, ``-c key="a b"``, ``--no-pager``) before the subcommand.
+_GIT = (r'\bgit(?:\s+(?:-[Cc]|--git-dir|--work-tree|--namespace)\s+' + _WORD + r'|\s+--[\w-]+(?:=' + _WORD
+        + r')?|\s+-[pP])*\s+')
 _END = r'(?![\w-])'
 _ARGS = r'[^\n;&|]*'  # the rest of one simple command
 _CMD = r'(?:^|[;&|(`\n]\s*|\$\(\s*|\bxargs\s+(?:-\S+\s+)*|\bexec\s+|\bnohup\s+|\btime\s+|\benv\s+(?:\w+=\S*\s+)*)'  # command position
@@ -72,6 +79,8 @@ GRANTS = {
     'github': 'publish on GitHub (create/merge a PR, issue, comment, release, start a workflow)',
     'all': 'everything (except deny_commands)',
 }
+_ALONE = r'(?=\s*(?:$|[\n;&|)]|\d?>))'  # nothing but a redirection behind it
+_WORKTREE = 'git worktree remove --force discards the changes in it'
 # (pattern, reason, safe alternative, grant)
 RISKY_PATTERNS: list[tuple[str, str, str, str]] = [
     (_GIT + r'stash' + _END + r'(?!\s+(list|show)' + _END + r')', 'git stash hides changes',
@@ -89,20 +98,24 @@ RISKY_PATTERNS: list[tuple[str, str, str, str]] = [
     (_GIT + r'push' + _END + _ARGS + r'(\s-f' + _END + r'|\s--force|\s\+\S)', 'git push --force overwrites the remote',
      'a normal push after talking it through', 'force-push'),
     (_GIT + r'push' + _END, 'git push publishes commits', 'leave the changes in the working tree; the human decides', 'push'),
-    (_GIT + r'(commit|tag)' + _END, 'git commit/tag creates commits', 'leave the changes in the working tree; the human commits',
+    (_GIT + r'(commit(?!\s+--help' + _END + r')(?!\s+--dry-run' + _END + r'(?!(?s:.*)no-d))|tag(?!\s*(?:[;&|\n)]|$)|\s+(?:-l|--list|-n\d*|--sort\S*|--contains|--points-at|--merged)' + _END + r'))' + _END, 'git commit/tag creates commits', 'leave the changes in the working tree; the human commits',
      'commit'),
-    (_GIT + r'(rebase|merge|cherry-pick|revert|am|filter-branch|filter-repo|gc|update-ref|worktree\s+remove|reflog\s+(?:expire|delete))' + _END,
+    (_GIT + r'(rebase|merge|cherry-pick|revert|am|filter-branch|filter-repo|gc|update-ref|reflog\s+(?:expire|delete))' + _END
+     + r'(?!\s+--abort' + _ALONE + r')',
      'changes the history', 'leave the changes in the working tree; the human decides', 'history'),
+    (_GIT + r'worktree\s+remove' + _END + _ARGS + r'\s(-f+|--force)' + _END, _WORKTREE,
+     'git worktree remove (keeps a worktree with changes)', 'discard'),
     (_GIT + r'branch' + _END + _ARGS + r'\s(?-i:-D|-f|--force)' + _END, 'git branch -D deletes a branch', 'leave the branch as it is',
      'history'),
-    (ESCALATION.pattern, 'root rights', 'work without root or ask the human', 'sudo'),
     # every gh call that is not a known reading one (view/list/status/checks/diff/log, search, api GET)
     (r'(?:^|[^\w.-])gh\s+(?!api\b|status\b|search\b|browse\b|help\b|version\b|--version\b|auth\s+status\b|'
-     r'[\w-]+\s+(?:view|list|status|checks|diff|log|watch)\b)[\w-]+'
+     r'[\w-]+\s+(?:view|list|status|checks|diff|log|watch|clone|download|checkout|co)\b)[\w-]+'
      r'|(?:^|[^\w.-])gh\s+api\b[^\n;&|]*(-X\s*|--method[=\s]+)(POST|PATCH|PUT|DELETE)\b'
      r'|(?:^|[^\w.-])gh\s+api\b[^\n;&|]*\s(-f|-F|--field|--raw-field|--input)\s',
      'publishes or changes on GitHub in the human\'s name', 'github action=… to read; publishing after talking it through',
      'github'),
+    (r'(?:^|[^\w.-])gh\s+[\w-]+\s+(?:clone|download|checkout|co)\b', 'gets files or a branch from GitHub',
+     'git clone or git fetch', 'github'),
     (_CMD + r'(systemd-run|machinectl|pkexec)\b', 'command outside the sandbox via the system service',
      'run it directly in the repository', 'system'),
     (r'(^|[;&|]\s*)mkfs\b|(^|[;&|]\s*)dd\s+[^\n]*of=/dev/|>\s*/dev/(sd|nvme|hd)', 'write access to a disk',
@@ -117,8 +130,9 @@ RISKY_PATTERNS: list[tuple[str, str, str, str]] = [
     (r'\b(pip|pip3|npm|pnpm|yarn|cargo)\s+(install|add|uninstall|remove|i)\b[^\n]*(\s-g\b|--global\b|--user\b|--break-system-packages)',
      'global package install', 'use a virtual environment/project folder', 'global-install'),
 ]
+_GIT_LONG = ('--force', '--hard', '--merge', '--keep', '--discard-changes')
+_GIT_OPTION = re.compile(r'(?<=\s)--[a-z]+(?:-[a-z]*)*(?=[\s;&|)]|$)')
 _COMPILED = [(re.compile(p, re.I), reason, alt, grant) for p, reason, alt, grant in RISKY_PATTERNS]
-_SEGMENTS = re.compile(r'\|\||&&|[;|&\n()`]|\$\(|[<>]\(')
 
 
 @dataclass
@@ -129,59 +143,66 @@ class Finding:
     key: str  # what an "always" approval covers: reason + matched words
 
 
-def _words(segment: str) -> list[str]:
-    try:
-        return shlex.split(segment)
-    except ValueError:
-        return segment.split()
+_DELETES = ('rm', 'rmdir', 'shred', 'unlink')
+_VALUED = {'touch': 'rdt', 'mkdir': 'm', 'install': 'mogt', 'sed': 'efl', 'cp': 'tS', 'ln': 'tS', 'mv': 'tS', 'truncate': 'rs'}
 
 
-# Words before the command proper: wrappers, and shell keywords that open a block (``do rm -rf …``).
-_PREFIXES = ('sudo', 'command', 'nice', 'time', 'nohup', 'exec', 'doas', 'do', 'then', 'else', '{', '!')
-
-
-def _strip_prefix(words: list[str]) -> list[str]:
-    while words and (words[0] in _PREFIXES or ('=' in words[0] and not words[0].startswith('-'))):
-        words = words[1:]
-    return words
+def _written(words: list[str]) -> list[str]:
+    """The paths a simple command writes to (what a first look at its arguments tells; best effort)."""
+    name, args = words[0], words[1:]
+    plain, rest = [], args
+    while rest:
+        if rest[0].startswith('-') and rest[0] != '-':
+            rest = skip_options(rest, _VALUED.get(name, ''))
+        else:
+            plain, rest = [*plain, rest[0]], rest[1:]
+    into = [args[i + 1] for i, w in enumerate(args[:-1]) if name in ('cp', 'ln', 'install', 'mv') and re.fullmatch(r'-\w*t', w)]
+    if name in ('tee', 'touch', 'mkdir', 'truncate', 'chmod', 'chown', 'chgrp', 'mv'):
+        return plain + into
+    if name in ('cp', 'ln', 'install', 'rsync'):
+        return into or (plain[-1:] if len(plain) > 1 else [])
+    if name == 'sed' and any(re.match(r'-[A-Za-z]*i|--in-place', w) for w in args):
+        given = any(re.match(r'-[A-Za-z]*[ef]$|--(expression|file)', w) for w in args)
+        return plain if given else plain[1:]  # the first argument is the script
+    if name == 'dd':
+        return [w[3:] for w in args if w.startswith('of=')]
+    if name in ('curl', 'wget'):
+        long = '--output' if name == 'curl' else '--output-document'
+        short = '-o' if name == 'curl' else '-O'
+        return [args[i + 1] for i, w in enumerate(args[:-1]) if w in (short, long)] + [
+            w.split('=', 1)[1] for w in args if w.startswith(long + '=')]
+    return []
 
 
 def _find_paths(words: list[str]) -> list[str]:
-    paths = []
+    paths, follow = [], ''
     for w in words[1:]:
-        if w.startswith(('-', '(', '!')):
+        if w in ('-H', '-L', '-P') and not paths:
+            follow = '/' if w != '-P' else ''  # a path that is a link is searched like the folder it names
+        elif w.startswith(('-', '(', '!')):
             break
-        paths.append(w)
+        else:
+            paths.append(w if w.endswith('/') else w + follow)
     return paths or ['.']
 
 
 # A path that ``mktemp`` (without -u) created earlier in the same command: new and the session's
 # own. Stands for the value of the variable it was assigned to; the NUL cannot appear in a command.
 _MKTEMP_ROOT = Path('/\0kch-mktemp')
-_ASSIGN_OPEN = re.compile(r'^(?:(?:export|local|declare|readonly)\s+)?([A-Za-z_]\w*)=["\']?$')
 _ASSIGN = re.compile(r'^([A-Za-z_]\w*)=(.*)$', re.S)
 _VAR = re.compile(r'\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)')
 _REBIND = re.compile(r'\s*(read|unset|mapfile|readarray|getopts|printf|for|select|declare|local|export|typeset|let)\b')
-# Exactly NAME=$(mktemp [options]) (or the backtick / quoted form), nothing else in the substitution
-# and nothing attached after it: only then is the value the new path itself.
-_MKTEMP_OPTS = r'((?:\s+[-\w.%/=,+]+)*)'
-_MKTEMP_ASSIGN = re.compile(r'(?<![\w$])([A-Za-z_]\w*)=(?:\$\(\s*mktemp' + _MKTEMP_OPTS + r'\s*\)|`\s*mktemp'
-                            + _MKTEMP_OPTS + r'\s*`|"\$\(\s*mktemp' + _MKTEMP_OPTS + r'\s*\)")(?=[\s;&|]|$)')
+# Options of mktemp with which the new path is its own; $TMPDIR may be part of the template.
+_MKTEMP_OPTION = re.compile(r'(?:[-\w.%/=,+]|\$TMPDIR\b|\$\{TMPDIR(?::?-[\w./]*)?\})+')
 
 
-def _mark_mktemp(command: str) -> str:
-    """The command with every exact ``NAME=$(mktemp …)`` replaced by a literal assignment of a
-    sentinel path (mktemp creates a new, unique path; ``-u`` only prints a name and is left as is)."""
-    made = 0
-
-    def mark(m: re.Match) -> str:
-        nonlocal made
-        opts = (m.group(2) or m.group(3) or m.group(4) or '').split()
-        if any(re.match(r'-[A-Za-z]*u', o) or o == '--dry-run' for o in opts):
-            return m.group(0)
-        made += 1
-        return f'{m.group(1)}={_MKTEMP_ROOT}/\0{made}'
-    return _MKTEMP_ASSIGN.sub(mark, command)
+def _new_by_mktemp(word: Word) -> bool:
+    """Exactly ``NAME=$(mktemp [options])``: only then the value is the new path itself (``-u`` only prints a name)."""
+    if [script.source for script in word.inner] != [word.partition('=')[2]] or len(word.inner[0].parts) != 1:
+        return False
+    made = word.inner[0].commands[0] if word.inner[0].commands else Command()
+    return made.words[:1] == ['mktemp'] and not made.redirects and all(
+        _MKTEMP_OPTION.fullmatch(w) and not re.match(r'-[A-Za-z]*u', w) and not shortened(w, '--dry-run') for w in made.words[1:])
 
 
 def _expand(word: str, values: dict) -> Optional[str]:
@@ -202,42 +223,61 @@ def _expand(word: str, values: dict) -> Optional[str]:
     return None if missing or '$' in out else out
 
 
-def _delete_targets(command: str, repo: Path) -> list[tuple[str, str, bool, Optional[Path]]]:
-    """(as written, resolved, whole, base) of every deletion: ``rm``/``rmdir``/``shred``/``unlink``,
-    ``find … -delete`` / ``-exec rm``, ``… | xargs rm``. Variables assigned earlier in the same
-    command are filled in (``d=$(mktemp -d) && rm -rf $d``); an unknown one stays as written.
-    ``whole`` = the path itself goes (rm), not only matches below it (find). ``base`` is the working
-    directory the path is relative to (after ``cd``); None = unknown."""
+def _targets(script: Script, base: Optional[Path], values: Optional[dict] = None) -> tuple[
+        list[tuple[str, str, bool, Optional[Path]]], list[tuple[str, str, Optional[Path]]], list[str]]:
+    """Every deletion as (as written, resolved, whole, base) – ``rm``/``rmdir``/``shred``/``unlink``,
+    ``find … -delete`` / ``-exec rm``, ``… | xargs rm``, also inside ``bash -c "…"`` –, every other write
+    as (as written, resolved, base), and the path of every worktree removed with --force. Variables assigned
+    earlier in the same command are filled in (``d=$(mktemp -d) && rm -rf $d``); an unknown one stays as written.
+    ``whole`` = the path itself goes (rm), not only matches below it (find). ``base`` is the working directory the
+    path is relative to (after ``cd``); None = unknown."""
     out: list[tuple[str, str, bool, Optional[Path]]] = []
-    base: Optional[Path] = repo
+    writes: list[tuple[str, str, Optional[Path]]] = []
+    worktrees: list[str] = []
+    values = dict(values or {})  # None = assigned, but to something unknown
+    around: list[tuple[Optional[Path], dict]] = []  # what holds outside of "( … )"
     previous: list[str] = []
-    values: dict[str, Optional[str]] = {}  # None = assigned, but to something unknown
-    pending = ''  # NAME= directly before a command substitution: its value is unknown
 
     def target(word: str) -> tuple[str, str]:
         resolved = _expand(word, values) if '$' in word else word
         return word, word if resolved is None else resolved
-    for segment in _SEGMENTS.split(_mark_mktemp(command)):
-        opened = _ASSIGN_OPEN.match(segment.strip())
-        if pending:
-            values[pending] = None
-            pending = ''
-        if opened:
-            pending = opened.group(1)
+
+    def within(inner: Script, known: dict) -> None:
+        found = _targets(inner, base, known)
+        out.extend(found[0])
+        writes.extend(found[1])
+        worktrees.extend(found[2])
+    for part in script.parts:
+        if part == '(':
+            around.append((base, dict(values)))
+        elif part == ')' and around:
+            base, values = around.pop()
+        if isinstance(part, str):
             continue
-        words = _words(segment)
+        for inner in part.inner:
+            within(inner, values)
+        for run in part.runs:
+            within(run, {})
+        writes += [(*target(to), base) for op, to in part.redirects
+                   if '>' in op and to != '/dev/null' and not (op == '>&' and re.fullmatch(r'\d*-?', to)) and not to.inner]
+        words = part.words
         declared = words[1:] if words and words[0] in ('export', 'local', 'declare', 'readonly') else words
         assigns = [_ASSIGN.match(w) for w in declared]
         if assigns and all(assigns):
-            for m in assigns:  # a plain assignment (no command after it): remembered for later words
-                values[m.group(1)] = _expand(m.group(2), values) if m.group(2) else None
+            for m, word in zip(assigns, declared):  # a plain assignment (no command after it): remembered for later words
+                new = f'{_MKTEMP_ROOT}/\0{len(values) + 1}' if _new_by_mktemp(word) else _expand(m.group(2), values)
+                values[m.group(1)] = new if new and not new.startswith('(') else None
             continue
-        rebinds = _REBIND.match(segment)
-        for name in list(values):
-            if re.search(rf'(?<![\w$]){name}\+?=', segment) or (
-                    rebinds and re.search(rf'(?<![\w${{/.-]){name}(?![\w/.-])', segment)):
+        text = ' '.join(words)
+        rebinds = _REBIND.match(text)
+        prints = not part.inner and bool(words) and (  # echo "dir=$dir" assigns nothing
+            words[0] == 'echo' or (words[0] == 'printf' and len(words) > 1 and words[1][:1] not in ('-', '$')))
+        for name in [] if prints else list(values):
+            if re.search(rf'(?<![\w$]){name}\+?=', text) or (
+                    rebinds and re.search(rf'(?<![\w${{/.-]){name}(?![\w/.-])', text)):
                 values[name] = None  # set another way (read, unset, for, printf -v, +=, …): unknown now
-        words = _strip_prefix(words)
+        deletes = any(name in _DELETES for name, *_ in started(words))
+        words = program(words)
         if not words:
             continue
         if words[0] in ('cd', 'pushd'):
@@ -249,25 +289,27 @@ def _delete_targets(command: str, repo: Path) -> list[tuple[str, str, bool, Opti
                 path = Path(os.path.expanduser(resolved))
                 base = Path(os.path.normpath(path if path.is_absolute() else base / path))
         elif words[0] == 'xargs':
-            rest = _strip_prefix([w for w in words[1:] if not w.startswith('-')])
-            if rest and rest[0] in ('rm', 'rmdir', 'shred', 'unlink'):
+            if deletes:
                 if previous and previous[0] == 'find':
                     out += [(*target(p), False, base) for p in _find_paths(previous)]
                 else:
                     out.append(('(input from xargs)', '(input from xargs)', True, None))
-        elif words[0] in ('rm', 'rmdir', 'shred', 'unlink'):
+        elif words[0] in _DELETES:
             out += [(*target(w), True, base) for w in words[1:] if not w.startswith('-')]
-        elif words[0] == 'find' and ('-delete' in words or any(
-                w in ('-exec', '-execdir', '-ok') and i + 1 < len(words) and words[i + 1] in ('rm', 'rmdir', 'shred')
-                for i, w in enumerate(words))):
+        elif words[0] == 'find' and ('-delete' in words or deletes):
             out += [(*target(p), False, base) for p in _find_paths(words)]
+        elif words[0] == 'git':
+            sub, args = _git_words(words)
+            if sub == 'worktree' and args[:1] == ['remove'] and any(re.fullmatch(r'-f+|--force', w) for w in args):
+                worktrees += [target(w)[1] for w in args[1:] if not w.startswith('-')]
+        else:
+            writes += [(*target(w), base) for w in _written(words)]
         previous = words
-    return out
+    return out, writes, worktrees
 
 
-def _git_words(segment: str) -> tuple[str, list[str]]:
+def _git_words(words: list[str]) -> tuple[str, list[str]]:
     """(subcommand, its arguments) of a git command, else ('', [])."""
-    words = _strip_prefix(_words(segment))
     if not words or words[0] != 'git':
         return '', []
     rest = words[1:]
@@ -276,9 +318,9 @@ def _git_words(segment: str) -> tuple[str, list[str]]:
     return (rest[0], rest[1:]) if rest else ('', [])
 
 
-def _checkout_path(segment: str, repo: Path) -> Optional[str]:
+def _checkout_path(words: list[str], repo: Path) -> Optional[str]:
     """``git checkout [rev] <path>`` (no ``--``) also overwrites the file: which path, if any."""
-    sub, args = _git_words(segment)
+    sub, args = _git_words(words)
     if sub != 'checkout' or any(w in ('-b', '-B', '--orphan') for w in args):
         return None
     for word in args:
@@ -287,9 +329,9 @@ def _checkout_path(segment: str, repo: Path) -> Optional[str]:
     return None
 
 
-def _reset_commit(segment: str, repo: Path) -> Optional[str]:
+def _reset_commit(words: list[str], repo: Path) -> Optional[str]:
     """``git reset <commit>`` moves the branch (history); ``git reset [HEAD] <path>`` only unstages."""
-    sub, args = _git_words(segment)
+    sub, args = _git_words(words)
     if sub != 'reset' or '--' in args:
         return None
     words = [w for w in args if not w.startswith('-')]
@@ -298,9 +340,8 @@ def _reset_commit(segment: str, repo: Path) -> Optional[str]:
     first = words[0]
     if (repo / first).exists():
         return None
-    if re.search(r'[~^]|^[0-9a-f]{7,40}$|^@', first) or subprocess.run(
-            ['git', '-c', 'core.fsmonitor=false', 'rev-parse', '-q', '--verify', first + '^{commit}'], cwd=repo,
-            capture_output=True).returncode == 0:
+    if re.search(r'[~^]|^[0-9a-f]{7,40}$|^@', first) or own_git(
+            ['rev-parse', '-q', '--verify', first + '^{commit}'], repo).returncode == 0:
         return first
     return None
 
@@ -308,10 +349,9 @@ def _reset_commit(segment: str, repo: Path) -> Optional[str]:
 _CONTAINER = re.compile(r'^(docker|podman|nerdctl)$')
 
 
-def _container_risk(segment: str, repo: Path, allowed: list[Path]) -> Optional[str]:
+def _container_risk(words: list[str], repo: Path, allowed: list[Path]) -> Optional[str]:
     """A container with host privileges or a host directory outside the repository is root on the
     machine (docker group). Ordinary container use (compose up, run with the repo mounted) is fine."""
-    words = _strip_prefix(_words(segment))
     if not words or not _CONTAINER.match(words[0]):
         return None
     for i, w in enumerate(words):
@@ -330,8 +370,9 @@ def _container_risk(segment: str, repo: Path, allowed: list[Path]) -> Optional[s
             m = re.search(r'(?:source|src)=([^,]+)', text)
             spec = m.group(1) if m else None
         if spec:
-            spec = re.sub(r'^\$\{?PWD\}?', str(repo), spec)
-        if spec and (spec.startswith(('/', '~', '.', '$')) and _outside(spec, repo, allowed, False, repo)):
+            spec = re.sub(r'^(?:\$\{?PWD\}?|\$\(pwd\))', lambda _: str(repo), spec)
+        if spec and (spec.startswith(('/', '~', '.', '$')) and _outside(
+                spec if spec.endswith('/') else spec + '/', repo, allowed, False, repo, shown=spec)):
             return f'{w} {spec}'
     return None
 
@@ -356,13 +397,35 @@ def _nothing_there(full: Path) -> bool:
     return not _matches(full)
 
 
+def _real_places(target: str, base: Path) -> set[Path]:
+    """Where a deletion really happens when folders on the way are links. The last name itself is not followed (rm
+    removes a link, not what it names) unless "/" or "." comes behind it."""
+    joined = os.path.join(base, os.path.expanduser(target))
+    places = set()
+    for match in [joined, *(glob.glob(joined) if glob.has_magic(joined) else [])]:
+        folder, name = os.path.split(match)
+        places.add(Path(os.path.realpath(match)) if name in ('', '.', '..') else Path(os.path.realpath(folder)) / name)
+    return places
+
+
 def _outside(target: str, repo: Path, allowed: list[Path], whole: bool = True,
              base: Optional[Path] = None, own_temp: Optional[Callable[[Path], bool]] = None,
              shown: str = '') -> Optional[str]:
-    """Why deleting ``target`` is not ordinary work inside the repository (None = fine).
-    ``own_temp`` says whether a path below a temp root was created by this session; ``shown`` is
+    """Why deleting ``target`` is not ordinary work inside the repository (None = fine), as it is written and where
+    links lead. ``own_temp`` says whether a path below a temp root was created by this session; ``shown`` is
     the target as written (before variables were filled in)."""
     shown = shown or target
+    why = _outside_as_written(target, repo, allowed, whole, base, own_temp, shown)
+    if why or '\0' in f'{base}{target}':  # below what mktemp made
+        return why
+    roots = [Path(os.path.realpath(root)) for root in (repo, *allowed)]
+    whys = (_outside_as_written(str(place), roots[0], roots[1:], whole, None, own_temp, f'{shown} → {place}')
+            for place in sorted(_real_places(target, base or repo)))
+    return next(filter(None, whys), None)
+
+
+def _outside_as_written(target: str, repo: Path, allowed: list[Path], whole: bool, base: Optional[Path],
+                        own_temp: Optional[Callable[[Path], bool]], shown: str) -> Optional[str]:
     if '$' in target or '`' in target:
         return f'{shown} (variable, target unknown)'
     path = Path(os.path.expanduser(target))
@@ -393,32 +456,69 @@ def _outside(target: str, repo: Path, allowed: list[Path], whole: bool = True,
     return f'{target} (outside the repository)'
 
 
+def _own_worktree(path: str, repo: Path, own_temp: Optional[Callable[[Path], bool]]) -> bool:
+    """A worktree this session made in a temp folder: removing it is cleaning up, like rm -rf there. Only for a full
+    path: git also takes the name of a worktree that lies somewhere else."""
+    return path.startswith('/') and not Path(os.path.normpath(path)).is_relative_to(repo) and not _outside(
+        path, repo, [], own_temp=own_temp)
+
+
+def _writes_outside(resolved: str, repo: Path, allowed: list[Path], base: Optional[Path]) -> Optional[Path]:
+    """The path when a write lands outside the repository, temp folders and granted places. An unknown target
+    (a variable from outside the command) is no finding: this is a check for the usual case, not a barrier."""
+    path = Path(os.path.expanduser(resolved))
+    if '$' in resolved or '`' in resolved or '\0' in resolved or (base is None and not path.is_absolute()):
+        return None
+    full = Path(os.path.normpath(path if path.is_absolute() else (base or repo) / path))
+    real = Path(os.path.realpath(full))
+    if full.is_relative_to('/dev') or any(real.is_relative_to(os.path.realpath(root)) for root in (repo, *TEMP_ROOTS, *allowed)):
+        return None
+    return full
+
+
 def risky_findings(command: str, repo: Optional[Path] = None, allowed: Optional[list[Path]] = None,
-                   own_temp: Optional[Callable[[Path], bool]] = None) -> list[Finding]:
+                   own_temp: Optional[Callable[[Path], bool]] = None, writes: bool = False) -> list[Finding]:
     """Every risky part of a command (pattern matches, deletions outside the repository, file
-    checkouts, branch resets, privileged containers)."""
-    force = '|force' if re.search(r'\s(-f|--force\S*)(?=\s|$)', command) else ''
+    checkouts, branch resets, privileged containers). ``writes``: other writes outside the repository too – without
+    the sandbox, which has everything else read-only, the human is asked instead."""
+    # git takes a shortened option (--forc) for the long one: written out before the patterns are matched
+    text = _GIT_OPTION.sub(lambda m: next((o for o in _GIT_LONG if shortened(m[0], o)), m[0]), executed_text(command))
+    script = read(command)
+    force = '|force' if re.search(r'\s(-f|--force\S*)(?=\s|$)', text) else ''
     found = []
+    if script.unclear:
+        found.append(Finding(f'kcode cannot tell for sure what this command runs ({script.unclear})',
+                             'write it in simpler steps', 'all', f'unclear|{command}'))
+    found += [Finding('root rights', 'work without root or ask the human', 'sudo', f'root rights|{name}{force}') for name in escalates(command)]
     for pattern, reason, alt, grant in _COMPILED:
-        for m in pattern.finditer(command):
+        for m in pattern.finditer(text):
             found.append(Finding(reason, alt, grant, f'{reason}|{" ".join(m.group(0).split())[:60]}{force}'))
     if repo is None:
         return found
     allowed = allowed or []
-    for segment in _SEGMENTS.split(command):
-        path = _checkout_path(segment, repo)
+    for words in (program(c.words) for c in every(script)):
+        path = _checkout_path(words, repo)
         if path:
             found.append(Finding(f'git checkout of a file discards its changes ({path})',
                                  'edit_file for the spot', 'discard', f'checkout|{path}'))
-        commit = _reset_commit(segment, repo)
+        commit = _reset_commit(words, repo)
         if commit:
             found.append(Finding(f'git reset to {commit} moves the branch', 'leave the history as it is', 'history',
                                  f'reset|{commit}'))
-        container = _container_risk(segment, repo, allowed)
+        container = _container_risk(words, repo, allowed)
         if container:
             found.append(Finding(f'container with rights on the machine ({container})',
                                  'mount only the repository, no host privileges', 'system', f'container|{container}'))
-    for target, resolved, whole, base in _delete_targets(command, repo):
+    deleted, written, worktrees = _targets(script, repo)
+    for shown, resolved, base in written if writes else []:
+        full = _writes_outside(resolved, repo, allowed, base)
+        if full is not None:
+            found.append(Finding(f'writes outside the repository ({shown})', 'write inside the repository or below /tmp',
+                                 f'outside:{full}', f'Write|{full}'))
+    forced = [f for f in found if f.reason == _WORKTREE]
+    if forced and len(forced) == len(worktrees) and all(_own_worktree(path, repo, own_temp) for path in worktrees):
+        found = [f for f in found if f not in forced]
+    for target, resolved, whole, base in deleted:
         why = _outside(resolved, repo, allowed, whole, base, own_temp, shown=target)
         if why:
             found.append(Finding(f'Delete: {why}', 'delete only files inside the repository', 'delete-outside',
@@ -452,12 +552,10 @@ def risky_keys(command: str, repo: Optional[Path] = None) -> set[str]:
     return {f.key for f in risky_findings(command, repo)}
 
 
-_CHAINED = re.compile(r'[;&|`\n]|\$\(|[<>]\(')
-
 # ---- grants from the human ---------------------------------------------------------------------
 _PERMIT = re.compile(r'\b(du darfst|darfst|dürfen|darf|erlaubt|erlaube|erlaubnis|freigegeben|ist ok|ist okay|'
                      r'ist in ordnung|kannst ruhig|you may|you can|allowed|permission|go ahead|feel free|is fine|is ok)\b', re.I)
-_NEGATION = re.compile(r'\b(nicht|kein|keine|keinen|niemals|nie|never|not|don\'t|do not|no)\b', re.I)
+_NEGATION = re.compile(r"\b(nicht|kein|keine|keinen|niemals|nie|never|not|no|cannot|\w+n['’]t)\b", re.I)
 _GRANT_WORDS = [
     (r'\bsudo\b|\broot[- ]?rechte|\bals root\b', 'sudo'),
     (r'force[- ]?push|push\s+(-f|--force)|--force-with-lease', 'force-push'),
@@ -518,8 +616,10 @@ def parse_grants(values) -> list[str]:
     return list(dict.fromkeys(items))
 
 
-# Secrets of kcode itself never reach a child process (the model could print them with "env").
-SECRET_ENV = ('KCODE_API_KEY', 'KCODE_SEARCH_API_KEY', 'KCH_API_KEY', 'KCH_SEARCH_API_KEY', 'BRAVE_SEARCH_API_KEY', 'TAVILY_API_KEY')
+# Variables (names, * and ? allowed) that never reach a child process (the model could print them with "env"): kcode's
+# own, those the human's config uses for the connection (``models.expand_secret``: api_key_env, "${VAR}" in keys and
+# headers) and those listed in ``sandbox_hide_env`` (``config.load_config``).
+SECRET_ENV = {'KCODE_*', 'KCH_*', 'BRAVE_SEARCH_API_KEY', 'TAVILY_API_KEY'}
 # No command may wait for a human at a prompt nobody sees (stdin is /dev/null, there is no tty).
 NON_INTERACTIVE = dict(GIT_PAGER='cat', PAGER='cat', TERM='dumb', NO_COLOR='1', GIT_EDITOR='true', EDITOR='true',
                        VISUAL='true', GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='never', SSH_ASKPASS_REQUIRE='never',
@@ -528,14 +628,48 @@ NON_INTERACTIVE = dict(GIT_PAGER='cat', PAGER='cat', TERM='dumb', NO_COLOR='1', 
 
 
 def child_env(**extra: str) -> dict:
-    env = {k: v for k, v in os.environ.items() if k not in SECRET_ENV}
-    env.update(NON_INTERACTIVE, **extra)
+    env = {k: v for k, v in os.environ.items() if not any(fnmatch.fnmatchcase(k, name) for name in SECRET_ENV)}
+    env.update({**NON_INTERACTIVE, 'PATH': user_path(), **extra})
     return env
+
+
+_own_path = ('', '')  # (PATH of kcode's own programs, PATH as the human had it)
+
+
+def user_path() -> str:
+    """The human's PATH, for the shell and the human's own servers."""
+    now = os.environ.get('PATH', os.defpath)
+    return _own_path[1] if now == _own_path[0] else now
+
+
+def trust_path(repo: Path, writable: list[Path]) -> None:
+    """kcode's own programs (git, rg, gh, bwrap …) run outside the sandbox: they are never looked up in folders a
+    sandboxed command can write to (an activated ``.venv/bin`` of the project, a cache, ``.``). Commands and
+    servers keep the human's PATH (``user_path``)."""
+    global _own_path
+    full = user_path()
+    roots = [repo, *TEMP_ROOTS, *writable]
+    keep = [d for d in full.split(os.pathsep) if os.path.isabs(d)
+            and not any(Path(os.path.realpath(d)).is_relative_to(os.path.realpath(root)) for root in roots)]
+    _own_path = (os.pathsep.join(keep), full)
+    os.environ['PATH'] = _own_path[0]
 
 
 # Hidden inside the sandbox: kcode's own and the local agent's credentials – nothing a dev
 # toolchain reads (ssh, npm, gh, docker, cloud CLIs keep working; add them via sandbox_hide).
 SANDBOX_HIDE = ['~/.hermes', '~/.config/kcode', '~/.config/kch', '~/.password-store', '~/.local/share/keyrings']
+
+
+def hidden_paths(hide: Optional[list] = None) -> list[Path]:
+    """The credential stores nobody but kcode reads: hidden in the sandbox, never attached (@file) and never read as
+    an instruction file. kcode's configuration counts wherever it is (XDG_CONFIG_HOME)."""
+    hide = SANDBOX_HIDE if hide is None else hide
+    config = os.environ.get('XDG_CONFIG_HOME')
+    if config and '~/.config/kcode' in hide:
+        hide = [*hide, f'{config}/kcode', f'{config}/kch']
+    return list(dict.fromkeys(Path(os.path.realpath(os.path.expanduser(raw))) for raw in hide))
+
+
 # Writable inside the sandbox besides repository and /tmp: where toolchains keep caches, package
 # stores and virtualenvs, so pip/uv/poetry/npm/pnpm/yarn/bun/cargo/go/maven/gradle/conda work unchanged.
 # Deliberately NOT writable: anything with programs on PATH (~/.local/bin, ~/.cargo/bin, ~/go/bin,
@@ -546,20 +680,22 @@ SANDBOX_WRITABLE = ['~/.cache', '~/.npm', '~/.pnpm-store', '~/.local/share/pnpm/
                     '~/.cargo/registry', '~/.cargo/git', '~/go/pkg', '~/.m2/repository', '~/.gradle/caches',
                     '~/.gradle/wrapper', '~/.gradle/native', '~/.bun/install/cache', '~/.conda/pkgs', '~/.nuget/packages',
                     '~/.julia/compiled', '~/.stack', '~/.cabal/packages']
+# The home itself is read-only in the sandbox, so a tool used for the first time could not create its cache there:
+# kcode creates the folder when the tool is installed.
+_CACHE_OF = {'npm': ['~/.npm'], 'pnpm': ['~/.local/share/pnpm/store'], 'yarn': ['~/.yarn/berry/cache'],
+             'cargo': ['~/.cargo/registry', '~/.cargo/git'], 'go': ['~/go/pkg'], 'bun': ['~/.bun/install/cache'],
+             'java': ['~/.m2/repository', '~/.gradle/caches', '~/.gradle/wrapper', '~/.gradle/native'],
+             'dotnet': ['~/.nuget/packages'], 'pipenv': ['~/.local/share/virtualenvs'], 'bash': ['~/.cache']}
+# Sockets in the user's runtime folder (and terminal multiplexers' in /tmp) that start programs outside the sandbox:
+# the session bus and systemd, other terminals, editors.
+_CONTROL_SOCKETS = ('bus', 'systemd', 'zellij', 'emacs', 'nvim.*', 'vscode-ipc-*.sock', 'wezterm', 'kitty*')
+_CONTAINER_SOCKETS = ('/run/docker.sock', '/run/podman/podman.sock', '/run/containerd/containerd.sock',
+                      '{runtime}/docker.sock', '{runtime}/podman/podman.sock')
 # Output kept per command (memory guard, not a context limit: the loop stores and pages it).
 CAPTURE_HEAD = 8 * 1024 * 1024
 CAPTURE_TAIL = 8 * 1024 * 1024
 # Shell log per command on disk (disk guard: a looping program printing forever must not fill the disk).
 SHELL_LOG_MAX = 1024 * 1024 * 1024
-
-# .git/config keys that make git run a program: written from inside the sandbox they would run
-# outside it (kcode's own git calls, the human's next git command).
-_EXEC_KEYS = re.compile(r'^(core\.(fsmonitor|hookspath|pager|editor|sshcommand|askpass|gitproxy|worktree)|'
-                        r'sequence\.editor|diff\.external|diff\..+\.(textconv|command)|merge\..+\.driver|'
-                        r'filter\..+\.(clean|smudge|process)|credential\..*helper|include\.path|includeif\..+\.path|'
-                        r'gpg\.(.+\.)?program|uploadpack\.packobjectshook|pager\..+|interactive\.difffilter|'
-                        r'alias\..+=!.*)', re.I)
-
 
 class _Capture(threading.Thread):
     """Reads a pipe to its end: head and tail kept, the middle of a huge output counted."""
@@ -644,6 +780,31 @@ def _kill_group(pgid: int) -> None:
     except (ProcessLookupError, PermissionError):
         pass
 
+
+
+def printable(text: str) -> str:
+    """Text for a question to the human: control and direction characters are shown as escapes, so nothing of a
+    command can be painted over or reordered on the terminal."""
+    return ''.join(c if c in '\n\t' or (c.isprintable() or c == '\xa0') else c.encode('unicode_escape').decode() for c in text)
+
+
+def question_rows(text: str, first: str) -> list[str]:
+    """``text`` in rows that fit the terminal: ``first`` before the first one, "  > " before every further line,
+    "  … " before the rest of a long one."""
+    width = max(20, shutil.get_terminal_size().columns - 6)
+    rows = []
+    for number, line in enumerate(printable(text).expandtabs(4).split('\n')):
+        row, used, lead = '', 0, '  > ' if number else first
+        for char in line:
+            cells = 2 if unicodedata.east_asian_width(char) in 'WF' else 1
+            if used + cells > width:
+                rows.append(lead + row)
+                row, used, lead = '', 0, '  … '
+            row, used = row + char, used + cells
+        rows.append(lead + row)
+    return rows
+
+
 # An approver gets (command, reason) and returns True to allow.
 Approver = Callable[[str, str], bool]
 
@@ -666,25 +827,25 @@ class TTYApprover:
         self.denied = False
         self.project = False  # the last answer was "always in this project" (Shell.ask_human stores the rule)
 
-    def __call__(self, command: str, reason: str, keys: Optional[set] = None, persist: bool = True) -> bool:
+    def __call__(self, command: str, reason: str, keys: Optional[set] = None, persist: bool = True, detail: str = '') -> bool:
         self.denied = False
         self.project = False
         keys = keys or risky_keys(command) or {reason}
-        chained = bool(_CHAINED.search(command))  # "always" never frees a chained command
-        if not chained and keys <= self.always:
+        single = not chained(command)  # "always" never frees a chained command
+        if single and keys <= self.always:
             return True
-        answer = self.ask(command, reason)
+        answer = self.ask(command, reason, detail)
         if answer is None:
             return False
         if answer in ('p', 'projekt', 'project'):
             # sudo & co. are never stored (persist=False: "p" counts once); a deletion glob neither
-            if persist and not chained and not any(k.startswith('Delete|') and glob.has_magic(k) for k in keys):
+            if persist and single and not any(k.startswith('Delete|') and glob.has_magic(k) for k in keys):
                 self.always |= keys
                 self.project = True
             return True
         if answer in ('a', 'immer', 'always'):
             # A deletion glob is never kept: "$X/*" quoted (literal) and unquoted (all files) look alike.
-            if not chained and not any(k.startswith('Delete|') and glob.has_magic(k) for k in keys):
+            if single and not any(k.startswith('Delete|') and glob.has_magic(k) for k in keys):
                 self.always |= keys
             return True
         if answer in ('j', 'ja', 'y', 'yes'):
@@ -692,11 +853,16 @@ class TTYApprover:
         self.denied = True
         return False
 
-    def ask(self, command: str, reason: str) -> Optional[str]:
-        """The human's answer (y/a/n …), None without a terminal. The TUI asks in a dialog instead."""
+    def ask(self, command: str, reason: str, detail: str = '') -> Optional[str]:
+        """The human's answer (y/a/n …), None without a terminal. ``detail``: the arguments of a tool (empty for a shell
+        command). The TUI asks in a dialog instead."""
         if not sys.stdin.isatty():
             return None
-        print(f'\n[approval needed] {reason}\n  $ {command}', file=sys.stderr)
+        why = printable(reason).replace('\n', ' ')
+        rows = question_rows(f'{command}\n{detail}' if detail else command, '  ' if detail else '  $ ')
+        # Every row is marked and the reason comes again below a long text: no part of it can look like another question.
+        again = f'\n  [{len(rows)} lines] {why}' if len(rows) > 1 else ''
+        print(f'\n[approval needed] {why}\n' + '\n'.join(rows) + again, file=sys.stderr)
         try:
             return input('  Run it? [y = yes / a = always (session) / p = always in this project / N = no] ').strip().lower()
         except EOFError:
@@ -718,7 +884,7 @@ def confirm_for(mode: str) -> Callable[[str], bool]:
         if not sys.stdin.isatty():
             return False
         try:
-            return input(f'\n[kcode] {text} – ok? [y/N] ').strip().lower() in ('j', 'ja', 'y', 'yes')
+            return input(f'\n[kcode] {printable(text)} – ok? [y/N] ').strip().lower() in ('j', 'ja', 'y', 'yes')
         except EOFError:
             return False
     return ask
@@ -736,6 +902,9 @@ class Workspace:
     # A folder without its own Git: kcode's shadow Git (GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE) stands in for
     # it, so diff, final check, report and undo work unchanged (see checkpoints.Checkpoints.work_env).
     git_env: dict = field(default_factory=dict)
+    # Set by the shell with the sandbox: kcode's own git calls that may run programs of the project's Git
+    # configuration (filters, textconv) are started in the sandbox like a command.
+    confine: Optional[Callable[[list], list]] = None
 
     @property
     def shadow(self) -> bool:
@@ -778,7 +947,7 @@ class ShellResult:
     output: str
     timed_out: bool = False
     sandboxed: bool = False
-    interrupted: bool = False  # ended by the human with Ctrl-C (only this command)
+    interrupted: bool = False  # ended by the human with Ctrl-C
     log: str = ''              # run log file with the whole output ('' = none)
     stderr: Optional[str] = None  # shell_facts separate_stderr: stderr apart from ``output`` (None = merged)
     # Still running after the handover time: (popen, seconds so far). The command was NOT ended; the caller adopts
@@ -786,89 +955,13 @@ class ShellResult:
     background: Optional[tuple] = None
 
 
-class GitGuard:
-    """Removes what was written into ``.git`` that would make git execute programs: new exec-type
-    entries in ``.git/config`` / ``config.worktree`` (``core.fsmonitor``, ``core.pager``, ``alias.x=!…``,
-    filters, ``extensions.worktreeConfig`` …) and a new ``commondir``. The baseline is the state at
-    the start (the human's own setup is never touched); commands a human approved may change it.
-    Checked after every shell command, before each of kcode's own git calls and at the end of the
-    run, so also a write delayed by a background process is caught before git runs. Ordinary git
-    writes (index, refs, objects, branches, upstream entries) stay."""
-
-    def __init__(self, repo: Path):
-        self.git = Path(repo) / '.git'
-        self.baseline = self._entries()
-        self.commondir = (self.git / 'commondir').exists()
-        self.notes: list[str] = []
-        self.lock = threading.Lock()
-
-    def _files(self) -> list[Path]:
-        return [self.git / 'config', self.git / 'config.worktree'] if self.git.is_dir() else []
-
-    def _entries(self) -> set[tuple[str, str, str]]:
-        found = set()
-        for path in self._files():
-            try:
-                data = path.read_bytes().decode('utf-8', 'replace')
-            except OSError:
-                continue
-            section = ''
-            for raw in data.splitlines():
-                line = raw.strip()
-                if not line or line[0] in '#;':
-                    continue
-                m = re.match(r'\[\s*([^\]\s"]+)(?:\s+"([^"]*)")?\s*\](.*)', line)
-                if m:
-                    section = m.group(1).lower() + (f'.{m.group(2)}' if m.group(2) is not None else '')
-                    line = m.group(3).strip()
-                    if not line:
-                        continue
-                key, _, value = line.partition('=')
-                name = f'{section}.{key.strip().lower()}'
-                if _EXEC_KEYS.match(name) or _EXEC_KEYS.match(f'{name}={value.strip()}'):
-                    found.add((str(path), name, value.strip()))
-        return found
-
-    def accept(self) -> None:
-        """A human-approved command may set such entries (e.g. git lfs install)."""
-        with self.lock:
-            self.baseline = self._entries()
-            self.commondir = (self.git / 'commondir').exists()
-
-    def check(self) -> str:
-        with self.lock:
-            notes = []
-            if self.git.is_dir() and not self.commondir and (self.git / 'commondir').exists():
-                try:
-                    (self.git / 'commondir').unlink()
-                    notes.append('.git/commondir removed')
-                except OSError:
-                    pass
-            for path, name, value in sorted(self._entries() - self.baseline):
-                subprocess.run(['git', 'config', '--file', path, '--unset-all', name], cwd='/', capture_output=True)
-                notes.append(f'{Path(path).name}: {name}={value[:60]} removed')
-            if not notes:
-                return ''
-            text = ('\n[kcode protection] ' + '; '.join(notes) + ' – such entries would run programs outside the sandbox. '
-                    'If that is wanted, the human sets it up themselves (or approves the command).')
-            self.notes.append(text)
-            return text
-
-
-_GUARDS: dict[Path, GitGuard] = {}
 _LEFTOVER = '__kch_leftover__'
 # Runs the command, then looks for processes it left in the sandbox's PID namespace (pid 1 is
-# bwrap, $$ this shell); they end with the namespace right after – the output says so.
-_LEFTOVER_WRAPPER = ('bash -c "$KCODE_CMD"; rc=$?; for p in /proc/[0-9]*; do n=${p#/proc/}; '
-                     'if [ "$n" != 1 ] && [ "$n" != $$ ]; then echo ' + _LEFTOVER + '; break; fi; done; exit $rc')
-
-
-def git_guard(repo: Path) -> GitGuard:
-    """The one guard per repository (shared by the shell, kcode's git calls and the end of the run)."""
-    repo = Path(repo).resolve()
-    if repo not in _GUARDS:
-        _GUARDS[repo] = GitGuard(repo)
-    return _GUARDS[repo]
+# bwrap, $$ this shell); they end with the namespace right after – the output says so. A moment's grace: helpers of
+# a finished program (Python's multiprocessing, a server just killed) are on their way out themselves.
+_LEFTOVER_WRAPPER = ('c=$KCODE_CMD; unset KCODE_CMD; bash -c "$c"; rc=$?; '
+                     'others() { for p in /proc/[0-9]*; do n=${p#/proc/}; [ "$n" = 1 ] || [ "$n" = $$ ] || return 0; done; return 1; }; '
+                     'others && sleep 0.3 && others && echo ' + _LEFTOVER + '; exit $rc')
 
 
 def _kill_tree(pid: int) -> None:
@@ -919,6 +1012,7 @@ class LocalNet:
 
     def __init__(self):
         self.popen: Optional[subprocess.Popen] = None
+        self.nsenter = shutil.which('nsenter')  # absolute: a command's environment has the human's PATH
         self.pid = 0
         self.note = ''
 
@@ -928,7 +1022,7 @@ class LocalNet:
         return net if net.start() else None
 
     def start(self) -> bool:
-        if not (shutil.which('bwrap') and shutil.which('nsenter')):
+        if not (shutil.which('bwrap') and self.nsenter):
             self.note = 'bwrap/nsenter missing'
             return False
         read_fd, write_fd = os.pipe()
@@ -973,11 +1067,8 @@ class LocalNet:
             popen.kill()
             popen.wait()
 
-    def alive(self) -> bool:
-        return self.popen is not None and self.popen.poll() is None
-
     def prefix(self) -> list[str]:
-        return ['nsenter', '--preserve-credentials', '-U', '-n', '-t', str(self.pid), '--']
+        return [self.nsenter, '--preserve-credentials', '-U', '-n', '-t', str(self.pid), '--']
 
     def port_open(self, port: int, host: str = '127.0.0.1') -> bool:
         try:
@@ -1033,6 +1124,8 @@ class Shell:
         self.log_dir: Optional[Path] = None  # set by the agent: each command's output streams to a file there
         self.commands = 0
         self.approver = approver
+        if mode != 'none':
+            trust_path(ws.repo, self._writable_paths())
         git_guard(ws.repo)  # baseline: the state before the run
         for grant in grants or []:
             self.grant(grant)
@@ -1040,23 +1133,37 @@ class Shell:
         # or a top-level name that was not there yet), not for older paths of others.
         self.started = time.time()
         self.temp_names = {root: self._listdir(root) for root in TEMP_ROOTS}
-        has_bwrap = shutil.which('bwrap') is not None
+        self.bwrap = shutil.which('bwrap') or ''
+        # Programs kcode runs outside the sandbox although a cache folder holds them (Playwright's browser, added by
+        # the agent): read-only inside.
+        self.keep_readonly: list[Path] = []
+        self.notes: list[str] = []  # what the human should know about the protection of this folder
+        has_bwrap = bool(self.bwrap)
         if mode == 'bwrap' and not has_bwrap:
             raise RuntimeError('sandbox=bwrap requested, but bwrap is not installed')
         # Without network: one shared namespace for the session (localhost works between commands,
         # background servers and the browser); fallback is a fresh namespace per command.
         self.localnet: Optional[LocalNet] = None if network else LocalNet.create()
         works = mode != 'none' and has_bwrap and self._bwrap_works()
-        if self.localnet is not None and mode != 'none' and has_bwrap and not works:
+        if works:
+            self._make_caches()
+        self.writable_dirs = self._writable_dirs()
+        git_guard(ws.repo).writable = lambda: [ws.repo, *self.writable_dirs, *ws.extra]  # also what is granted later
+        error = self._sandbox_error() if works else ''
+        if error and self.localnet is not None:
             self.localnet.stop()  # bwrap does not run inside the shared namespace here
             self.localnet = None
-            works = self._bwrap_works()
+            error = self._sandbox_error()
+        if (error or mode == 'bwrap' and not works) and self.localnet is not None:
+            self.localnet.stop()
         if mode == 'bwrap' and not works:
-            if self.localnet is not None:
-                self.localnet.stop()
             # asked for explicitly: a sandbox that does not run here ends the start visibly, never runs without it
             raise RuntimeError('sandbox=bwrap requested, but bwrap does not run here (probe "bwrap … true" failed, '
                                'e.g. no user namespaces); sandbox=auto then uses the command check alone')
+        if error:
+            # bwrap runs, only this folder's mounts fail: never a silent start without protection
+            raise RuntimeError(f'the sandbox cannot be set up for {ws.repo}: {error}. Fix the cause, or start with '
+                               '--sandbox none (commands are then checked, but not confined)')
         self.use_bwrap = mode == 'bwrap' or (mode == 'auto' and works)
         if not network and not self.use_bwrap and self.localnet is None:
             # sandbox_network=false is a boundary the human set: without a network namespace it would not hold
@@ -1064,6 +1171,16 @@ class Shell:
                                'network namespace (bwrap/nsenter/user namespaces missing'
                                + (', sandbox=none' if mode == 'none' else '') + '); set sandbox_network=true or '
                                'set up bwrap')
+        if self.use_bwrap:
+            ws.confine = lambda argv: self._sandbox() + argv
+            dirs = git_dirs(ws.repo)
+            if dirs is not None and not self._own_git(dirs):
+                self.notes.append(f'the Git data of this folder is in {dirs.common}, which does not name this folder as its '
+                                  'checkout: read-only in the sandbox (git add and the like fail). A moved worktree: git '
+                                  f'worktree repair; otherwise permit it with --allow outside:{dirs.common}')
+        if self.use_bwrap and any(Path(sys.prefix).resolve().is_relative_to(d) for d in (ws.repo, *self.writable_dirs)):
+            self.notes.append(f'kcode itself is installed in {sys.prefix}, which its commands can change; install it apart '
+                              'from projects and caches (uv tool install or pipx install)')
 
     @staticmethod
     def _listdir(root: Path) -> set:
@@ -1117,38 +1234,72 @@ class Shell:
 
     # ---- sandbox ------------------------------------------------------------------------------
     def _bwrap_works(self) -> bool:
+        """bubblewrap itself runs here (installed, user namespaces allowed)."""
         try:
-            probe = subprocess.run(self._argv('true'), capture_output=True, timeout=20)
-            return probe.returncode == 0
+            return subprocess.run([self.bwrap, '--unshare-pid', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
+                                   'true'], capture_output=True, timeout=20).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             return False
 
-    def _argv(self, command: str, approved: bool = False, wrap: bool = False, cwd: Optional[str] = None) -> list[str]:
-        """``wrap``: report processes the command left behind (they die with the PID namespace)."""
-        repo = str(self.ws.repo)
+    def _sandbox_error(self) -> str:
+        """'' when a command runs in the sandbox as it is set up for this folder, else what bwrap says."""
+        try:
+            probe = subprocess.run(self._argv('true'), capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired) as err:
+            return str(err)
+        return '' if probe.returncode == 0 else probe.stderr.strip()[-300:] or f'exit code {probe.returncode}'
+
+    def _make_caches(self) -> None:
+        for tool, folders in _CACHE_OF.items():
+            for raw in folders if shutil.which(tool, path=user_path()) else []:
+                if raw in self.writable:
+                    try:
+                        Path(os.path.expanduser(raw)).mkdir(parents=True, exist_ok=True)
+                    except OSError:
+                        pass
+
+    def _writable_dirs(self) -> list[Path]:
+        """What a command can write besides the project: temp folders and toolchain caches. Resolved once at the
+        start (a link the human made, e.g. ~/.cache on another disk, counts; one made later does not)."""
+        home = Path.home().resolve()
+        found = [Path(os.path.realpath(p)) for p in [*TEMP_ROOTS, *self._writable_paths()]]
+        return [p for p in dict.fromkeys(found) if p.is_dir() and not home.is_relative_to(p)]
+
+    @staticmethod
+    def _pinned(path: Path, below: Path) -> list[str]:
+        """``path`` read-only in the writable folder ``below``. The folders between are mount points too: one of
+        them could otherwise be renamed and replaced together with everything in it."""
+        out: list[str] = []
+        for part in reversed([p for p in path.parents if p.is_relative_to(below) and p != below]):
+            out += ['--bind', str(part), str(part)]
+        return out + ['--ro-bind', str(path), str(path)]
+
+    def _sandbox(self, approved: bool = False, cwd: Optional[str] = None) -> list[str]:
+        """The program call up to the command to run. A later mount lies on top of an earlier one."""
+        repo = self.ws.repo
         # Own PID namespace: everything the command started ends with it, also setsid/daemons.
-        argv = ['bwrap', '--unshare-pid', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
-                '--bind', '/tmp', '/tmp', '--ro-bind' if self.readonly_repo() else '--bind', repo, repo]
-        # The user's systemd/DBus sockets would start programs outside the sandbox (systemd-run --user).
-        runtime = Path(f'/run/user/{os.getuid()}')
-        for name in ('bus', 'systemd/private'):
-            if (runtime / name).exists():
-                argv += ['--ro-bind', '/dev/null', str(runtime / name)]
-        for raw in self.writable:
-            path = Path(os.path.expanduser(raw))
-            if path.is_dir():
-                argv += ['--bind', str(path), str(path)]
-        for path in self.ws.extra:
+        argv = [self.bwrap, '--unshare-pid', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc']
+        granted = [] if self.readonly_repo() else [
+            p for p in self.ws.extra if p.exists() and p.resolve() == p and not any(p.is_relative_to(d) for d in self.writable_dirs)]
+        for path in [*self.writable_dirs, *granted]:
             if path.exists():
                 argv += ['--bind', str(path), str(path)]
+        for path in dict.fromkeys(p.resolve() for p in self.keep_readonly):
+            below = next((d for d in self.writable_dirs if path.is_relative_to(d)), None)
+            if below is not None and path.exists() and not path.is_relative_to(repo) and not repo.is_relative_to(path):
+                argv += self._pinned(path, below)
+        argv += ['--ro-bind' if self.readonly_repo() else '--bind', str(repo), str(repo)]
         argv += self._protect_git(approved) + self._hidden()
-        argv += ['--die-with-parent', '--chdir', str(self.ws.repo / cwd) if cwd else repo]
+        argv += ['--die-with-parent', '--chdir', str(repo / cwd) if cwd else str(repo)]
         if not self.network and self.localnet is None:
             argv.append('--unshare-net')
-        prefix = self.localnet.prefix() if self.localnet is not None else []
+        return (self.localnet.prefix() if self.localnet is not None else []) + argv
+
+    def _argv(self, command: str, approved: bool = False, wrap: bool = False, cwd: Optional[str] = None) -> list[str]:
+        """``wrap``: report processes the command left behind (they die with the PID namespace)."""
         if wrap:
-            return prefix + argv + ['--setenv', 'KCODE_CMD', command, 'bash', '-c', _LEFTOVER_WRAPPER]
-        return prefix + argv + ['bash', '-c', command]
+            return self._sandbox(approved, cwd) + ['--setenv', 'KCODE_CMD', command, 'bash', '-c', _LEFTOVER_WRAPPER]
+        return self._sandbox(approved, cwd) + ['bash', '-c', command]
 
     def argv_for(self, command: str, approved: bool = False, wrap: bool = False, cwd: Optional[str] = None) -> list[str]:
         """How a command (shell step or background process) is started: in the sandbox, and in the
@@ -1162,46 +1313,52 @@ class Shell:
         """Plan mode: the repository (and its .git) is read-only inside the sandbox."""
         return self.permissions.mode == 'plan'
 
+    def _own_git(self, dirs) -> bool:
+        """The Git data belongs to this checkout, or the human granted its folder."""
+        return dirs.own or all(any(path.is_relative_to(root) for root in self.ws.extra) for path in dirs[:2])
+
     def _protect_git(self, approved: bool = False) -> list[str]:
-        """``.git`` stays writable for ordinary git work (add, branch, checkout -b, upstream), but it
-        is a mount point (cannot be renamed or replaced by a planted one) and its hooks are
-        read-only unless a human approved the command. Config entries that run programs are
-        reverted by ``GitGuard`` after the command."""
-        git_path = self.ws.repo / '.git'
-        bind = '--ro-bind' if self.readonly_repo() else '--bind'  # plan mode: no git write either
-        if git_path.is_file():  # worktree: the pointer stays, its Git directories must be writable for git add
-            out = ['--ro-bind', str(git_path), str(git_path)]
-            try:
-                gitdir = Path(git_path.read_text().split('gitdir:', 1)[1].strip())
-                gitdir = gitdir if gitdir.is_absolute() else (self.ws.repo / gitdir).resolve()
-                common = gitdir
-                if (gitdir / 'commondir').is_file():
-                    common = (gitdir / (gitdir / 'commondir').read_text().strip()).resolve()
-                for path in dict.fromkeys([gitdir, common]):
-                    if path.is_dir():
-                        out += [bind, str(path), str(path)]
-                hooks = common / 'hooks'
-                if hooks.is_dir() and not approved:
-                    out += ['--ro-bind', str(hooks), str(hooks)]
-            except (OSError, IndexError):
-                pass
+        """The Git data stays writable for ordinary git work (add, branch, checkout -b, upstream), but it is a
+        mount point (cannot be renamed or replaced by a planted one) and its hooks are read-only unless a human
+        approved the command. Config entries that run programs are reverted by ``GitGuard`` after the command."""
+        repo, dot = self.ws.repo, self.ws.repo / '.git'
+        dirs = git_dirs(repo)
+        out = ['--ro-bind', str(dot), str(dot)] if dot.is_file() and not dot.is_symlink() else []
+        if dirs is None or not self._own_git(dirs):  # Git data of something else: as read-only as everything outside
             return out
-        if not git_path.is_dir() or self.readonly_repo():
-            return []
-        out = ['--bind', str(git_path), str(git_path)]
-        hooks = git_path / 'hooks'
-        if not approved:
-            out += ['--ro-bind', str(hooks), str(hooks)] if hooks.is_dir() else ['--tmpfs', str(hooks)]
+        for path in dict.fromkeys([dirs.common, dirs.gitdir]):
+            if not self.readonly_repo():
+                out += ['--bind', str(path), str(path)]
+            elif not path.is_relative_to(repo):
+                out += ['--ro-bind', str(path), str(path)]  # plan mode: no git write either
+        if approved or self.readonly_repo():
+            return out
+        hooks = dirs.common / 'hooks'
+        if hooks.is_dir():
+            real = hooks.resolve()
+            out += ['--ro-bind', str(real), str(real)]
+        elif not os.path.lexists(hooks):
+            out += ['--tmpfs', str(hooks)]
+        for root in dict.fromkeys([dirs.common, dirs.gitdir]):
+            for module in module_dirs(root):
+                if (module / 'hooks').is_dir() and not (module / 'hooks').is_symlink():
+                    out += self._pinned(module / 'hooks', root)
         return out
 
     def _hidden(self) -> list[str]:
+        """Mounts over the credential stores and over sockets through which a command would start programs outside
+        the sandbox or, with the network off, reach it."""
+        uid = os.getuid()
+        runtimes = {f'/run/user/{uid}', os.environ.get('XDG_RUNTIME_DIR') or f'/run/user/{uid}'}
+        sockets = [*glob.glob('/run/screen/S-*'), f'/tmp/zellij-{uid}',
+                   f'{os.environ.get("TMUX_TMPDIR") or "/tmp"}/tmux-{uid}', f'/tmp/tmux-{uid}']
+        for runtime in runtimes:
+            sockets += [hit for name in _CONTROL_SOCKETS for hit in glob.glob(f'{glob.escape(runtime)}/{name}')]
+            if not self.network:
+                sockets += [name.format(runtime=runtime) for name in _CONTAINER_SOCKETS]
         out: list[str] = []
-        for raw in self.hide:
-            path = Path(os.path.expanduser(raw))
-            if not path.exists() and not path.is_symlink():
-                continue
-            path = path.resolve()
-            if path == self.ws.repo or path in self.ws.repo.parents or self.ws.repo in path.parents:
+        for path in dict.fromkeys([*hidden_paths(self.hide), *(Path(os.path.realpath(p)) for p in sockets)]):
+            if not os.path.exists(path) or self.ws.repo.is_relative_to(path) or path.is_relative_to(self.ws.repo):
                 continue  # never hide the repository itself
             out += ['--tmpfs', str(path)] if path.is_dir() else ['--ro-bind', '/dev/null', str(path)]
         return out
@@ -1214,9 +1371,8 @@ class Shell:
         only) > ask rules (always a question) > allow rules (single commands, not chained) > risky parts
         not granted for the session: "Allow all" frees them except privilege escalation, every other
         mode asks > "Ask" asks for anything not read-only > everything else runs."""
-        from . import permissions as pm
         perms = self.permissions
-        hard = pm.hard_block(command)
+        hard = hard_block(command)
         if hard:
             return (f'Refused (hard blocklist: {hard}): {command!r}. This runs in no mode and with no permission; '
                     'choose an alternative without this command.')
@@ -1228,13 +1384,13 @@ class Shell:
             return (f'Refused in plan mode: {command!r} could change files. In plan mode read and plan only '
                     '(read-only commands, search, tools for reading); record the plan with notes_write and finish '
                     'with finish. Implement only after the human switches the mode.')
-        chained = bool(_CHAINED.search(command))
-        escalation = pm.escalates(command) and not ('sudo' in self.grants or 'all' in self.grants)
+        escalation = escalates(command) and not ('sudo' in self.grants or 'all' in self.grants)
         # A glob/regex allow rule never frees sudo & co.; only an exact rule (a human's "p" answer) does.
-        if verdict == 'allow' and not chained and (not escalation or rule.startswith('shell=')):
+        if verdict == 'allow' and not chained(command) and (not escalation or rule.startswith('shell=')):
             self.approved.add(command)
             return None
-        found = risky_findings(command, self.ws.repo, self.ws.extra + self._writable_paths(), self.own_temp)
+        found = risky_findings(command, self.ws.repo, self.ws.extra + self._writable_paths(), self.own_temp,
+                               writes=not self.use_bwrap)
         open_ = [f for f in found if not self._granted(f)]
         if verdict == 'ask':
             reason = f'rule {rule!r} requires asking'
@@ -1248,13 +1404,13 @@ class Shell:
         elif found:  # every risky part granted for the session
             self.approved.add(command)
             return None
-        elif perms.mode == 'ask' and not pm.is_readonly(command):
+        elif perms.mode == 'ask' and not is_readonly(command):
             reason = 'mode "Ask": a command that can change files or the machine'
             keys = {f'befehl|{command.strip()}'}
         else:
             return None
         grants = ', '.join(dict.fromkeys(f.grant for f in open_)) or 'a mode change or an allow rule'
-        if self.ask_human(command, reason, keys, [] if escalation or pm.escalates(command) else [('shell', command)]):
+        if self.ask_human(command, reason, keys, [] if escalates(command) else [('shell', command)]):
             self.approved.add(command)
             return None
         if getattr(self.approver, 'denied', False):
@@ -1278,34 +1434,34 @@ class Shell:
         finally:
             self.approver, self.approved = approver, approved  # a check only: nothing approved by it
 
-    def ask_human(self, text: str, reason: str, keys: set, subjects: list) -> bool:
+    def ask_human(self, text: str, reason: str, keys: set, subjects: list, detail: str = '') -> bool:
         """One question to the human (terminal or TUI dialog). Answers: once, always in this session
-        (``keys``), always in this project (stored allow rules for ``subjects``: (kind, subject) pairs), no."""
+        (``keys``), always in this project (stored allow rules for ``subjects``: (kind, subject) pairs), no.
+        ``detail``: all arguments of a tool."""
         if isinstance(self.approver, TTYApprover):
-            allowed = self.approver(text, reason, keys, persist=bool(subjects))
+            allowed = self.approver(text, reason, keys, persist=bool(subjects), detail=detail)
             if allowed and getattr(self.approver, 'project', False):
                 self.approver.project = False
                 for kind, subject in subjects:
                     self.permissions.remember(kind, subject)
             return allowed
-        return self.approver(text, reason)
+        return self.approver(text, f'{reason}\n{detail}' if detail else reason)
 
     def plan_ok(self, command: str) -> bool:
         """Plan mode: with the sandbox the repository is mounted read-only (a fact), else only known
         read-only commands run."""
-        from .permissions import is_readonly
         return self.use_bwrap or is_readonly(command)
 
     def _foreground(self, command: str) -> bool:
         """sudo (approved/granted) needs the user's terminal and no sandbox (no_new_privs)."""
-        return command in self.approved and ESCALATION.search(command) is not None
+        return command in self.approved and escalates(command)
 
     def run(self, command: str, timeout_s: Optional[float] = None, separate: bool = False,
             handover: bool = False) -> ShellResult:
         """Run to the end of the command itself – without a time limit unless ``timeout_s`` (the
         call) or the config sets one. A child it left running (``server &``, a daemon holding the
         output pipe) is ended with the command's process group right after the command exits, and
-        the output says so. Ctrl-C ends only this command; the task goes on.
+        the output says so. Ctrl-C ends this command; whether the task goes on: ``interrupt_ends_task``.
 
         ``handover`` (the model's shell/run_tests without its own timeout_s): still running after
         ``background_after`` seconds, the command is not ended but returned with ``background`` set – the caller
@@ -1329,6 +1485,7 @@ class Shell:
                         err_text = fh.read()[-2_000_000:].decode('utf-8', 'replace')
                 finally:
                     os.unlink(err_file.name)
+        self.interrupted |= result.interrupted
         if err_file is not None:
             result.stderr = err_text
         if command in self.approved:
@@ -1336,8 +1493,10 @@ class Shell:
         else:
             result.output += guard.check()
         if result.sandboxed and 'Read-only file system' in result.output:
-            result.output += ('\n[Note] Outside the repository, /tmp and the tool caches the sandbox is read-only. '
-                              'If the task needs another place, ask the human for permission (outside:/path).')
+            result.output += (
+                '\n[Note] Plan mode: the project is read-only; commands can write to /tmp and the tool caches.' if self.readonly_repo()
+                else '\n[Note] Commands can write to the repository, /tmp and the tool caches; every other place is '
+                     'read-only. If the task needs another place, ask the human for permission (outside:/path).')
         return result
 
     def _sink(self) -> Optional[Path]:
@@ -1392,8 +1551,16 @@ class Shell:
     # password keystrokes between itself and the TUI input). Set by the TUI; kcode run/chat keep the terminal.
     detach_terminal = False
 
-    _INTERRUPTED = ('\n[Aborted by the human with Ctrl-C – only this command, the task continues. Do not repeat the command '
-                    'unchanged; go smaller/different or name it in finish under blockers.]')
+    # Ctrl-C during a command: in kcode run/chat it ends the task with the command (the agent looks at ``interrupted``),
+    # in the TUI only the command.
+    interrupt_ends_task = True
+    interrupted = False
+
+    def _interrupted_note(self) -> str:
+        if self.interrupt_ends_task:
+            return '\n[Aborted by the human with Ctrl-C, and the task with it.]'
+        return ('\n[Aborted by the human with Ctrl-C – only this command, the task continues. Do not repeat the command '
+                'unchanged; go smaller/different or name it in finish under blockers.]')
 
     def _run_foreground(self, command: str, timeout: Optional[float], err_file=None) -> ShellResult:
         """Without sandbox and in kcode's own session: sudo asks for the password on the user's terminal
@@ -1401,7 +1568,8 @@ class Shell:
         sink = self._sink()
         proc = subprocess.Popen(['bash', '-c', command], cwd=self.ws.repo, stdout=subprocess.PIPE,
                                 stderr=err_file or subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                                env=child_env(PYTHONDONTWRITEBYTECODE='1'), start_new_session=self.detach_terminal)
+                                env=child_env(PYTHONDONTWRITEBYTECODE='1', PATH=os.environ.get('PATH', os.defpath)),
+                                start_new_session=self.detach_terminal)
         reader = _Capture(proc.stdout, sink)
         reader.start()
         interrupted = timed_out = False
@@ -1426,7 +1594,7 @@ class Shell:
             output += ('\n[Note] sudo needs a password, but kcode runs without a terminal. Start kcode in a terminal '
                        '(then sudo asks there itself) or run "sudo -v" in the same terminal beforehand.')
         if interrupted:
-            return ShellResult(command, 130, output + self._INTERRUPTED, interrupted=True, log=str(sink or ''))
+            return ShellResult(command, 130, output + self._interrupted_note(), interrupted=True, log=str(sink or ''))
         if timed_out:
             return ShellResult(command, 124, output + self._limit_note(timeout), timed_out=True,
                                log=str(sink or ''))
@@ -1452,7 +1620,7 @@ class Shell:
                     return ShellResult(command, -1, reader.text(), sandboxed=self.use_bwrap, log=str(sink),
                                        background=(proc, time.monotonic() - started))
             except KeyboardInterrupt:
-                # Own session: Ctrl-C does not reach the command; kcode ends exactly its group, the task goes on.
+                # Own session: Ctrl-C does not reach the command; kcode ends exactly its group.
                 interrupted = True
             if not timed_out and not interrupted:
                 reader.join(1.0)  # the rest of the output; a background child may hold the pipe open
@@ -1466,12 +1634,14 @@ class Shell:
             raise
         pipe_held = reader.is_alive()  # a process in its own session (setsid/daemon) still holds the pipe
         output = reader.text()
+        if self.use_bwrap:
+            group_left = False  # that was bwrap itself on its way out; the wrapper says what the command left
         if _LEFTOVER in output:
             output = output.replace(_LEFTOVER + '\n', '').replace(_LEFTOVER, '')
             group_left = True
         log = str(sink or '')
         if interrupted:
-            return ShellResult(command, 130, output + self._INTERRUPTED, interrupted=True,
+            return ShellResult(command, 130, output + self._interrupted_note(), interrupted=True,
                                sandboxed=self.use_bwrap, log=log)
         if timed_out:
             return ShellResult(command, 124, output + self._limit_note(timeout),

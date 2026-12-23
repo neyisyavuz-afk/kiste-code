@@ -61,11 +61,11 @@ def test_failed_ids_collect_counts_and_runner_detection():
 def test_a_shell_test_run_counts_for_the_final_check_and_the_facts(repo, cfg):
     plan = [step(call('edit_file', **FIX)),
             step(call('shell', command=cfg.test_command)),
-            step(call('finish', summary='add fixed, 2 passed', result='geaendert', changed_files=['calc.py']))]
+            step(call('finish', summary='add fixed, 2 passed', result='changed', changed_files=['calc.py']))]
     model = ScriptedModel(plan)
     agent = Agent(cfg, model, repo)
     result = agent.run('Fix add')
-    assert result.correction_turns == 0 and result.status == 'abgeschlossen', result.report  # no K5: one truth
+    assert result.correction_turns == 0 and result.status == 'completed', result.report  # no K5: one truth
     shell_answer = next(m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool'
                         and m['content'].startswith('exit 0'))
     assert 'recorded as test run: 2 passed' in shell_answer.splitlines()[0]
@@ -77,7 +77,7 @@ def test_a_shell_test_run_counts_for_the_final_check_and_the_facts(repo, cfg):
 def test_shell_runs_without_summary_or_with_a_selection(repo, cfg):
     plan = [step(call('shell', command=f'{PYTEST} --version')),
             step(call('shell', command=f'{PYTEST} -q tests/test_calc.py::test_mul')),
-            step(call('finish', summary='x', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='x', result='no_change_needed'))]
     agent = Agent(cfg, ScriptedModel(plan), repo)
     agent.run('Look')
     assert [(t.source, t.partial, t.counts) for t in agent.facts.tests] == [('shell', True, {'passed': 1})]
@@ -86,7 +86,7 @@ def test_shell_runs_without_summary_or_with_a_selection(repo, cfg):
 def test_start_inventory_and_run_tests_puts_numbers_and_failures_on_top(repo, cfg):
     plan = [step(call('write_file', path='tests/test_more.py', content=NEW_TEST)), step(call('run_tests')),
             step(call('edit_file', **FIX)), step(call('run_tests')),
-            step(call('finish', summary='ok', result='geaendert', changed_files=['calc.py', 'tests/test_more.py']))]
+            step(call('finish', summary='ok', result='changed', changed_files=['calc.py', 'tests/test_more.py']))]
     model = ScriptedModel(plan)
     agent = Agent(cfg, model, repo)
     agent.run('Fix add, with tests')
@@ -102,9 +102,28 @@ def test_start_inventory_and_run_tests_puts_numbers_and_failures_on_top(repo, cf
     assert stored['tests_at_start'] == 2 and stored['tests'][0]['failed'][0][0] == 'tests/test_calc.py::test_add'
 
 
+def test_new_test_functions_are_counted_from_the_start_of_the_task_not_from_the_last_commit(repo, cfg):
+    """Tests somebody wrote but did not commit are none of this task's; the follow-up starts at zero again."""
+    (repo / 'tests' / 'test_more.py').write_text(NEW_TEST)  # there before the task, uncommitted
+    third = dict(path='tests/test_more.py', content=NEW_TEST + '\n\ndef test_three():\n    assert add(1, 2) == 3\n')
+    plan = [step(call('edit_file', **FIX)), step(call('run_tests')), step(call('write_file', **third)), step(call('run_tests')),
+            step(call('finish', summary='ok', result='changed', changed_files=['calc.py', 'tests/test_more.py'])),
+            step(call('run_tests')), step(call('finish', summary='ok', result='no_change_needed'))]
+    agent = Agent(cfg, ScriptedModel(plan[:5]), repo)
+    agent.ask('Fix add')
+    agent.close()
+    again = Agent.resume(cfg, ScriptedModel(plan[5:]), agent.run_dir)
+    again.ask('Are the tests green?')
+    again.close()
+    facts = [m['content'].splitlines()[1] for m in again.messages
+             if m.get('role') == 'tool' and m['content'].startswith('Tests')]
+    assert [line.rsplit(' · ', 1)[1] for line in facts] == [
+        'new test functions ±0', 'new test functions +1 (tests/test_more.py +1)', 'new test functions ±0']
+
+
 def test_notes_write_answer_carries_the_test_facts(repo, cfg):
     plan = [step(call('run_tests')), step(call('notes_write', text='- [ ] fix add')),
-            step(call('finish', summary='x', result='keine_aenderung_noetig'))]
+            step(call('finish', summary='x', result='no_change_needed'))]
     model = ScriptedModel(plan)
     Agent(cfg, model, repo).run('Look')
     answer = next(m['content'] for m in model.requests[-1]['messages'] if m['role'] == 'tool'

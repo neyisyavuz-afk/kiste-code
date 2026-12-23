@@ -70,13 +70,13 @@ class Answer(TTYApprover):
         super().__init__()
         self.answer, self.asked = answer, []
 
-    def ask(self, command, reason):
+    def ask(self, command, reason, detail=''):
         self.asked.append((command, reason))
         return self.answer
 
 
 def run_actions(cfg, repo, actions, approver=deny_all):
-    script = [step(call('github', **a)) for a in actions] + [step(call('finish', summary='-', result='keine_aenderung_noetig'))]
+    script = [step(call('github', **a)) for a in actions] + [step(call('finish', summary='-', result='no_change_needed'))]
     model = ScriptedModel(script)
     agent = Agent(cfg, model, repo, approver=approver)
     agent.run('Check GitHub')

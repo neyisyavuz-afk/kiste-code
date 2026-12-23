@@ -54,11 +54,11 @@ def test_read_output_pages_stored_text(ctx):
 
 @pytest.mark.parametrize('name,args,expected', [
     ('nope', {}, 'allowed: read_file'),
-    ('finish', {'summary': 's', 'result': 'done'}, "result got 'done'; allowed: geaendert, keine_aenderung_noetig"),
+    ('finish', {'summary': 's', 'result': 'done'}, 'result (one of changed, no_change_needed, open)'),
     ('read_file', {'path': 'calc.py', 'lines': 3}, 'unknown parameters lines; allowed: path, offset, limit'),
     ('edit_file', {'path': 'calc.py'}, 'required parameter missing: old_string (text), new_string (text)'),
     ('read_file', {'path': 'calc.py', 'limit': 'many'}, "limit got 'many'; allowed: integer"),
-    ('read_file', {'path': 'calc.py', 'offset': 0}, 'offset got 0; allowed: ≥ 1'),
+    ('read_file', {'path': 'calc.py', 'offset': -1}, 'offset got -1; allowed: ≥ 1'),
 ])
 def test_argument_errors_are_correctable(name, args, expected):
     import json

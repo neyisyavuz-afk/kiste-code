@@ -31,7 +31,7 @@ from typing import Any, Optional
 
 from .redact import redact
 from .tools import ToolContext, ToolError, stored_head
-from .web import is_local_host
+from .web import _LOCAL_ADDRESS, is_local_host
 
 _PW_DIRS = ('~/.cache/ms-playwright', '/opt/pw-browsers', '/ms-playwright')
 _PATH_NAMES = ('google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge')
@@ -78,11 +78,13 @@ class BrowserSession:
         self.cfg = cfg
         self.localnet = localnet  # network off: the browser runs in the session's namespace (localhost works)
         self.run_dir = Path(run_dir)
-        self.repo = Path(repo)
+        self.repo = Path(repo).resolve()
+        self.executable = find_browser(cfg)[0]  # fixed at the start: a browser found later may be anyone's
         self._pw = None
         self._browser = None
         self._context = None
         self.page = None
+        self.behind: list = []  # the pages before a link opened a new tab
         self.events: list[dict] = []
         self.reported = 0
         self.shots = 0
@@ -107,11 +109,15 @@ class BrowserSession:
     def ensure(self):
         if self.page is not None and not self.page.is_closed():
             return self.page
+        while self.behind:  # the tab closed itself: the page that opened it
+            self.page = self.behind.pop()
+            if not self.page.is_closed():
+                return self.page
         if self._browser is not None and not self._browser.is_connected():
             self.close()  # the browser itself died: start fresh
         if self._pw is None:
             from playwright.sync_api import sync_playwright
-            executable, _ = find_browser(self.cfg)
+            executable = self.executable
             if not executable:
                 raise ToolError('Browser: no Chromium/Chrome found; allowed: configure browser_executable')
             if self.localnet is not None:
@@ -128,8 +134,7 @@ class BrowserSession:
                                                                 'height': self.cfg.browser_height},
                                                       accept_downloads=False)
             self._context.set_default_timeout(self.cfg.browser_timeout_s * 1000)
-            if not self.cfg.sandbox_network:
-                self._context.route('**/*', self._local_only)
+            self._context.route('file://**' if self.cfg.sandbox_network else '**/*', self._gate)
         self.page = self._context.new_page()
         self._watch(self.page)
         return self.page
@@ -144,13 +149,24 @@ class BrowserSession:
         script.chmod(0o700)
         return str(script)
 
-    def _local_only(self, route):
+    def _gate(self, route):
+        """What a page may load: local files only from the project (also from frames, links and scripts), and
+        with the network off only local hosts."""
         url = route.request.url
         parsed = urllib.parse.urlparse(url)
-        if parsed.scheme in ('data', 'blob', 'about', 'file') or is_local_host(parsed.hostname or ''):
+        if parsed.scheme == 'file':
+            ok, why = self.in_project(url), 'file outside the project'
+        else:
+            ok = parsed.scheme in ('data', 'blob', 'about') or is_local_host(parsed.hostname or '')
+            why = 'network off'
+        if ok:
             return route.continue_()
-        self._add('blocked', f'network off: {url}')
+        self._add('blocked', f'{why}: {url}')
         return route.abort()
+
+    def in_project(self, file_url: str) -> bool:
+        path = urllib.parse.unquote(urllib.parse.urlparse(file_url).path)
+        return Path(path).resolve().is_relative_to(self.repo)
 
     def _watch(self, page) -> None:
         page.on('console', lambda m: self._add(m.type, m.text, m.location.get('url', '') if m.location else '')
@@ -159,7 +175,17 @@ class BrowserSession:
         page.on('requestfailed', lambda r: self._add('requestfailed', f'{r.method} {r.url} – {r.failure}'))
         page.on('response', lambda r: self._add('http', f'{r.status} {r.request.method} {r.url}') if r.status >= 400 else None)
         page.on('dialog', self._dialog)
+        page.on('popup', self._opened)
+        page.on('download', lambda d: self._add('download', f'{d.suggested_filename} from {d.url} (not saved; to get the file: '
+                                                            'shell with curl)'))
         page.on('crash', lambda *_: self._crashed())
+
+    def _opened(self, page) -> None:
+        """A link with target=_blank or window.open: what a person sees next is the new tab."""
+        self._watch(page)
+        self.behind.append(self.page)
+        self.page = page
+        self._add('tab', 'a new tab was opened and is the current page now; browser_open(url="back") closes it')
 
     def _crashed(self) -> None:
         self._add('pageerror', 'page crashed (renderer); the next browser call opens a new tab')
@@ -174,6 +200,8 @@ class BrowserSession:
             pass
 
     def _add(self, kind: str, text: str, where: str = '') -> None:
+        if (where or text).endswith('/favicon.ico'):  # the browser asks for it on its own: no error of the page
+            return
         cut = len(text) > 2000
         self.events.append({'n': len(self.events) + 1, 'kind': kind,
                             'text': text[:2000] + (f' …[+{len(text) - 2000} chars cut at 2000; '
@@ -204,6 +232,7 @@ class BrowserSession:
         except Exception:
             pass
         self._pw = self._browser = self._context = self.page = None
+        self.behind = []
 
     @property
     def running(self) -> bool:
@@ -215,11 +244,18 @@ class BrowserSession:
         self.reported = len(self.events)
         if not fresh:
             return ''
-        return 'New console/network errors:\n' + '\n'.join(_event_line(e) for e in fresh[-20:]) + \
+        head = 'New console/network errors' if any(e['kind'] not in ('tab', 'dialog', 'download') for e in fresh) else 'New events'
+        return f'{head}:\n' + '\n'.join(_event_line(e) for e in fresh[-20:]) + \
             (f'\n(… {len(fresh) - 20} more: browser_console)' if len(fresh) > 20 else '')
 
-    def snapshot(self, ref: Optional[str] = None) -> str:
+    def opened(self):
         page = self.ensure()
+        if page.url == 'about:blank':
+            raise ToolError('no page is open yet; allowed: browser_open(url="http://localhost:3000") first')
+        return page
+
+    def snapshot(self, ref: Optional[str] = None) -> str:
+        page = self.opened()
         try:
             if ref:
                 return self.locator(ref).aria_snapshot(mode='ai')
@@ -230,16 +266,21 @@ class BrowserSession:
             raise ToolError(f'snapshot failed: {str(err)[:300]}') from None
 
     def locator(self, ref: str):
-        ref = ref.strip().lstrip('@').removeprefix('ref=')
-        loc = self.ensure().locator(f'aria-ref={ref}')
+        """The element of a snapshot ref ("e5", also as "[ref=e5]" or copied with its line) or of a CSS selector that
+        matches exactly one element ("#save")."""
+        page = self.opened()
+        found = re.findall(r'(?<![\w-])(?:f\d+)?e\d+(?![\w-])', ref)
+        css = not found and re.search(r'[#.\[>]', ref)
+        loc = page.locator(f'css={ref}' if css else f'aria-ref={found[-1] if found else ref}')
         try:
             count = loc.count()
         except Exception:
             count = 0
-        if not count:
-            raise ToolError(f'got ref {ref!r}: not (or no longer) on the page; allowed: a ref from the latest '
-                            'snapshot (e.g. "e5") – after a navigation/change read browser_snapshot again')
-        return loc
+        if count == 1:
+            return loc
+        raise ToolError(f'got ref {ref!r}: ' + (f'matches {count} elements' if count else 'not (or no longer) on the page')
+                        + '; allowed: a ref from the latest snapshot (e.g. "e5") – after a navigation/change read '
+                        'browser_snapshot again')
 
     def describe(self) -> str:
         page = self.ensure()
@@ -422,16 +463,18 @@ def _after(ctx: ToolContext, done: str, with_snapshot: bool = True, layout: bool
                        f'browser_snapshot({session.page.url})')
 
 
-def _check_target(ctx: ToolContext, url: str) -> str:
+def _check_target(ctx: ToolContext, url: str, current: str = '') -> str:
     url = url.strip()
-    if re.match(r'^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|0\.0\.0\.0)(:\d+)?(/|$)', url):
+    if url.startswith('/') and re.match(r'https?://', current) and not Path(url).is_file():
+        url = urllib.parse.urljoin(current, url)  # "/help.html" of the site that is open
+    elif '://' not in url and (local := ctx.ws.repo / url).is_file():
+        url = local.resolve().as_uri()  # a page of the repository
+    if _LOCAL_ADDRESS.match(url):
         url = 'http://' + url  # "localhost:3000/x" as typed
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme == 'file':
-        target = Path(urllib.parse.unquote(parsed.path)).resolve()
-        repo = Path(ctx.ws.repo)
-        if target != repo and repo not in target.parents:
-            raise ToolError(f'browser_open: got url {url!r}; allowed: file:// only below {repo}')
+        if not _session(ctx).in_project(url):
+            raise ToolError(f'browser_open: got url {url!r}; allowed: file:// only below {ctx.ws.repo}')
         return url
     if parsed.scheme not in ('http', 'https') or not parsed.netloc:
         raise ToolError(f'browser_open: got url {url!r}; allowed: http(s)://host[:port]/path, file:// inside the repository, '
@@ -448,17 +491,32 @@ def t_browser_open(ctx: ToolContext, a: dict) -> str:
     target = a['url'].strip()
     page = session.ensure()
     _set_viewport(ctx, a)
+    before = page.url
     try:
         if target in ('back', 'forward', 'reload'):
             response = {'back': page.go_back, 'forward': page.go_forward, 'reload': page.reload}[target]()
         else:
-            target = _check_target(ctx, target)
+            target = _check_target(ctx, target, page.url)
             response = page.goto(target, wait_until=a.get('wait_until', 'load'))
     except ToolError:
         raise
     except Exception as err:
-        raise ToolError(f'browser_open: {target} – {str(err).splitlines()[0][:300]}. '
-                        + session.new_events()) from None
+        first = str(err).splitlines()[0][:300]
+        try:  # the browser's error page loads on: it would interrupt the next browser_open
+            page.wait_for_url('chrome-error://**', timeout=1000)
+        except Exception:
+            pass
+        hint = ''
+        if 'ERR_CONNECTION_REFUSED' in first:
+            port = urllib.parse.urlparse(target).port
+            hint = f'Nothing listens there: start the server first with proc_start(command="...", wait_for="port:{port or 80}"). '
+        elif 'Download is starting' in first:
+            hint = 'This address is a file to download, not a page: shell with curl. '
+        raise ToolError(f'browser_open: {target} – {first}. {hint}' + session.new_events()) from None
+    if target == 'back' and response is None and page.url == before and session.behind:
+        page.close()  # nothing before it in this tab: back to the page that opened it
+        session.page = session.behind.pop()
+        return _after(ctx, 'Back to the page before (tab closed).', a.get('snapshot', True), layout=True)
     status = f'HTTP {response.status}' if response is not None else 'no response (same page)'
     return _after(ctx, f'Opened ({status}).', a.get('snapshot', True), layout=True)
 
@@ -474,14 +532,37 @@ def t_browser_snapshot(ctx: ToolContext, a: dict) -> str:
     return stored_head(ctx, header + '\nSnapshot:', snap, f'browser_snapshot({session.page.url})')
 
 
-def _act(ctx: ToolContext, what: str, fn) -> None:
+_LOG_NOISE = re.compile(r'(\d+ × )?(waiting|retrying|attempting|scrolling|performing) |done scrolling|locator resolved|element is visible|'
+                        r'\w+\(|Call log|at ')
+REF_ADVICE = 'browser_snapshot shows the page as it is now.'
+
+
+def _act(ctx: ToolContext, what: str, fn, advice: str = REF_ADVICE) -> None:
+    """Run one browser action; a failure names Playwright's reason (disabled, covered, no such option ...)."""
     try:
         fn()
     except ToolError:
         raise
     except Exception as err:
-        first = str(err).splitlines()[0][:300] if str(err) else type(err).__name__
-        raise ToolError(f'{what} failed: {first}. Read the snapshot again (browser_snapshot) and check the ref.') from None
+        lines = str(err).splitlines() or [type(err).__name__]
+        log = [line.strip().removeprefix('- ').strip() for line in lines[1:]]
+        why = list(dict.fromkeys(line[:200] for line in log if line and not _LOG_NOISE.match(line)))[-3:]
+        raise ToolError(f'{what} failed: {lines[0][:300].rstrip(".")}' + (f' ({"; ".join(why)})' if why else '') + f'. {advice}') from None
+
+
+_KEYS = {key.lower(): key for key in ('Enter', 'Escape', 'Tab', 'Backspace', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown',
+                                      'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Shift', 'Control', 'Alt', 'Meta')}
+_KEYS |= {'return': 'Enter', 'esc': 'Escape', 'del': 'Delete', 'up': 'ArrowUp', 'down': 'ArrowDown', 'left': 'ArrowLeft',
+          'right': 'ArrowRight', 'spacebar': 'Space', 'ctrl': 'Control', 'cmd': 'Meta', 'command': 'Meta', 'option': 'Alt'}
+
+
+def _key(text: str) -> str:
+    """Playwright's name of a key: "enter", "Ctrl+A", "esc"."""
+    parts = [p.strip() for p in text.strip().split('+')] if len(text.strip()) > 1 else [text]
+    names = [_KEYS.get(p.lower().replace(' ', ''), p) for p in parts]
+    if len(names) > 1 and len(names[-1]) == 1 and 'Shift' not in names:
+        names[-1] = names[-1].lower()  # Ctrl+A without the shift key
+    return '+'.join(names)
 
 
 def t_browser_click(ctx: ToolContext, a: dict) -> str:
@@ -491,18 +572,20 @@ def t_browser_click(ctx: ToolContext, a: dict) -> str:
         _act(ctx, 'Double click', lambda: loc.dblclick(button=button))
     else:
         _act(ctx, 'Click', lambda: loc.click(button=button))
+    _session(ctx).page.wait_for_timeout(100)  # a new tab or a download is reported a moment later
     return _after(ctx, f'Clicked: {a["ref"]}.', a.get('snapshot', True))
 
 
 def t_browser_type(ctx: ToolContext, a: dict) -> str:
     loc = _session(ctx).locator(a['ref'])
     text = a['text']
+    advice = 'Allowed: the ref of a text field; checkbox and button take browser_click, a list browser_select.'
     if a.get('slowly'):
-        _act(ctx, 'Typing', lambda: (loc.fill('') if a.get('clear', True) else None, loc.press_sequentially(text)))
+        _act(ctx, 'Typing', lambda: (loc.fill('') if a.get('clear', True) else None, loc.press_sequentially(text)), advice)
     elif a.get('clear', True):
-        _act(ctx, 'Input', lambda: loc.fill(text))
+        _act(ctx, 'Input', lambda: loc.fill(text), advice)
     else:
-        _act(ctx, 'Input', lambda: (loc.focus(), _session(ctx).page.keyboard.insert_text(text)))
+        _act(ctx, 'Input', lambda: (loc.focus(), _session(ctx).page.keyboard.insert_text(text)), advice)
     if a.get('submit'):
         _act(ctx, 'Enter', lambda: loc.press('Enter'))
     return _after(ctx, f'Entered into {a["ref"]}: {len(text)} characters' + (' + Enter' if a.get('submit') else '') + '.',
@@ -513,19 +596,26 @@ def t_browser_select(ctx: ToolContext, a: dict) -> str:
     loc = _session(ctx).locator(a['ref'])
     values = [str(v) for v in a['values']]
     chosen: list = []
-    _act(ctx, 'Selection', lambda: chosen.extend(loc.select_option(values) or []))
+    try:
+        options = loc.evaluate('el => [...el.options].map(o => o.label + (o.value === o.label ? "" : ` (value ${o.value})`))')
+    except Exception:  # no <select>
+        options = []
+    _act(ctx, 'Selection', lambda: chosen.extend(loc.select_option(values) or []),
+         f'Allowed: values={options[:30]}' if options else 'Allowed: the ref of a <select> list (role combobox); an own list '
+         'opens with browser_click, then its option is clicked.')
     return _after(ctx, f'Selected in {a["ref"]}: {", ".join(chosen) or "(nothing)"}.', a.get('snapshot', True))
 
 
 def t_browser_press(ctx: ToolContext, a: dict) -> str:
     session = _session(ctx)
-    key = a['key']
+    key = _key(a['key'])
+    advice = 'Allowed: Enter, Escape, Tab, Space, Backspace, ArrowDown, a character, or with modifiers "Control+a".'
     if a.get('ref'):
         loc = session.locator(a['ref'])
-        _act(ctx, f'Key {key}', lambda: loc.press(key))
+        _act(ctx, f'Key {key}', lambda: loc.press(key), advice)
     else:
         session.ensure()
-        _act(ctx, f'Key {key}', lambda: session.page.keyboard.press(key))
+        _act(ctx, f'Key {key}', lambda: session.page.keyboard.press(key), advice)
     return _after(ctx, f'Pressed key {key}.', a.get('snapshot', True))
 
 
@@ -620,11 +710,19 @@ def t_browser_eval(ctx: ToolContext, a: dict) -> str:
     page = session.ensure()
     expression = a['expression']
     holder: list[Any] = []
-    target = session.locator(a['ref']) if a.get('ref') else None
-    if target is not None:
-        _act(ctx, 'JavaScript', lambda: holder.append(target.evaluate(expression)))
-    else:
-        _act(ctx, 'JavaScript', lambda: holder.append(page.evaluate(expression)))
+    target = session.locator(a['ref']) if a.get('ref') else page
+
+    def evaluate() -> None:
+        try:
+            holder.append(target.evaluate(expression))
+        except Exception as err:
+            if not re.search('Illegal return statement|await is only valid', str(err)):
+                raise
+            # Statements with "return" or a bare "await": the body of a function is meant. Only for these two messages:
+            # they come before anything has run (a SyntaxError of JSON.parse does not, and would repeat a request).
+            body = expression if re.search(r'\breturn\b', expression) else f'return ({expression.rstrip().rstrip(";")})'
+            holder.append(target.evaluate(f'async () => {{ {body}\n}}'))
+    _act(ctx, 'JavaScript', evaluate, 'Allowed: one expression (document.title) or a function (() => { ...; return x; }).')
     try:
         text = json.dumps(holder[0], ensure_ascii=False, indent=1, default=str)
     except (TypeError, ValueError):

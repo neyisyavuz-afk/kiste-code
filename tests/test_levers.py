@@ -43,7 +43,7 @@ def test_levers_in_a_profile_and_in_the_environment(tmp_path, monkeypatch):
 
 
 def test_no_historic_rule_texts_in_prompt_or_registry(repo, tmp_path):
-    model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
+    model = ScriptedModel([step(call('finish', summary='x', result='no_change_needed'))])
     Agent(Config(sandbox='none', state_dir=str(tmp_path / 's')), model, repo).run('Look')
     system = model.requests[0]['messages'][0]['content']
     tools = json.dumps(build_registry(Config()).schemas(), ensure_ascii=False)

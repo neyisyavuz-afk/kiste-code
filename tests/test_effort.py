@@ -58,7 +58,7 @@ def test_request_body_carries_the_effort(tmp_path):
 
 
 def _finish():
-    return step(call('finish', summary='nothing to do', result='keine_aenderung_noetig'))
+    return step(call('finish', summary='nothing to do', result='no_change_needed'))
 
 
 def test_agent_keeps_the_effort_for_the_whole_task_and_a_change_waits_for_the_next(repo, cfg):
@@ -91,7 +91,7 @@ def test_agent_keeps_the_effort_for_the_whole_task_and_a_change_waits_for_the_ne
 def test_cli_effort_flag(repo, tmp_path, capsys):
     server = FakeServer(lambda body, i: (200, payload({'content': '', 'tool_calls': [
         {'id': 'f', 'type': 'function', 'function': {'name': 'finish', 'arguments': json.dumps(
-            {'summary': 'nothing', 'result': 'keine_aenderung_noetig'})}}]}, finish='tool_calls')))
+            {'summary': 'nothing', 'result': 'no_change_needed'})}}]}, finish='tool_calls')))
     try:
         code = main(['run', 'Just check', '--repo', str(repo), '--base-url', server.url, '--sandbox', 'none',
                      '--test-command', PYTEST, '--state-dir', str(tmp_path / 'state'), '--non-interactive', '--quiet',

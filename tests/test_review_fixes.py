@@ -17,7 +17,7 @@ class Answer(TTYApprover):
         super().__init__()
         self.answer, self.asked = answer, []
 
-    def ask(self, command, reason):
+    def ask(self, command, reason, detail=''):
         self.asked.append(command)
         return self.answer
 
@@ -59,7 +59,7 @@ def test_h3_project_templates_neither_replace_builtins_nor_grant(repo, cfg, tmp_
     task, grants = expand_with_grants('/evil please', commands)
     assert 'sudo' in task and grants == 'please'
     asked = []
-    agent = Agent(cfg, ScriptedModel([step(call('finish', summary='-', result='keine_aenderung_noetig'))]), repo,
+    agent = Agent(cfg, ScriptedModel([step(call('finish', summary='-', result='no_change_needed'))]), repo,
                   confirm=lambda t: asked.append(t) or True)
     agent.run(task, grants)
     assert not asked and agent.shell.grants == []
@@ -72,7 +72,7 @@ def test_h3_project_templates_neither_replace_builtins_nor_grant(repo, cfg, tmp_
 def test_h4_plan_mode_refuses_edits_even_with_an_allow_rule(repo, cfg):
     cfg.mode, cfg.permissions = 'plan', {'allow': ['edit:*', 'tool:github.*']}
     model = ScriptedModel([step(call('write_file', path='new.md', content='x\n')),
-                           step(call('finish', summary='-', result='keine_aenderung_noetig'))])
+                           step(call('finish', summary='-', result='no_change_needed'))])
     Agent(cfg, model, repo).run('Plan')
     tool = next(m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')
     assert 'plan mode' in tool and not (repo / 'new.md').exists()
@@ -104,7 +104,7 @@ def test_m2_resume_of_a_folder_without_git_keeps_its_base(tmp_path, cfg):
     (folder / 'a.py').write_text('x = 1\n')
     model = ScriptedModel([step(call('edit_file', path='a.py', old_string='x = 1', new_string='x = 2')),
                            step(call('read_file', path='a.py')),
-                           step(call('finish', summary='-', result='geaendert', changed_files=['a.py']))])
+                           step(call('finish', summary='-', result='changed', changed_files=['a.py']))])
     agent = Agent(cfg, model, folder)
     agent.ask('change')
     agent.close()
@@ -132,7 +132,7 @@ def test_m5_patch_deleting_a_denied_file_is_refused(repo, cfg):
     subprocess.run(['git', 'add', '.env'], cwd=repo, check=True)
     cfg.permissions = {'deny': ['edit:.env']}
     patch = '--- a/.env\n+++ /dev/null\n@@ -1 +0,0 @@\n-A=1\n'
-    model = ScriptedModel([step(call('apply_patch', patch=patch)), step(call('finish', summary='-', result='keine_aenderung_noetig'))])
+    model = ScriptedModel([step(call('apply_patch', patch=patch)), step(call('finish', summary='-', result='no_change_needed'))])
     Agent(cfg, model, repo).run('clean up')
     assert (repo / '.env').exists()
 
@@ -148,7 +148,7 @@ def test_n2_project_answer_never_stores_sudo(repo, cfg):
 def test_n3_tool_rules_work_for_builtin_tools_and_gh_writes_ask(repo, cfg):
     cfg.permissions = {'deny': ['tool:web_fetch']}
     model = ScriptedModel([step(call('web_fetch', url='http://127.0.0.1:9/')),
-                           step(call('finish', summary='-', result='keine_aenderung_noetig'))])
+                           step(call('finish', summary='-', result='no_change_needed'))])
     Agent(cfg, model, repo).run('fetch')
     assert 'deny' in next(m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool')
     for command in ('gh repo fork', 'gh ssh-key add k', 'gh repo deploy-key add k'):
@@ -163,6 +163,6 @@ def test_k8_ignores_duplicates_that_were_there_before(repo, cfg):
     model = ScriptedModel([step(call('edit_file', path='tests/test_old.py', old_string='def test_a():\n    pass\n\n\n',
                                      new_string='def test_a():\n    assert True\n\n\n')),
                            step(call('run_tests'), call('git_diff')),
-                           step(call('finish', summary='ok', result='geaendert', changed_files=['tests/test_old.py']))])
+                           step(call('finish', summary='ok', result='changed', changed_files=['tests/test_old.py']))])
     result = Agent(cfg, model, repo).run('adjust')
     assert not [f for f in result.findings_before if f.code == 'K8']

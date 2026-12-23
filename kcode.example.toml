@@ -7,16 +7,16 @@
 # kcode model use NAME: short reachability + chat check with a tool call; on failure the previous choice
 # stays (--yes forces, --no-check skips; a stopped local profile with start command stays selectable).
 default_model = "qwen4"
-# Values without a profile (shown as "standard" in the picker); a profile overrides them.
-base_url = "http://127.0.0.1:8000/v1"   # your server's port
-model = "local-model"           # the model id your server reports at /v1/models
-context_window = 65536          # what the server really serves (--max-model-len / -c); every budget derives from it
+# An endpoint without a profile (shown as "standard" in the picker); a profile overrides it.
+# base_url = "http://127.0.0.1:8000/v1"
+# model = "local-model"         # the model id your server lists at /v1/models
+# context_window = 65536        # what the server really serves (--max-model-len / -c)
 # stream = "auto"               # token streaming: auto = on in the TUI, off headless (run/chat) | on | off
 # Sampling defaults are 1.0 / 0.95 / 20; set the values of your model card (here or per profile).
 temperature = 1.0
 top_p = 0.95
 top_k = 20
-# max_reply_tokens = 0          # 0 = derived: context_window // 7
+# max_reply_tokens = 0          # 0 = derived: context_window // 7, up to twice that while the window has room
 # keep_recent_tokens = 20000    # recent tail kept on compaction (at 150k; scaled with the window)
 # inline_result_chars = 12000   # larger single results -> stored + preview
 # test_command = ".venv/bin/python -m pytest -q"   # empty = detected (project interpreter: .venv, venv, Poetry ...)
@@ -37,7 +37,8 @@ sandbox_network = true          # false: no outside network; shell, servers, bro
 # shell_progress_s = 60         # "running for N min ..." for long commands; 0 = off
 # shell_background_s = 180      # still running after N s: handed over to a background process (P<n>, not ended), the model goes on; 0 = wait
 # sandbox_hide = ["~/.hermes", "~/.config/kcode", "~/.ssh"]   # hidden inside the sandbox (default without ~/.ssh)
-# sandbox_writable: default = toolchain folders (~/.cache, ~/.local, ~/.npm, ~/.cargo, ~/go, ...)
+# sandbox_hide_env = ["AWS_*", "GITHUB_PERSONAL_ACCESS_TOKEN"]   # variables commands do not get; KCODE_* never reach them
+# sandbox_writable: default = caches of the usual toolchains (~/.cache, ~/.npm, ~/.cargo/registry, ~/go/pkg, ...), no folder with programs
 # grants = ["commit"]           # permissions for every session: sudo, commit, push, force-push, discard, history, outside:/path, all
 approval = "ask"                # ask: normal work without questions, only real risks ask (y/a/N) | yes | deny
 # allow_commands = ['^git commit -m ', '^git checkout -b ']   # allowed without asking (regex)
@@ -47,7 +48,7 @@ loop_hint_after = 2             # hint after 2 identical failed calls
 
 # Project instructions (.kcode.md, AGENTS.md, CLAUDE.md, .cursorrules) and ~/.config/kcode/instructions.md
 instructions = true
-# instructions_max_chars = 0    # 0 = 6 % of the window
+# instructions_max_chars = 0    # 0 = 6 % of the window, at least 20000 characters
 
 # Browser (extra [browser]; uses an installed Chromium/Chrome)
 browser = "auto"                # auto | on | off
@@ -78,9 +79,9 @@ redact_secrets = true
 
 # Example 1 – the tested main profile: Qwen 4 35B-A3B (MoE, ~3B active) on one 24 GB GPU, 262k context, one
 # sequence. Tested with the Strata engine (Unsloth UD-IQ4_XS, int8 KV, all experts in VRAM); serving recipe and
-# measurements: README, "Qwen 4 35B-A3B (tested profile)".
+# measurements: docs/qwen4.md.
 #   Strata:    terminal/.venv/bin/python terminal/serve/server.py --engine strata --config qwen4.json --port 8080
-#              (run config: "model_name": "qwen4-35b-a3b", "undeclared_tool_calls": "call", args see README)
+#              (run config: "model_name": "qwen4-35b-a3b", "undeclared_tool_calls": "call", args see docs/qwen4.md)
 #   llama.cpp: llama-server -m Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf -ot per_layer_token_embd=CPU --jinja -np 1
 #              -ngl 999 -fa on -c 150000 -ctk q8_0 -ctv q8_0 -ub 512 --alias qwen4-35b-a3b --port 8080
 #              (24 GB: 150k with MTP drafting, 262k only without it)  -> then context_window = 150000

@@ -23,7 +23,7 @@ class Answer(TTYApprover):
         super().__init__()
         self.answer, self.asked = answer, []
 
-    def ask(self, command, reason):
+    def ask(self, command, reason, detail=''):
         self.asked.append((command, reason))
         return self.answer
 
@@ -34,7 +34,7 @@ def shell(repo, mode='auto', approver=deny_all, **rules):
 
 @pytest.mark.parametrize('command,ok', [
     ('ls -la src', True), ('cat a.py | grep x', True), ('git log --oneline -5', True), ('git diff HEAD~1', True),
-    ('rg -n foo && wc -l a.py', True), ('gh pr view 3', True), ('git branch --show-current', True),
+    ('rg -n foo && wc -l a.py', True), ('gh pr view 3', True), ('git branch --show-current', True), ('git check-ignore -v a', True),
     ('echo x > a.py', False), ('sed -i s/a/b/ a.py', False), ('find . -delete', False), ('rm a.py', False),
     ('git commit -m x', False), ('git branch new', False), ('python3 x.py', False), ('pytest -q', False),
     ('gh pr create --fill', False), ('cat $(rm -rf x)', False), ('env rm x', False)])
@@ -85,7 +85,7 @@ def test_rules_precedence_deny_over_ask_over_allow(repo):
 
 def test_ask_mode_gates_file_edits_and_project_answer_is_stored(repo, cfg):
     cfg.mode = 'ask'
-    script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='keine_aenderung_noetig'))]
+    script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='no_change_needed'))]
     model = ScriptedModel(script)
     agent = Agent(cfg, model, repo, approver=deny_all)
     agent.run('Fix add')
@@ -93,7 +93,7 @@ def test_ask_mode_gates_file_edits_and_project_answer_is_stored(repo, cfg):
     assert 'Ask' in tool and 'return a - b' in (repo / 'calc.py').read_text()
     # "p" = always in this project: stored outside the repository, the next session does not ask
     human = Answer('p')
-    script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='keine_aenderung_noetig'))]
+    script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='no_change_needed'))]
     agent = Agent(cfg, ScriptedModel(script), repo, approver=human)
     agent.run('Fix add')
     assert 'return a + b' in (repo / 'calc.py').read_text() and len(human.asked) == 1
@@ -102,7 +102,7 @@ def test_ask_mode_gates_file_edits_and_project_answer_is_stored(repo, cfg):
     assert json.loads(store.read_text())['allow'] == ['edit:calc.py'] and not (repo / '.kcode').exists()
     (repo / 'calc.py').write_text((repo / 'calc.py').read_text().replace('a + b', 'a - b'))
     again = Answer('n')
-    script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='keine_aenderung_noetig'))]
+    script = [step(call('edit_file', **FIX)), step(call('finish', summary='-', result='no_change_needed'))]
     Agent(cfg, ScriptedModel(script), repo, approver=again).run('Fix add')
     assert not again.asked and 'return a + b' in (repo / 'calc.py').read_text()
 
@@ -110,9 +110,9 @@ def test_ask_mode_gates_file_edits_and_project_answer_is_stored(repo, cfg):
 def test_plan_mode_refuses_edits_and_tells_the_model(repo, cfg):
     cfg.mode = 'plan'
     model = ScriptedModel([step(call('notes_write', state={'plan': '1. fix calc.add'}), call('edit_file', **FIX)),
-                           step(call('finish', summary='Plan: fix calc.add', result='keine_aenderung_noetig'))])
+                           step(call('finish', summary='Plan: fix calc.add', result='no_change_needed'))])
     result = Agent(cfg, model, repo, approver=approve_all).run('Fix add')
-    assert result.status == 'abgeschlossen', result.report
+    assert result.status == 'completed', result.report
     assert 'Plan mode' in model.requests[0]['messages'][1]['content']
     tools = [m['content'] for m in model.requests[1]['messages'] if m['role'] == 'tool']
     assert tools[0].startswith('Notepad') or 'notes' in tools[0].lower() or 'plan' in tools[0].lower()
@@ -130,7 +130,7 @@ def test_mode_switch_during_a_task_reaches_the_model(repo, cfg):
         if i == 1:
             assert 'Auto-edit' in last_user(messages)
             return step(call('edit_file', **FIX))
-        return step(call('run_tests'), call('finish', summary='ok', result='geaendert', changed_files=['calc.py']))
+        return step(call('run_tests'), call('finish', summary='ok', result='changed', changed_files=['calc.py']))
     agent = Agent(cfg, ScriptedModel(script), repo)
     holder['agent'] = agent
     agent.run('Fix add')
@@ -190,11 +190,15 @@ def test_tui_shift_tab_cycles_the_mode(repo, tmp_path, monkeypatch):
         assert p.tui.agent.permissions.mode == 'auto'
         await p.keys('\x1b[Z', pause=0.2)  # Shift-Tab
         assert p.tui.agent.permissions.mode == 'plan' and 'Plan' in screen(p.tui)
-        await p.keys('\x1b[Z\x1b[Z', pause=0.2)
-        assert p.tui.agent.permissions.mode == 'ask'
+        await p.keys('\x1b[Z', pause=0.2)
+        assert p.tui.agent.permissions.mode == 'ask'  # "all" is only chosen by name
+        await p.keys('\x1b[Z', pause=0.2)
+        assert p.tui.agent.permissions.mode == 'auto'
         await p.type('/mode all')
         await asyncio.sleep(0.2)
         assert p.tui.agent.permissions.mode == 'all' and 'Allow all' in screen(p.tui)
+        await p.keys('\x1b[Z', pause=0.2)
+        assert p.tui.agent.permissions.mode == 'auto'
     drive(args, scenario, scripted([]))
 
 

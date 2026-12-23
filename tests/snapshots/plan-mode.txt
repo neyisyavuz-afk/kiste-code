@@ -37,4 +37,4 @@
 ›
 ────────────────────────────────────────────────────────────────────────────────────────────────────
  ready                                                    ↑N ↓N  effort xhigh   ⏸ Plan  (Shift-Tab)
- /help commands · Shift-Tab mode · Ctrl-O reasoning · Ctrl-J newline · Ctrl-C abort · Ctrl-D quit
+ /help commands · Ctrl-C abort · Shift-Tab mode · Ctrl-O details · Ctrl-D quit · Ctrl-J newline

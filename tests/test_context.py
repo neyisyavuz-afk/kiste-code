@@ -22,7 +22,7 @@ def chatty_script(stop_after=30, think=1):
                                                  f'- read up to step {i} [big.log:1]'),
                         reasoning='save notes', prompt_tokens=tokens)
         if i >= stop_after:
-            return step(call('finish', summary='analyzed', result='keine_aenderung_noetig'), prompt_tokens=tokens)
+            return step(call('finish', summary='analyzed', result='no_change_needed'), prompt_tokens=tokens)
         return step(call('shell', command=f'python3 -c "print(\'line{i} \' * 600)"'),
                     reasoning=f'thought {i} ' * think, prompt_tokens=tokens)
     return script
@@ -89,7 +89,7 @@ def test_only_notes_write_runs_in_notes_turn(repo, tmp_path):
             return step(call('write_file', path='x.txt', content='no'),
                         call('notes_write', text='z'), prompt_tokens=tokens)
         if i >= 30:
-            return step(call('finish', summary='s', result='keine_aenderung_noetig'), prompt_tokens=tokens)
+            return step(call('finish', summary='s', result='no_change_needed'), prompt_tokens=tokens)
         return step(call('shell', command='python3 -c "print(\'y\' * 5000)"'), reasoning='r ' * 1200,
                     prompt_tokens=tokens)
     agent = Agent(small_cfg(tmp_path), ScriptedModel(script), repo)
@@ -102,7 +102,7 @@ def test_turn_budget_stores_results_beyond_budget(repo, cfg):
     cfg.inline_result_chars = 12000
     big = 'python3 -c "print(\'a\' * 11000)"'
     script = [step(*[call('shell', command=big) for _ in range(4)]),
-              step(call('finish', summary='s', result='keine_aenderung_noetig'))]
+              step(call('finish', summary='s', result='no_change_needed'))]
     model = ScriptedModel(script)
     agent = Agent(cfg, model, repo)
     agent.run('t')

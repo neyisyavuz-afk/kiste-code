@@ -3,6 +3,7 @@
 Tools: echo (text back), big (a large result), fail (a tool error), secret (filtered out by the allowlist
 tests), untyped (schema without properties).
 """
+import os
 import sys
 
 from mcp.server.mcpserver import MCPServer
@@ -28,6 +29,11 @@ def fail() -> str:
 @server.tool(description='Hidden by the allowlist on purpose.')
 def secret() -> str:
     return 'secret-value'
+
+
+@server.tool(description='Ends the server.')
+def die() -> str:
+    os._exit(3)
 
 
 if __name__ == '__main__':

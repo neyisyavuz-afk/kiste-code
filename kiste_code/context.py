@@ -81,6 +81,11 @@ class Meter:
         self.anchor_tokens = prompt_tokens + (completion_tokens or 0)
         self.anchor_len = messages_sent + 1  # the reply is part of the anchor
 
+    def refused(self, prompt_tokens: int, estimate: int) -> None:
+        """The server refused a request for its length and named the size of its prompt."""
+        self.record(0, prompt_tokens, 0, estimate)
+        self.invalidate()
+
     def estimate(self, messages: list[dict]) -> int:
         """Calibrated estimate of a whole prompt (tool schemas included), without an anchor."""
         return int(estimate_tokens(messages, self.tools_chars) * self.ratio)

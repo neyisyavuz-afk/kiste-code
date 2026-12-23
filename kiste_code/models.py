@@ -17,17 +17,21 @@ kcode runs one only after an explicit confirmation and never on its own.
 """
 from __future__ import annotations
 
+import difflib
 import fnmatch
 import json
 import os
 import re
+import socket
 import subprocess
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Optional
+
+from .sandbox import SECRET_ENV, user_path
 
 NAME = re.compile(r'^[A-Za-z0-9_.-]+$')
 _VAR = re.compile(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}')
@@ -44,9 +48,11 @@ START_TIMEOUT_S = 900   # how long the TUI watches a confirmed start command for
 
 
 def expand_secret(value: str, where: str = '') -> str:
-    """``${VAR}`` -> the variable's value ('' when unset); other text stays as written."""
+    """``${VAR}`` -> the variable's value ('' when unset); other text stays as written. A variable used this way
+    holds a secret of kcode's own connection: commands do not get it (``sandbox.child_env``)."""
     if not isinstance(value, str) or '${' not in value:
         return value
+    SECRET_ENV.update(_VAR.findall(value))
     return _VAR.sub(lambda m: os.environ.get(m.group(1), ''), value)
 
 
@@ -70,7 +76,9 @@ def check_profiles(table: Any, source: str) -> None:
             retired_levers(prof['levers'], where)
         unknown = sorted(set(prof) - allowed - {'levers'})
         if unknown:
-            raise ValueError(f'{where}: unknown keys {", ".join(unknown)}; allowed: {", ".join(sorted(allowed))}')
+            near = [n for key in unknown for n in difflib.get_close_matches(key, allowed, 1)]
+            raise ValueError(f'{where}: unknown keys {", ".join(unknown)}' + (f' – did you mean {", ".join(near)}?' if near else '')
+                             + f' Allowed: {", ".join(sorted(allowed))}')
         for key in ('base_url', 'model'):
             if key not in prof or not isinstance(prof[key], str) or not prof[key].strip():
                 raise ValueError(f'{where}: {key} is missing (text)')
@@ -178,6 +186,10 @@ class Profile:
     backend: str = ''          # backend manifest name (defaults from models name / provider / model)
 
     @property
+    def title(self) -> str:
+        return f'{self.name} – {self.label}' if self.label else self.name
+
+    @property
     def models_url(self) -> str:
         from .backends import manifest_for_values, models_endpoint
         manifest = manifest_for_values(self.backend, self.provider, self.model)
@@ -193,7 +205,7 @@ def profiles(models: dict, standard) -> list[Profile]:
         missing = [m for m in _VAR.findall(raw_key) if not os.environ.get(m)]
         match = prof.get('checkpoint_match') or []
         out.append(Profile(
-            name=name, label=str(prof.get('label') or name), provider=str(prof.get('provider') or 'openai'),
+            name=name, label=str(prof.get('label') or ''), provider=str(prof.get('provider') or 'openai'),
             base_url=prof['base_url'], model=prof['model'],
             context_window=int(prof.get('context_window') or Config.context_window),
             api_key=expand_secret(raw_key), key_note=f'{", ".join(missing)} not set' if missing else '',
@@ -210,6 +222,11 @@ def profiles(models: dict, standard) -> list[Profile]:
                        api_key=standard.api_key, headers=dict(standard.headers), synthetic=True,
                        backend=getattr(standard, 'backend', '') or ''))
     return out
+
+
+def listed(profile_list: list[Profile]) -> list[Profile]:
+    """The profiles worth showing: without "standard" when [kcode] names no server."""
+    return [p for p in profile_list if p.base_url or not p.synthetic]
 
 
 def find(profile_list: list[Profile], name: str) -> Optional[Profile]:
@@ -238,15 +255,13 @@ class Health:
     checkpoint_ok: Optional[bool] = None  # None = could not be checked
     notes: list = field(default_factory=list)
     hint: str = ''               # what the human can do (start/switch command)
+    down: bool = False           # certain: no request can work now (nothing listens, wrong address, no key)
     checked_at: float = 0.0
 
     @property
     def usable(self) -> bool:
-        return self.reachable and self.model_present is not False and self.checkpoint_ok is not False
-
-    @property
-    def window_short(self) -> bool:
-        return 'instead of' in ' '.join(self.notes)
+        """The server lists its models and the profile's is among them (an HTTP error such as 503 "loading" is not)."""
+        return self.level != 'error'
 
 
 def _checkpoint_name(value: str) -> str:
@@ -262,41 +277,80 @@ def start_hint(profile: Profile) -> str:
     return f'start the server at {profile.base_url}'
 
 
+def _get_models(url: str, headers: dict, timeout: float) -> list:
+    """The entries of a model list; ValueError when the answer is something else (a web page, another service)."""
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout) as resp:
+        data = json.loads(resp.read().decode('utf-8', 'replace'))
+    if not isinstance(data, dict) or not isinstance(data.get('data', []), list):
+        raise ValueError('no model list')
+    return [e for e in data.get('data') or [] if isinstance(e, dict)]
+
+
+def _v1_address(profile: Profile, headers: dict, timeout: float) -> str:
+    """base_url + /v1 when the model list is there instead (the usual slip in base_url), else ''."""
+    address = profile.base_url.rstrip('/') + '/v1'
+    if profile.health_url or profile.base_url.rstrip('/').endswith('/v1'):
+        return ''
+    try:
+        return address if _get_models(replace(profile, base_url=address).models_url, headers, timeout) else ''
+    except (OSError, ValueError):
+        return ''
+
+
 def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 3.0) -> Health:
     """GET /v1/models of the profile; never raises."""
+    from .config import endpoint_problem
     health = Health(checked_at=time.time())
     if not profile.base_url.strip() or not profile.model.strip():
-        health.summary = 'no endpoint set (base_url/model missing; choose a profile or [kcode] base_url/model)'
+        health.summary, health.down = 'no endpoint set (base_url/model missing; choose a profile or [kcode] base_url/model)', True
+        return health
+    problem = endpoint_problem(profile)
+    if problem:
+        health.summary, health.down = problem, True
         return health
     headers = {'Accept': 'application/json', **profile.headers}
     if profile.api_key:
         headers['Authorization'] = f'Bearer {profile.api_key}'
     secrets = [profile.api_key, *profile.headers.values()]
     try:
-        request = urllib.request.Request(profile.models_url, headers=headers)
-        with urllib.request.urlopen(request, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode('utf-8', 'replace'))
-    except urllib.error.HTTPError as err:
-        health.reachable = True
-        health.summary = mask(f'HTTP {err.code} from {profile.models_url}', secrets)
-        if err.code in (401, 403):
-            health.summary += ' (API key?' + (f' {profile.key_note}' if profile.key_note else '') + ')'
-        health.hint = start_hint(profile) if err.code >= 500 else ''
-        return health
+        entries = _get_models(profile.models_url, headers, timeout)
     except (urllib.error.URLError, OSError, ValueError) as err:
-        reason = getattr(err, 'reason', err)
-        health.summary = mask(f'unreachable ({reason})', secrets)
-        health.hint = start_hint(profile)
+        code = err.code if isinstance(err, urllib.error.HTTPError) else None
+        reason = getattr(err, 'reason', None) or err
+        health.reachable = code is not None or isinstance(err, ValueError)
+        if code == 404 or (health.reachable and code is None):  # it answers, but not here
+            health.summary = (f'HTTP 404 from {profile.models_url}' if code else
+                              f'{profile.models_url} answers, but not with a model list')
+            right = _v1_address(profile, headers, timeout)
+            health.down = bool(right)
+            health.hint = (f'set base_url = "{right}" (with /v1)' if right else
+                           'check base_url: the address of an OpenAI-compatible server, usually ending in /v1')
+        elif code in (401, 403):
+            health.summary = f'HTTP {code} from {profile.models_url} (API key?' + (f' {profile.key_note}' if profile.key_note else '') + ')'
+            health.down = not profile.api_key  # without a key it stays that way; a key may only lack the right to list models
+            health.hint = (f'set {profile.key_note.removesuffix(" not set")} in the environment, then start kcode again' if profile.key_note else
+                           'the server does not accept the key' if profile.api_key else
+                           'set the key: api_key = "${VARIABLE}" in the profile, with VARIABLE in the environment')
+        elif code is not None:
+            health.summary = f'HTTP {code} from {profile.models_url}' + (' (still loading the model?)' if code == 503 else '')
+            health.hint = 'wait until the server is ready' if code == 503 else start_hint(profile) if code >= 500 else ''
+        else:
+            health.down = isinstance(reason, (ConnectionRefusedError, socket.gaierror))
+            health.summary = f'unreachable ({reason})'
+            health.hint = (start_hint(profile) if not isinstance(reason, TimeoutError) else
+                           f'no answer within {timeout:g} s: the server is busy or still starting, or base_url is wrong')
+        health.summary = mask(health.summary, secrets)
         return health
     health.reachable = True
-    entries = [e for e in (data.get('data') if isinstance(data, dict) else None) or [] if isinstance(e, dict)]
     health.served = [str(e.get('id')) for e in entries if e.get('id')]
     entry = next((e for e in entries if e.get('id') == profile.model), None)
     health.model_present = entry is not None if entries else None
     if health.model_present is False:
         health.level = 'error'
         health.summary = f'model id {profile.model} missing (served: {", ".join(health.served) or "none"})'
-        health.hint = (f'Another checkpoint/service loaded? {profile.switch}' if profile.switch else start_hint(profile))
+        health.hint = (f'Another checkpoint/service loaded? {profile.switch}' if profile.switch else
+                       f'set model = "{health.served[0]}" or load {profile.model} on the server' if health.served else
+                       start_hint(profile))
         return health
     entry = entry or {}
     meta = entry.get('meta') if isinstance(entry.get('meta'), dict) else {}
@@ -306,8 +360,8 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
             health.max_model_len = value
             break
     if health.max_model_len and health.max_model_len < profile.context_window:
-        health.notes.append(f'Server runs with {k(health.max_model_len)} instead of {k(profile.context_window)} – '
-                            'start the server with the full context? (until then kcode uses the real value for all budgets)')
+        health.notes.append(f'context {k(health.max_model_len)} instead of {k(profile.context_window)} (kcode uses the '
+                            'smaller value: set context_window or start the server with more)')
     # The loaded checkpoint: the server's own word (metadata root = model path) first, else the file.
     root = str(entry.get('root') or entry.get('path') or '')
     if root and root != profile.model and ('/' in root or root not in health.served):
@@ -340,6 +394,14 @@ def check_health(profile: Profile, others: list[Profile] = (), timeout: float = 
     return health
 
 
+def active(cfg) -> tuple[Profile, list[Profile]]:
+    """The endpoint a run with ``cfg`` talks to (its profile with every flag and variable applied), and all profiles."""
+    plist = profiles(cfg.models, cfg)
+    found = find(plist, cfg.profile) or plist[-1]
+    return replace(found, base_url=cfg.base_url, model=cfg.model, context_window=cfg.context_window, api_key=cfg.api_key,
+                   headers=dict(cfg.headers)), plist
+
+
 def describe(profile: Profile, health: Optional[Health]) -> str:
     """One line for picker/list: status, checkpoint, window."""
     if health is None:
@@ -356,12 +418,37 @@ def describe(profile: Profile, health: Optional[Health]) -> str:
 def served_window(cfg, health: Optional[Health]):
     """The config with the server's real window when it serves less than the profile says (all
     budgets derive from it), plus a note for the report; unchanged otherwise."""
-    from dataclasses import replace
     if health is None or not health.max_model_len or health.max_model_len >= cfg.context_window:
         return cfg, ''
-    note = (f'Server serves only {health.max_model_len} tokens of context (profile: {cfg.context_window}); '
-            f'session with {health.max_model_len} – start the server with the full context.')
+    note = (f'the server serves {health.max_model_len} tokens of context, the configuration says {cfg.context_window}: '
+            f'this session uses {health.max_model_len}')
     return replace(cfg, context_window=health.max_model_len), note
+
+
+def problem_text(profile: Profile, health: Health) -> str:
+    """What is wrong with the endpoint and what to do, for a message to the human."""
+    where = 'model server' if profile.synthetic else f'profile {profile.name}'
+    return f'{where}: {describe(profile, health)}' + (f'\n{health.hint}' if health.hint else '')
+
+
+def blocks_task(profile: Profile, health: Optional[Health]) -> bool:
+    """Certain that a task must not be sent now: nothing answers there, or (a profile that names its checkpoint) another
+    one is loaded. Anything a request could get past – a busy server, a model id the list does not show (llama.cpp
+    serves every name) – is only a warning."""
+    return health is not None and (health.down or health.checkpoint_ok is False
+                                   or health.model_present is False and bool(profile.checkpoint_match))
+
+
+def preflight(cfg) -> tuple[Any, str, str]:
+    """One look at the endpoint before a session: (config with the served window, problem, warning). With a problem
+    nothing is sent – else the first task would sit through minutes of retries."""
+    prof, plist = active(cfg)
+    health = check_health(prof, plist)
+    if blocks_task(prof, health):
+        return cfg, problem_text(prof, health), ''
+    if not health.usable:
+        return cfg, '', problem_text(prof, health)
+    return served_window(cfg, health)[0], '', served_window(cfg, health)[1]
 
 
 # ---- remembered profile per repository ----------------------------------------------------
@@ -398,10 +485,11 @@ def spawn_service_command(command: str, log_dir: Path) -> tuple[Path, subprocess
     its output goes to a log file. Returns the log and the process (``follow_start`` watches it)."""
     log_dir = Path(log_dir)
     log_dir.mkdir(parents=True, exist_ok=True)
-    log = log_dir / f'dienst-{time.strftime("%Y%m%d-%H%M%S")}.log'
+    log = log_dir / f'service-{time.strftime("%Y%m%d-%H%M%S")}.log'
     with log.open('ab') as sink:
         proc = subprocess.Popen(['bash', '-c', command], stdout=sink, stderr=subprocess.STDOUT,
-                                stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(Path.home()))
+                                stdin=subprocess.DEVNULL, start_new_session=True, cwd=str(Path.home()),
+                                env={**os.environ, 'PATH': user_path()})
     return log, proc
 
 
@@ -462,7 +550,7 @@ def server_error_hint(cfg) -> str:
     if prof.get('service'):
         return f'log of the service {prof["service"]}: journalctl (--user) -u {prof["service"]}'
     if any(prof.get(key) for key in ('start', 'stop', 'switch')):
-        log_dir = cfg.runs_dir().parent / 'dienste'
-        logs = sorted(log_dir.glob('dienst-*.log'))
+        log_dir = cfg.runs_dir().parent / 'services'
+        logs = sorted(log_dir.glob('service-*.log'))
         return f'last kcode start log: {logs[-1]}' if logs else f'start logs of kcode: {log_dir}'
     return ''

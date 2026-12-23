@@ -316,7 +316,8 @@ def test_every_model_facing_hint_is_valid(probe):
 # Words of the model-facing texts that look like a name but are none of ours (test ids, placeholders, server terms).
 OTHER_NAMES = {'kiste_code', 'test_a', 'test_x', 'x86_64', 'parse_row', 'tool_call', 'finish_reason', 'mcp__', 'mcp__github__',
                'keep_recent', 'thv_start', 'page_width', 'wide_count', 'cut_count',        # layout script, sandbox probe
-               'api_key_env', 'checkpoint_match', 'start_timeout_s'}                       # [models.x] fields
+               'api_key_env', 'checkpoint_match', 'start_timeout_s',                       # [models.x] fields
+               'n_ctx', 'n_prompt_tokens'}                                                 # llama.cpp's error fields
 OTHER_VALUES = {('permissions.py', 'shell')}  # permission rules: shell=<command>
 def test_no_outdated_name_and_no_foreign_parameter_in_any_text(probe):
     """Every snake_case name in prompts, tool descriptions, hints and error texts exists; every ``name=value`` is a
@@ -402,9 +403,10 @@ def test_pages_of_outline_and_pattern_hits_leave_no_gap(probe):
         assert pages > 1 and found == expected, (name, pages, len(found))
 # What models trained on other harnesses write -> our tool: a fixed table, so that no entry disappears or moves unseen.
 EXPECTED_SUGGESTIONS = {
-    'shell': 'bash run_shell_command execute_command terminal run_command', 'search': 'grep grep_search',
-    'glob': 'list_files list_directory ls find_files', 'read_file': 'view cat open_file',
-    'edit_file': 'str_replace str_replace_editor replace', 'write_file': 'create_file', 'apply_patch': 'patch',
+    'shell': 'bash run_shell_command execute_command terminal run_command run_terminal_cmd exec',
+    'search': 'grep grep_search search_files codebase_search', 'read_file': 'view cat open_file',
+    'glob': 'list_files list_directory list_dir dir tree ls find find_files file_search', 'write_file': 'create_file',
+    'edit_file': 'str_replace str_replace_editor replace search_replace replace_in_file', 'apply_patch': 'patch',
     'notes_write': 'todo_write', 'finish': 'attempt_completion task_complete'}
 def test_known_foreign_tool_names_get_the_right_suggestion(probe):
     registry = probe[0]

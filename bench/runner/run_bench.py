@@ -61,6 +61,7 @@ ORDERS = {
     'bbaa': [('opencode', 1), ('opencode', 2), ('kch', 1), ('kch', 2)],
 }
 DEFAULT_ORDER = 'counterbalance'
+HIDDEN_TIMEOUT_S = 3600.0  # a solution that hangs in the hidden tests ends the block visibly (it can be resumed)
 WATCHDOG_IDLE_S = 1800.0  # one rule for every arm: no progress this long ends the run visibly (stop_reason)
 PROFILE = os.environ.get('BENCH_PROFILE', 'qwen38-vllm')
 RUNNER = Path(__file__).resolve().parent
@@ -283,7 +284,9 @@ def identify_arm(arm):
     if arm['harness'] == 'kch' and (binary.parent / 'python').is_file():
         source = subprocess.check_output(
             [str(binary.parent / 'python'), '-I', '-c',
-             'import kiste_code; print(kch.__path__[0])'], text=True, timeout=30).strip()
+             # the package of this release, or of one before the rename
+             "from importlib.util import find_spec as f; "
+             "print((f('kiste_code') or f('kch')).submodule_search_locations[0])"], text=True, timeout=30).strip()
         digest.update(tree_hash(source).encode())
     return {**arm, 'binary_hash': digest.hexdigest()}
 
@@ -434,7 +437,7 @@ def hidden_tests(task, target, log_dir):
         raise RuntimeError(f'{task}: no acceptance tests found')
     log = log_dir / 'hidden.log'
     log.parent.mkdir(parents=True, exist_ok=True)
-    p = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True)
+    p = subprocess.run(cmd, cwd=str(cwd), env=env, capture_output=True, text=True, timeout=HIDDEN_TIMEOUT_S)
     out = (p.stdout or '') + (p.stderr or '')
     log.write_text(out, encoding='utf-8', errors='replace')
     passed = failed = 0

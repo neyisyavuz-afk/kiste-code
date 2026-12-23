@@ -90,7 +90,7 @@ def test_cli_run_end_to_end(repo, tmp_path, capsys):
         [tc('notes_write', state={'ziel': 'fix add'})],
         [tc('edit_file', path='calc.py', old_string='return a - b', new_string='return a + b')],
         [tc('run_tests'), tc('git_diff')],
-        [tc('finish', summary='add fixed, tests green', result='geaendert', changed_files=['calc.py'])],
+        [tc('finish', summary='add fixed, tests green', result='changed', changed_files=['calc.py'])],
     ]
 
     def script(body, i):

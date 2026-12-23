@@ -41,7 +41,7 @@ def styles(theme: str = 'dark') -> dict[str, str]:
         'mode-all': f'{c["bad"]} bold',
         # conversation
         'user-label': f'{c["accent"]} bold', 'user': 'bold', 'kcode-label': c['text'] or '', 'assistant': '',
-        'md-heading': 'bold underline' if not c['strong'] else 'bold', 'md-bold': 'bold', 'md-code': c['code'],
+        'md-heading': 'bold underline' if not c['strong'] else 'bold', 'md-bold': 'bold', 'md-italic': 'italic', 'md-code': c['code'],
         'md-block': f'{c["code"]} {c["code-bg"]}', 'md-bullet': c['accent'], 'md-quote': f'{c["dim"]} italic',
         'reasoning-head': f'{c["dim"]} italic', 'reasoning': c['dim'],
         'tool': c['info'], 'tool-dot': c['ok'], 'tool-dot-run': c['warn'], 'tool-error': f'{c["bad"]} bold',

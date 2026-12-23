@@ -4,8 +4,8 @@ Taken over from the KIste job completion check: the checks read system facts (gi
 recorded test runs), never the model's prose. A run never loops on its checks.
 
 Checks (each one finding at most):
-  K1 Report matches diff     – ``result=geaendert`` without a diff, or a diff reported as
-                               ``keine_aenderung_noetig``; claimed files that did not change.
+  K1 Report matches diff     – ``result=changed`` without a diff, or a diff reported as
+                               ``no_change_needed``; claimed files that did not change.
                                The task's own commits (since its start, ``ws.base_commit``) count
                                as changes: a commit the human asked for is no missing diff.
   K3 Syntax                  – changed .py/.json/.toml/.sh (and .yaml with PyYAML) parse.
@@ -17,7 +17,8 @@ Checks (each one finding at most):
   K10 Outside contract (hint)– a public Python function/method/constructor of a file that existed at the task's start
                                changed its signature so an old call binds differently or fails (positional parameter
                                inserted, removed, renamed or reordered; a new required parameter; *args/**kwargs or a
-                               keyword-only parameter gone; the function removed). A fact of the two ASTs.
+                               keyword-only parameter gone; the function removed). A fact of the two ASTs. A rename whose
+                               two names stand in the task is no finding.
   K11 UI (hint)              – UI files (css/html/jsx/tsx/vue/svelte …) changed, a browser is available, and no browser
                                layout check (Probe) holds for their current state at a narrow width (≤ 480 px).
   K8 Duplicate test names    – a changed Python test file defines the same test function twice in one
@@ -41,7 +42,8 @@ from typing import Optional
 
 from .facts import STATUS_TEXT, TEST_FILE, duplicate_defs
 from .sandbox import Workspace
-from .tools import PATHS_SHOWN, RunFacts, committed_since, detect_test_command, path_list, syntax_problem, take_snapshot
+from .tools import (PATHS_SHOWN, RunFacts, committed_since, detect_test_command, file_text, path_list, syntax_problem,
+                    take_snapshot)
 
 _CONFLICT = re.compile(r'^(<{7}|>{7})( |$)', re.M)
 
@@ -66,9 +68,10 @@ def changed_since_start(snapshot: dict, baseline: Optional[dict]) -> list[str]:
 
 def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_command: str = '',
                baseline: Optional[dict] = None, browser: bool = False, task: str = '',
-               start_text=None) -> list[Finding]:
+               start_text=None, beside_git: Optional[list[str]] = None) -> list[Finding]:
     """``task``: the human's text of the running task (K11 only when it asks for a narrow/mobile view);
-    ``start_text(rel)``: a file's content at the task's start when it differed from the start commit (K10)."""
+    ``start_text(rel)``: a file's content at the task's start when it differed from the start commit (K10);
+    ``beside_git``: files the task wrote where git does not look (K1)."""
     findings: list[Finding] = []
     snapshot = take_snapshot(ws)
     facts.snapshot = snapshot
@@ -81,20 +84,20 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
     # K1: one finding with the facts and the expected values, so one correction suffices. The list of changed files
     # in the report comes from these facts; a path the model left out of changed_files is no finding.
     commits, committed = committed_since(ws)
+    actual = sorted({*changed, *committed, *(beside_git or [])})
     problems = []
-    if result == 'geaendert' and not changed and not commits:
-        problems.append('result=geaendert, but the working tree has no diff (change missing or discarded)')
-    elif result == 'keine_aenderung_noetig' and (changed or commits):
-        problems.append('result=keine_aenderung_noetig, but files are changed'
+    if result == 'changed' and not actual and not commits:
+        problems.append('result=changed, but the working tree has no diff (change missing or discarded)')
+    elif result == 'no_change_needed' and (actual or commits):
+        problems.append('result=no_change_needed, but files are changed'
                         + (' or committed' if commits else ''))
-    missing = [c for c in claimed if c not in changed and c not in committed]
+    missing = [c for c in claimed if c not in actual]
     if missing:
         problems.append(f'named in changed_files but not changed in this task: {", ".join(missing)}')
     if problems:
-        actual = sorted(set(changed) | set(committed))
-        expected_result = result if result == 'offen' else ('geaendert' if actual else 'keine_aenderung_noetig')
+        expected_result = result if result == 'open' else ('changed' if actual else 'no_change_needed')
         findings.append(Finding('K1', 'finish does not match the working tree: ' + '; '.join(problems) + '. '
-                                f'Actually changed in this task according to git (since its start): {path_list(actual)}. Expected: result={expected_result!r}, '
+                                f'Actually changed in this task (since its start): {path_list(actual)}. Expected: result={expected_result!r}, '
                                 f'changed_files={json.dumps(actual[:PATHS_SHOWN], ensure_ascii=False)}'
                                 + (f' (truncated: {len(actual) - PATHS_SHOWN} more in git_status)' if len(actual) > PATHS_SHOWN else '') + '.'))
 
@@ -104,11 +107,7 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
         problem = syntax_problem(full)
         if problem:
             findings.append(Finding('K3', f'Syntax error in {rel}: {problem}'))
-        try:
-            text = full.read_text(encoding='utf-8')
-        except UnicodeDecodeError:
-            continue
-        if _CONFLICT.search(text):
+        if _CONFLICT.search(file_text(full) or ''):
             findings.append(Finding('K4', f'Conflict markers in {rel}.'))
 
     # K5
@@ -117,7 +116,7 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
         findings.append(found)
 
     # K10: public signatures against the file's real state at the task's start (a fact of the two ASTs)
-    from .tools import git as _git
+    from .tools import at_rev, git as _git
     for rel in present:
         if not rel.endswith('.py') or TEST_FILE.search(rel) or not ws.base_commit:
             continue
@@ -126,20 +125,17 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
             if old_text is None:
                 continue  # start state unknown: no fact
         else:
-            old = _git(ws, 'show', f'{ws.base_commit}:{rel}')
+            old = _git(ws, 'show', at_rev(ws, ws.base_commit, rel))
             if old.returncode:
                 continue  # new file: a new contract, nothing to break
             old_text = old.stdout
-        try:
-            now = (ws.repo / rel).read_text(encoding='utf-8')
-        except (OSError, UnicodeDecodeError):
-            continue
-        breaks = signature_breaks(old_text, now)
+        now = file_text(ws.repo / rel)
+        breaks = signature_breaks(old_text, now, task) if now is not None else []
         if breaks:
             findings.append(Finding('K10', f'Public signature in {rel} changed, old calls bind differently or fail: '
                                     + '; '.join(breaks[:6]) + (f' (+{len(breaks) - 6} more; all in {rel})' if len(breaks) > 6 else '')
-                                    + '. Keep it compatible, or prove the old call form with a test and name it in the '
-                                    'report.', blocking=False))
+                                    + '. If the task asks for exactly this, name it in the report; else keep it compatible, '
+                                    'or prove the old call form with a test.', blocking=False))
 
     # K11: only when the task asks for a narrow/mobile view – then its proof: a successful page load at a narrow width
     # of the current state of the changed UI files
@@ -160,7 +156,7 @@ def run_checks(ws: Workspace, facts: RunFacts, finish: Optional[dict], test_comm
     for rel in present:
         if not TEST_FILE.search(rel) or not rel.endswith('.py'):
             continue
-        before_dups = {n for n, _ in duplicate_tests_text(_git(ws, 'show', f'{ws.base_commit}:{rel}').stdout)} \
+        before_dups = {n for n, _ in duplicate_tests_text(_git(ws, 'show', at_rev(ws, ws.base_commit, rel)).stdout)} \
             if ws.base_commit else set()
         for name, lines in duplicate_tests(ws.repo / rel):
             if name in before_dups:
@@ -180,8 +176,8 @@ def plain_finding(ws: Workspace, facts: RunFacts, baseline: Optional[dict]) -> O
         return Finding('K0', 'Answer without finish: confirm completion with finish (summary, result).', blocking=False)
     return Finding('K0', 'Answer without finish and without any file change in this task. If the task asks for a '
                          'change, it has not happened; if it is done (information, check, action without a file), '
-                         'close with finish(summary="…", result="keine_aenderung_noetig"); if it needs the human, '
-                         'with finish(summary="…", result="offen", blockers=["…"]).')
+                         'close with finish(summary="…", result="no_change_needed"); if it needs the human, '
+                         'with finish(summary="…", result="open", blockers=["…"]).')
 
 
 _NARROW_TASK = re.compile(r'mobil|handy|smartphone|responsive|schmal|viewport|breakpoint|tablet|\b\d{3}\s*px\b|'
@@ -235,9 +231,11 @@ def test_finding(facts: RunFacts, snapshot: dict, changed: list[str], command: s
                        + path_list([p for p in since_test(last, snapshot) if not is_doc(p)]) + ' – run run_tests again.')
     state = _state(last)
     if state == 'unbekannt':
+        # The project had tests at the start and pytest finds none any more: open, not only unclear.
+        gone = last.exit_code == 5 and bool(facts.tests_at_start)
         return Finding('K5', f'Last test run without a reliable result (exit {last.exit_code}, no readable '
                              f'test summary or no test ran): {last.command}. Run a command with a readable '
-                             'result or prove the check in the report.', blocking=False)
+                             'result or prove the check in the report.', blocking=gone)
     if state != 'gruen' and not red_known(facts, last):
         detail = f' ({last.summary})' if last.summary else ''
         before = sorted(set(failed_ids(last)) & set(facts.red_before or []))
@@ -292,15 +290,29 @@ def _render(name: str, args, bound: bool) -> str:
     return f'{name.removesuffix("()")}({text})'
 
 
-def signature_breaks(old_text: str, new_text: str) -> list[str]:
-    """Public signatures whose old calls bind differently or fail now (facts of the two ASTs)."""
+def _renamed(name: str, added: list[str], task: str) -> str:
+    """The new name of a function (or its class) when the task itself names both, '' otherwise."""
+    def parts(full: str) -> list[str]:
+        return full.removesuffix('()').split('.')
+
+    def named(word: str) -> bool:
+        return bool(re.search(rf'(?<!\w){re.escape(word)}(?!\w)', task))
+    return next((new for new in added if len(parts(new)) == len(parts(name)) and new.endswith('()') == name.endswith('()')
+                 and all(a == b or named(a) and named(b) for a, b in zip(parts(name), parts(new)))), '')
+
+
+def signature_breaks(old_text: str, new_text: str, task: str = '') -> list[str]:
+    """Public signatures whose old calls bind differently or fail now (facts of the two ASTs). A function the human's
+    ``task`` renames is compared under its new name."""
     old, new = _public_signatures(old_text), _public_signatures(new_text)
+    added = [name for name in new if name not in old]
     breaks = []
     for name, (before, bound) in old.items():
-        if name not in new:
+        now = name if name in new else _renamed(name, added, task)
+        if not now:
             breaks.append(f'{name.removesuffix("()")} removed')
             continue
-        after, _ = new[name]
+        after, _ = new[now]
         skip = 1 if bound else 0
         pos_old = [a.arg for a in before.posonlyargs + before.args][skip:]
         pos_new = [a.arg for a in after.posonlyargs + after.args][skip:]
@@ -320,21 +332,20 @@ def signature_breaks(old_text: str, new_text: str) -> list[str]:
         if gone:
             problems.append('keyword parameter removed: ' + ', '.join(sorted(gone)))
         if problems:
-            breaks.append(f'{_render(name, before, bound)} → {_render(name, after, bound)} ({"; ".join(problems)})')
+            breaks.append(f'{_render(name, before, bound)} → {_render(now, after, bound)} ({"; ".join(problems)})')
     return breaks
 
 
 def _rel(ws: Workspace, path: str) -> str:
-    """A path of finish.changed_files as git names it (an absolute path inside the repository made relative)."""
+    """A path of finish.changed_files as kcode names it: from the session's folder, absolute outside of it."""
     import os
     from pathlib import Path
     path = path.strip()
-    if os.path.isabs(path):
-        try:
-            return Path(path).resolve().relative_to(ws.repo).as_posix()
-        except ValueError:
-            return path
-    return path.removeprefix('./')
+    full = Path(path).resolve() if os.path.isabs(path) else Path(os.path.normpath(ws.repo / path))
+    try:
+        return full.relative_to(ws.repo).as_posix()
+    except ValueError:
+        return str(full)
 
 
 def is_doc(path: str) -> bool:
@@ -367,10 +378,7 @@ def red_known(facts: RunFacts, run) -> bool:
 
 def duplicate_tests(path) -> list[tuple[str, list[int]]]:
     """(name, lines) of test functions defined more than once in the same scope."""
-    try:
-        return duplicate_tests_text(path.read_text(encoding='utf-8'))
-    except (OSError, UnicodeDecodeError):
-        return []
+    return duplicate_tests_text(file_text(path) or '')
 
 
 def duplicate_tests_text(text: str) -> list[tuple[str, list[int]]]:

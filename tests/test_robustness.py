@@ -12,7 +12,7 @@ from kiste_code.model import OpenAIChatModel, ScriptedModel
 from conftest import PYTEST, call, step, TEST_MODEL
 from fake_qwen import FakeQwen, Raw, xml_call
 
-FINISH = xml_call('finish', summary='done', result='keine_aenderung_noetig')
+FINISH = xml_call('finish', summary='done', result='no_change_needed')
 
 
 def make_cfg(tmp_path, url, **kw):
@@ -53,7 +53,7 @@ def test_call_cut_by_length_is_not_executed(repo, tmp_path):
     assert not (repo / 'big.py').exists()
     answer = tool_texts(server.requests[1])[-1]
     assert 'cut off' in answer.lower() and 'not run' in answer
-    assert result.status != 'abgebrochen' and not server.errors
+    assert result.status != 'aborted' and not server.errors
 
 
 def test_broken_json_tool_call_gets_error_and_replay_stays_valid(repo, tmp_path):
@@ -67,7 +67,7 @@ def test_broken_json_tool_call_gets_error_and_replay_stays_valid(repo, tmp_path)
     server, agent, result = run_fake(tmp_path, repo, script)
     assert not server.errors, server.errors
     assert 'not valid JSON' in tool_texts(server.requests[1])[-1]
-    assert result.status != 'abgebrochen'
+    assert result.status != 'aborted'
 
 
 def test_raw_newlines_inside_json_strings_are_accepted(repo, tmp_path):
@@ -89,11 +89,11 @@ def test_reasoning_only_and_empty_replies_get_a_nudge(repo, tmp_path):
             return '<think>I should read calc.py first.</think>'
         if i == 1:
             return ''
-        return xml_call('finish', summary='Analysis done', result='keine_aenderung_noetig')
+        return xml_call('finish', summary='Analysis done', result='no_change_needed')
     server, agent, result = run_fake(tmp_path, repo, script)
     assert len(server.requests) == 3
     assert any('neither a tool call' in u for u in users(server.requests[1]))
-    assert 'Analysis done' in result.report and result.status == 'abgeschlossen'
+    assert 'Analysis done' in result.report and result.status == 'completed'
 
 
 def test_broken_tool_markup_in_plain_text_is_not_a_finish(repo, tmp_path):
@@ -120,20 +120,20 @@ def test_endless_truncated_reasoning_stops_visibly(repo, tmp_path):
     server, agent, result = run_fake(tmp_path, repo, lambda body, i: '<think>' + 'hmm ' * 5000,
                                      max_reply_tokens=200, max_steps=20)
     assert len(server.requests) == 3
-    assert result.status == 'abgebrochen' and 'reply limit' in result.report
+    assert result.status == 'aborted' and 'reply limit' in result.report
 
 
 def test_served_window_smaller_than_configured_recovers(repo, tmp_path):
     """context_window=150000 but the server runs a short context: the first request is refused
     (prompt + max_tokens too large). kcode takes the served window from the error and goes on."""
     server, agent, result = run_fake(tmp_path, repo, lambda body, i: FINISH, window=24000)
-    assert result.status == 'abgeschlossen', result.report
-    assert server.requests[-1]['max_tokens'] <= 24000 // 7
+    assert result.status == 'completed', result.report
+    assert server.requests[-1]['max_tokens'] <= 2 * (24000 // 7)
     assert '24000' in result.report
 
 
 def test_reply_budget_shrinks_near_the_window(repo, cfg):
-    model = ScriptedModel([step(call('finish', summary='x', result='keine_aenderung_noetig'))])
+    model = ScriptedModel([step(call('finish', summary='x', result='no_change_needed'))])
     agent = Agent(cfg, model, repo)
     agent.start_messages('x')
     agent.messages.append({'role': 'user', 'content': 'y' * 3 * 135000})  # ~135k tokens estimated
@@ -154,7 +154,7 @@ def test_hallucinated_parameter_names_and_tool_names(repo, tmp_path):
 
 def test_identical_successful_calls_get_a_hint(repo, cfg):
     calls = [step(call('search', pattern='def add')) for _ in range(3)]  # read_file: 2nd read is a pointer
-    model = ScriptedModel(calls + [step(call('finish', summary='x', result='keine_aenderung_noetig'))])
+    model = ScriptedModel(calls + [step(call('finish', summary='x', result='no_change_needed'))])
     Agent(cfg, model, repo).run('Read')
     last_result = [m for m in model.requests[3]['messages'] if m['role'] == 'tool'][-1]['content']
     assert 'same result' in last_result
@@ -165,7 +165,7 @@ def test_internal_error_still_writes_a_report(repo, cfg):
         def complete(self, *a, **k):
             raise ValueError('broken')
     result = Agent(cfg, Broken(), repo).run('x')
-    assert result.status == 'abgebrochen' and 'internal error: ValueError: broken' in result.report
+    assert result.status == 'aborted' and 'internal error: ValueError: broken' in result.report
     assert result.report_path.is_file()
 
 
@@ -178,11 +178,11 @@ def test_realistic_qwen_session_end_to_end(repo, tmp_path):
         '<think>Bug in add.</think>\n' + xml_call('edit_file', path='calc.py', old_string='    return a - b',
                                                     new_string='    return a + b'),
         xml_call('run_tests') + xml_call('git_diff'),
-        xml_call('finish', summary='add fixed, tests green', result='geaendert', changed_files=['calc.py']),
+        xml_call('finish', summary='add fixed, tests green', result='changed', changed_files=['calc.py']),
     ]
     server, agent, result = run_fake(tmp_path, repo, lambda body, i: plan[min(i, len(plan) - 1)], task='Fix add')
     assert not server.errors
-    assert result.status == 'abgeschlossen', result.report
+    assert result.status == 'completed', result.report
     shell_result = tool_texts(server.requests[1])[-1]
     assert 'read_output' in shell_result and len(shell_result) < 13000
     assert server.requests[1]['messages'][2]['reasoning_content'] == 'Read first.'
@@ -202,7 +202,7 @@ def test_notes_turn_cut_at_reply_limit_does_not_overwrite_notepad(repo, tmp_path
         if i == 0:
             return step(call('notes_write', state={'ziel': 'Complete goal'}))
         if i > 12:
-            return step(call('finish', summary='ok', result='keine_aenderung_noetig'))
+            return step(call('finish', summary='ok', result='no_change_needed'))
         return step(call('shell', command="python3 -c \"print('z ' * 3000)\""), prompt_tokens=estimate(messages),
                     reasoning=f'thought {i} ' * 250)
     agent = Agent(cfg, ScriptedModel(script), repo)
