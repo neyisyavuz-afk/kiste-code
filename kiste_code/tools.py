@@ -1961,11 +1961,12 @@ def _globs(value: str) -> list[str]:
 def _hits(ctx: ToolContext, root: Path, a: dict, pattern: str, fixed: bool) -> tuple[list[str], str, str]:
     """(file:line:text in a fixed order, warning, why ``pattern`` is no regular expression)."""
     globs, warning = _globs(a.get('glob') or ''), ''
+    several = '\n' in pattern or not fixed and r'\n' in pattern  # a hit may reach over the end of a line
     if shutil.which('rg'):
         cmd = ['rg', '--line-number', '--no-heading', '--with-filename', '--color=never', '--hidden', '--glob', '!.git']
         cmd += ['-i'] if a.get('ignore_case') else []
         cmd += ['-F'] if fixed else []
-        cmd += ['-U'] if '\n' in pattern or not fixed and r'\n' in pattern else []
+        cmd += ['-U'] if several else []
         for value in globs:
             cmd += ['--glob', value]
         proc = subprocess.run([*cmd, '-e', pattern, str(root)], capture_output=True, cwd=ctx.ws.repo)
@@ -1982,7 +1983,8 @@ def _hits(ctx: ToolContext, root: Path, a: dict, pattern: str, fixed: bool) -> t
             raise ToolError(f'search: {error[:300]}')
         # look-around: ripgrep's default engine has none, Python's has
     try:
-        rx = re.compile(re.escape(pattern) if fixed else pattern, re.I if a.get('ignore_case') else 0)
+        rx = re.compile(re.escape(pattern) if fixed else pattern,
+                        (re.I if a.get('ignore_case') else 0) | (re.M if several else 0))
     except re.error as err:
         return [], '', str(err)
     from .codetools import files_below
@@ -1990,8 +1992,11 @@ def _hits(ctx: ToolContext, root: Path, a: dict, pattern: str, fixed: bool) -> t
     for rel in files_below(ctx, ctx.ws.rel(root), globs):
         data = (ctx.ws.repo / rel).read_bytes()
         if not _is_binary(data):
-            hits += [_short_hit(f'{rel}:{n}:{line}') for n, line in enumerate(split_lines(shown(decode_file(data)[0])), 1)
-                     if rx.search(line)]
+            text = shown(decode_file(data)[0])
+            touched = {n for m in rx.finditer(text) for n in range(  # every line of the hit, as ripgrep -U
+                text.count('\n', 0, m.start()), text.count('\n', 0, max(m.start(), m.end() - 1)) + 1)} if several else ()
+            hits += [_short_hit(f'{rel}:{n}:{line}') for n, line in enumerate(split_lines(text), 1)
+                     if (n - 1 in touched if several else rx.search(line))]
     return sorted(hits, key=_hit_key), '', ''
 
 

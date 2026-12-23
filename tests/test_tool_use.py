@@ -8,6 +8,7 @@ Three promises, each checked on the bytes of a small project in several language
 """
 import json
 import re
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -635,6 +636,15 @@ def test_glob_without_a_match_names_similar_files(box):
     ('(?<=def )tax', 'app/orders.py:18:'), ('Übersicht', 'notes.md:1:'), ('Grüße', 'src/Main.java:3:'), ('self.items = items\n', 'app/orders.py:7:')])
 def test_search_finds_what_was_meant_and_says_how_it_read_it(box, pattern, hit):
     assert hit in box.run('search', pattern=pattern)
+
+
+@pytest.mark.skipif(not shutil.which('rg'), reason='compares with ripgrep')
+@pytest.mark.parametrize('options', [{'pattern': 'self.items = items\n'}, {'pattern': r'items\n\n'}, {'pattern': r'^\n^\s+def'}, {'pattern': r':\n\s+return'},
+                                     {'pattern': 'items\n\n', 'fixed': True}, {'pattern': r'ITEMS$\n', 'ignore_case': True}, {'pattern': r'nothing\nlike this'}])
+def test_search_over_line_ends_finds_the_same_without_ripgrep(box, monkeypatch, options):
+    with_ripgrep = box.run('search', **options)
+    monkeypatch.setattr(shutil, 'which', lambda name, *more: None)
+    assert box.run('search', **options) == with_ripgrep and with_ripgrep.startswith('No hits' if 'nothing' in options['pattern'] else 'Hits')
 
 
 def test_search_without_hits_does_not_claim_more_than_it_searched(box):
